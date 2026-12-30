@@ -961,6 +961,127 @@ function _sbParseSave(text) {
   return { ability, dc, saveEffect };
 }
 
+function _sbNormalizeContestedCheck(rawCc) {
+  if (!rawCc || typeof rawCc !== "object") return null;
+  const cleanStr = v => { const s = _sbClean(v ?? ""); return s || null; };
+  const normSkill = v => {
+    const s = cleanStr(v);
+    if (!s) return null;
+    return SB_SKILL_MAP[s.toLowerCase()] || s;
+  };
+  const normAbility = v => {
+    const s = cleanStr(v);
+    if (!s) return null;
+    return SB_ABILITY_MAP[s.toLowerCase()] || s;
+  };
+  const cleanSkillList = arr => {
+    if (!Array.isArray(arr)) return null;
+    const out = [], seen = new Set();
+    for (const item of arr) {
+      const sk = normSkill(item);
+      if (!sk || seen.has(sk.toLowerCase())) continue;
+      seen.add(sk.toLowerCase());
+      out.push(sk);
+    }
+    return out.length ? out : null;
+  };
+  const actorSkill = normSkill(rawCc.actorSkill);
+  const actorSkillChoices = cleanSkillList(rawCc.actorSkillChoices);
+  const actorAbility = normAbility(rawCc.actorAbility);
+  const opponentSkills = cleanSkillList(rawCc.opponentSkills);
+  const opponentAbility = normAbility(rawCc.opponentAbility);
+  if (!actorSkill && !actorSkillChoices && !actorAbility && !opponentSkills && !opponentAbility) return null;
+  const out = {};
+  if (actorSkill) out.actorSkill = actorSkill;
+  if (actorSkillChoices) out.actorSkillChoices = actorSkillChoices;
+  if (actorAbility) out.actorAbility = actorAbility;
+  if (opponentSkills) out.opponentSkills = opponentSkills;
+  if (opponentAbility) out.opponentAbility = opponentAbility;
+  const oppAdv = cleanStr(rawCc.opponentAdvantageCondition);
+  if (oppAdv) out.opponentAdvantageCondition = oppAdv;
+  if (rawCc.onFailEffect && typeof rawCc.onFailEffect === "object") {
+    const feName = cleanStr(rawCc.onFailEffect.name);
+    const feNote = cleanStr(rawCc.onFailEffect.note);
+    if (feName || feNote) {
+      out.onFailEffect = {
+        ...(feName ? { name: feName } : {}),
+        ...(feNote ? { note: feNote } : {}),
+        ...(rawCc.onFailEffect.durationSpec ? { durationSpec: structuredClone(rawCc.onFailEffect.durationSpec) } : {})
+      };
+    }
+  } else {
+    const feStr = cleanStr(rawCc.onFailEffect);
+    if (feStr) out.onFailEffect = feStr;
+  }
+  const failCond = cleanStr(rawCc.onFailCondition);
+  if (failCond) out.onFailCondition = failCond;
+  const failEnd = cleanStr(rawCc.onFailEndEffect);
+  if (failEnd) out.onFailEndEffect = failEnd;
+  const cdNote = cleanStr(rawCc.cooldownNote);
+  if (cdNote) out.cooldownNote = cdNote;
+  if (rawCc.optional === true) out.optional = true;
+  return out;
+}
+
+function _sbParseContestedCheck(text) {
+  const txt = String(text || "");
+  if (!txt || !/\bcontest(?:ed|s)?\b/i.test(txt)) return null;
+
+  const AB = "(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)";
+  const extractSkillsFromClause = clause => {
+    const found = [], seen = new Set();
+    const re = new RegExp(`\\b${AB}\\s*\\(([^)]+)\\)`, "gi");
+    let m;
+    while ((m = re.exec(clause)) !== null) {
+      const k = _sbClean(m[1]).toLowerCase();
+      const canon = SB_SKILL_MAP[k];
+      if (canon && !seen.has(canon.toLowerCase())) {
+        seen.add(canon.toLowerCase());
+        found.push(canon);
+      }
+    }
+    return found;
+  };
+
+  // Pattern A: "initiates an? <Ability> contest"
+  const initM = txt.match(new RegExp(`\\binitiates?\\s+an?\\s+(${AB})\\s+contest\\b`, "i"));
+  if (initM) {
+    const ab = SB_ABILITY_MAP[initM[1].toLowerCase()];
+    if (ab) return { actorAbility: ab, opponentAbility: ab };
+  }
+
+  // Pattern B: Skill-vs-skill contests (actor check followed by contested / contests with)
+  const contestSplitM = txt.match(/\b(?:makes?\s+a\s+contested|contested\s+by|contests?\s+(?:this\s+attempt\s+|it\s+)?with)\b/i);
+  if (contestSplitM && contestSplitM.index > 0) {
+    const before = txt.slice(0, contestSplitM.index);
+    const after = txt.slice(contestSplitM.index, contestSplitM.index + 160);
+    const oppSentence = after.split(/[.!]/)[0] || after;
+    const actorSkills = extractSkillsFromClause(before);
+    const oppSkills = extractSkillsFromClause(oppSentence);
+
+    if (actorSkills.length && oppSkills.length) {
+      const out = {};
+      if (actorSkills.length > 1) out.actorSkillChoices = actorSkills;
+      else out.actorSkill = actorSkills[0];
+      out.opponentSkills = oppSkills;
+      return out;
+    }
+
+    // Pattern C: Ability-vs-ability contest ("make a Strength check contested by the target's Strength check")
+    const abBeforeMatches = [...before.matchAll(new RegExp(`\\b(${AB})\\s+(?:ability\\s+)?check\\b`, "gi"))];
+    const abAfterM = oppSentence.match(new RegExp(`\\b(${AB})\\s+(?:ability\\s+)?check\\b`, "i"));
+    if (abBeforeMatches.length && abAfterM) {
+      const aAb = SB_ABILITY_MAP[abBeforeMatches[abBeforeMatches.length - 1][1].toLowerCase()];
+      const oAb = SB_ABILITY_MAP[abAfterM[1].toLowerCase()];
+      if (aAb && oAb) {
+        return { actorAbility: aAb, opponentAbility: oAb };
+      }
+    }
+  }
+
+  return null;
+}
+
 function _sbParseDamageAndSecondary(text, hasAttack) {
   const txt = String(text || "");
   if (hasAttack || !txt) return { damage: null, secondaryRiders: [] };
@@ -1211,7 +1332,7 @@ function _sbDeriveQualifiedDefenseEffects(dmgRes, dmgImm, dmgVuln, existingEffec
   return out;
 }
 
-function _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj, damageObj, refs) {
+function _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj, damageObj, refs, contestedCheckObj = null) {
   const baseName = _sbClean(String(name || "").replace(/\s*\([^)]*\)\s*$/, ""));
   // 1. Multiattack -> delegated / multiattack
   if (entry.isMultiattack) {
@@ -1301,9 +1422,9 @@ function _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj
     return { resolutionKind: "targeted", targetScope: "selfAndAllies" };
   }
 
-  // 8. Save / AoE / Damaging action -> targeted
-  if (saveObj || damageObj || aoeObj) {
-    const isAny = /\beach\s+creature\s+within\b/i.test(text) && !/\bof\s+(?:its|his|her|their|[A-Z][a-z]+['’]s)\s+choice\b/i.test(text);
+  // 8. Save / Contested Check / AoE / Damaging action -> targeted
+  if (saveObj || contestedCheckObj || damageObj || aoeObj) {
+    const isAny = !contestedCheckObj && /\beach\s+creature\s+within\b/i.test(text) && !/\bof\s+(?:its|his|her|their|[A-Z][a-z]+['’]s)\s+choice\b/i.test(text);
     return { resolutionKind: "targeted", targetScope: isAny ? "any" : "hostile" };
   }
 
@@ -1575,6 +1696,16 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
       if (ef && ef.targetScope && !SB_CANONICAL_TARGET_SCOPES.has(ef.targetScope)) {
         ef.targetScope = _sbCanonicalTargetScope(ef.targetScope);
       }
+      if (ef && ef.contestedCheck) {
+        const normCc = _sbNormalizeContestedCheck(ef.contestedCheck);
+        if (normCc) ef.contestedCheck = normCc;
+        else delete ef.contestedCheck;
+      }
+    }
+    if (entry.contestedCheck) {
+      const normEntryCc = _sbNormalizeContestedCheck(entry.contestedCheck);
+      if (normEntryCc) entry.contestedCheck = normEntryCc;
+      else delete entry.contestedCheck;
     }
     return; // Preserve explicit audited effects[] verbatim
   }
@@ -1589,10 +1720,49 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
 
   // Save-based repeat save at end/start of turn
   const saveObj = _sbParseSave(text);
+  const contestedCheckObj = _sbNormalizeContestedCheck(entry.contestedCheck) || _sbParseContestedCheck(text);
   const aoeObj = _sbParseAoe(text);
   const { damage: parsedDamage, secondaryRiders } = _sbParseDamageAndSecondary(text, Boolean(entry.attack));
   const parsedOnMiss = _sbParseOnMiss(text);
   const parsedRiders = _sbParseRiders(text, entry, saveObj, durationSpec, secondaryRiders);
+  let contestRangeFeet = null;
+  let contestRiders = [];
+  let contestToggleEffect = null;
+  if (contestedCheckObj) {
+    const rm = text.match(/\bwithin\s+(\d+)\s*(?:feet|ft\.?)\b/i);
+    if (rm) contestRangeFeet = parseInt(rm[1], 10);
+    const condHits = [];
+    const seenCond = new Set();
+    const condWord = "(?:blinded|charmed|charm|deafened|diseased|frightened|frighten|grappled|incapacitated|paralyzed|petrified|poisoned|prone|restrained|shocked|slowed|stunned|unconscious)";
+    const condRe = new RegExp(`\\b(?:is|are|becomes?|falls?|attempts?\\s+to)\\s+(?:also\\s+)?(${condWord})(?:\\s+or\\s+(?:become\\s+)?(${condWord}))?\\b`, "gi");
+    const baseVerbMap = { charm: "Charmed", frighten: "Frightened" };
+    let cm;
+    while ((cm = condRe.exec(text)) !== null) {
+      for (const rawHit of [cm[1], cm[2]]) {
+        if (!rawHit) continue;
+        const low = rawHit.toLowerCase();
+        const canon = baseVerbMap[low] || SB_CONDITION_MAP[low] || low;
+        const ck = canon.toLowerCase();
+        if (!seenCond.has(ck)) {
+          seenCond.add(ck);
+          condHits.push(canon);
+        }
+      }
+    }
+    if (condHits.length) {
+      contestRiders = condHits.map(cond => ({
+        timing: "onFailedSave",
+        condition: cond,
+        ...(durationSpec ? { durationSpec } : {}),
+        note: `${cond} on failed contested check (${name || "Contested Check"}).`
+      }));
+    }
+    contestToggleEffect = {
+      name: name || "Contested Check",
+      ...(durationSpec ? { durationSpec } : {}),
+      note: text.length > 240 ? text.slice(0, 237).trimEnd() + "..." : text
+    };
+  }
 
   if (!turnTriggers.length && /\brepeat(?:s)?\s+the\s+(?:saving\s+throw|save)\s+at\s+the\s+(start|end)\s+of\s+each\s+of\s+(?:its|their|his|her)\s+turns\b|\bat\s+the\s+(start|end)\s+of\s+each\s+of\s+(?:its|their|his|her)\s+turns\b[^.]{0,80}\brepeat(?:s)?\s+the\s+(?:saving\s+throw|save)\b/i.test(text)) {
     const tm = text.match(/\bat\s+the\s+(start|end)\s+of\s+each/i);
@@ -1628,7 +1798,7 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
   const isZoneSection = sectionKey === "action" || sectionKey === "bonusAction" || sectionKey === "reaction" || sectionKey === "legendary" || sectionKey === "lair";
   let zoneCap = null;
   if (isZoneSection) {
-    zoneCap = _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj, parsedDamage, refs);
+    zoneCap = _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj, parsedDamage, refs, contestedCheckObj);
   }
 
   // Reaction-specific structured actionGrant (triggerEvent, reactionPhase, reactionModifierKind, acBonus, reflectMultiplier, 8.0d capability)
@@ -1636,6 +1806,12 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
   if (sectionKey === "reaction") {
     rxGrant = _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTriggers, refs);
     if (rxGrant) {
+      if (contestedCheckObj && !rxGrant.contestedCheck) {
+        rxGrant.contestedCheck = contestedCheckObj;
+        if (contestRangeFeet && !rxGrant.rangeFeet) rxGrant.rangeFeet = contestRangeFeet;
+        if (contestRiders.length && !rxGrant.riders) rxGrant.riders = contestRiders;
+        if (contestToggleEffect && !rxGrant.toggleEffect) rxGrant.toggleEffect = contestToggleEffect;
+      }
       derived.push(rxGrant);
       zoneCap = {
         resolutionKind: rxGrant.resolutionKind,
@@ -1658,8 +1834,10 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
     if (zoneCap.delegatePowerFilter && !entry.delegatePowerFilter) entry.delegatePowerFilter = zoneCap.delegatePowerFilter;
     if (aoeObj && !entry.aoe) entry.aoe = aoeObj;
     if (saveObj && !entry.save) entry.save = saveObj;
+    if (contestedCheckObj && !entry.contestedCheck) entry.contestedCheck = contestedCheckObj;
     if (parsedDamage && !entry.damage) entry.damage = parsedDamage;
     if (parsedRiders.length && !entry.riders) entry.riders = parsedRiders;
+    else if (contestRiders.length && !entry.riders) entry.riders = contestRiders;
     if (parsedOnMiss && !entry.onMiss) entry.onMiss = parsedOnMiss;
   }
 
@@ -1696,8 +1874,11 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
       ...(legCost ? { cost: legCost } : {}),
       ...(aoeObj ? { aoe: aoeObj } : {}),
       ...(saveObj ? { save: saveObj } : {}),
+      ...(contestedCheckObj ? { contestedCheck: contestedCheckObj } : {}),
+      ...(contestedCheckObj && contestRangeFeet ? { rangeFeet: contestRangeFeet } : {}),
       ...(parsedDamage ? { damage: parsedDamage } : {}),
-      ...(parsedRiders.length ? { riders: parsedRiders } : {}),
+      ...(parsedRiders.length ? { riders: parsedRiders } : (contestedCheckObj && contestRiders.length ? { riders: contestRiders } : {})),
+      ...(contestedCheckObj && contestToggleEffect ? { toggleEffect: contestToggleEffect } : {}),
       ...(durationSpec ? { durationSpec } : {}),
       ...(turnTriggers.length ? { turnTriggers } : {})
     });
@@ -1720,12 +1901,34 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
       ...(entry.delegateActionNames ? { delegateActionNames: entry.delegateActionNames } : {}),
       ...(aoeObj ? { aoe: aoeObj } : {}),
       ...(saveObj ? { save: saveObj } : {}),
+      ...(contestedCheckObj ? { contestedCheck: contestedCheckObj } : {}),
+      ...(contestedCheckObj && contestRangeFeet ? { rangeFeet: contestRangeFeet } : {}),
       ...(parsedDamage ? { damage: parsedDamage } : {}),
-      ...(parsedRiders.length ? { riders: parsedRiders } : {}),
+      ...(parsedRiders.length ? { riders: parsedRiders } : (contestedCheckObj && contestRiders.length ? { riders: contestRiders } : {})),
+      ...(contestedCheckObj && contestToggleEffect ? { toggleEffect: contestToggleEffect } : {}),
       cost: { pool: "resource", amount: 1, resourceId: entry.sharedResourceId },
       resourceId: entry.sharedResourceId,
       sharedResource: true,
       cadence: entry.cadence || "unlimited",
+      ...(durationSpec ? { durationSpec } : {}),
+      ...(turnTriggers.length ? { turnTriggers } : {})
+    });
+  }
+
+  // Standalone contestedCheck actionGrant for non-reaction, non-legendary, non-lair, non-sharedResource action / bonusAction entries (GAP-22 / M8p.37b)
+  if ((sectionKey === "action" || sectionKey === "bonusAction") && !entry.sharedResourceId && contestedCheckObj) {
+    derived.push({
+      type: "actionGrant",
+      zone: sectionKey === "bonusAction" ? "bonus" : "action",
+      name: name || "Contested Check",
+      summary: text,
+      resolutionKind: "targeted",
+      targetScope: entry.targetScope || "hostile",
+      cadence: entry.cadence || "unlimited",
+      contestedCheck: contestedCheckObj,
+      ...(contestRangeFeet ? { rangeFeet: contestRangeFeet } : {}),
+      ...(contestRiders.length ? { riders: contestRiders } : {}),
+      ...(contestToggleEffect ? { toggleEffect: contestToggleEffect } : {}),
       ...(durationSpec ? { durationSpec } : {}),
       ...(turnTriggers.length ? { turnTriggers } : {})
     });

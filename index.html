@@ -2,7 +2,6 @@
 <html lang="en"><head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <link rel="manifest" href="./manifest.webmanifest">
     <meta name="theme-color" content="#111619">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/sw5e-logo-180.png">
@@ -27,9 +26,9 @@
           <div id="appModeSwitcher" class="appModeSwitcher" role="group" aria-label="Workspace mode"><button type="button" id="modePlayerBtn" class="appModeBtn is-active" data-app-mode="player" aria-pressed="true">Player</button><button type="button" id="modeGmBtn" class="appModeBtn" data-app-mode="gm" aria-pressed="false">GM</button></div>
           <button type="button" id="openGlobalSearchBtn" class="globalSearchBtn" aria-haspopup="dialog" aria-label="Search SW5e rules"><span class="searchIcon" aria-hidden="true"></span><span>Search</span></button>
           <button type="button" id="setupAuditBtn" class="setupAuditBtn" hidden aria-haspopup="dialog">Setup</button>
-          <button type="button" id="undo" disabled hidden>Undo</button>
+          <button type="button" id="undo" aria-label="Undo last action" disabled hidden>Undo</button>
           <div class="sheetMenuWrap">
-            <button type="button" id="sheetMenuBtn" class="sheetMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="sheetMenuPanel">Sheet <span aria-hidden="true">▾</span></button>
+            <button type="button" id="sheetMenuBtn" class="sheetMenuBtn" aria-label="Sheet menu" aria-haspopup="true" aria-expanded="false" aria-controls="sheetMenuPanel">Sheet <span aria-hidden="true">▾</span></button>
             <div id="sheetMenuPanel" class="sheetMenuPanel" role="menu" aria-label="Sheet actions" hidden>
               <section id="sheetMenuActiveGroup" class="sheetMenuGroup sheetMenuActiveGroup" role="group" aria-labelledby="sheetMenuActiveLabel" hidden>
                 <p id="sheetMenuActiveLabel" class="sheetMenuLabel">Active sheet</p>
@@ -60,7 +59,7 @@
               </section>
             </div>
           </div>
-          <button type="button" id="appearanceBtn" class="topPrefsBtn" aria-haspopup="dialog"><span class="topPrefsCue" id="appearanceBtnCue" aria-hidden="true"><span class="swUiIcon topPrefsEmblem" id="appearanceBtnEmblem" hidden></span><span class="topPrefsSwatch" id="appearanceBtnSwatch"><span class="topPrefsSwatchDot is-bg"></span><span class="topPrefsSwatchDot is-primary"></span><span class="topPrefsSwatchDot is-trim"></span></span></span><span class="topPrefsLabel">Preferences</span></button>
+          <button type="button" id="appearanceBtn" class="topPrefsBtn" aria-label="Preferences" aria-haspopup="dialog"><span class="topPrefsCue" id="appearanceBtnCue" aria-hidden="true"><span class="swUiIcon topPrefsEmblem" id="appearanceBtnEmblem" hidden></span><span class="topPrefsSwatch" id="appearanceBtnSwatch"><span class="topPrefsSwatchDot is-bg"></span><span class="topPrefsSwatchDot is-primary"></span><span class="topPrefsSwatchDot is-trim"></span></span></span><span class="topPrefsLabel">Preferences</span></button>
           <input id="characterFile" type="file" accept=".json,application/json" hidden>
         </div>
       </div>

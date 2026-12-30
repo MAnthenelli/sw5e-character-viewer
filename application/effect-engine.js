@@ -1,12 +1,5 @@
 "use strict";
-/**
- * SW5e Character Viewer — Unified Open-Primitive Effect Engine (Step 0C)
- * Implements docs/effect-primitives.md:
- *   - Single collector `collectCharacterEffects(profile, session)` across all character sources
- *   - Automatic expansion of `innateActiveEffect` powers without concentration or point cost
- *   - Generic subsystem resolvers consumed by rules.js, conditions.js, casting.js, and skills.js
- *   - Unified structured effects[] collector across all 22 rule-element kinds
- */
+// Unified Open-Primitive Effect Engine — see docs/effect-primitives.md
 let _inEvaluateMinAbility = false;
 function _resolveScoresForWhen(profile, session, ctx = {}) {
  if (!ctx?.collectedEffects && !_inEvaluateMinAbility) {
@@ -1550,6 +1543,7 @@ function resolveGrantedPowers(profile, session = null) {
  atWill: Boolean(e.atWill),
  freeCasts: e.freeCasts || 0,
  recharge: e.recharge || "",
+ noFocusRequired: e.noFocusRequired === true,
  sources: [e.source]
  };
  byName.set(key, entry);
@@ -1559,6 +1553,7 @@ function resolveGrantedPowers(profile, session = null) {
  const existing = byName.get(key);
  if (!countsAgainstKnown) existing.countsAgainstKnown = false;
  if (e.atWill) existing.atWill = true;
+ if (e.noFocusRequired === true) existing.noFocusRequired = true;
  if (resolvedCastAb && !existing.castingAbility) existing.castingAbility = resolvedCastAb;
  existing.sources.push(e.source);
  }
@@ -5284,7 +5279,9 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
    standardActionIds: (function() { const ids = normalizeStandardActionIds(ag.standardActionIds); return ids.length ? ids : null; })(),
    cunningActionOption: ag.cunningActionOption || false,
  delegateTo: ag.delegateTo || null,
- delegateWeaponScope: ag.delegateTo === "weaponAttack" ? normalizeDelegateWeaponScope(ag.delegateWeaponScope) : (ag.delegateWeaponScope ? normalizeDelegateWeaponScope(ag.delegateWeaponScope) : null),
+ delegateActor: (ag.delegateActor || ag.delegateTo === "weaponAttack") ? normalizeDelegateActor(ag.delegateActor) : null,
+ delegateWeaponScope: (ag.delegateWeaponScope || ag.delegateTo === "weaponAttack") ? normalizeDelegateWeaponScope(ag.delegateWeaponScope) : null,
+ attackBonusDie: _resolveGrantDieStr(ag.attackBonusDie),
  delegateActionName: ag.delegateActionName || null,
  delegateActionNames: Array.isArray(ag.delegateActionNames) ? ag.delegateActionNames : null,
  delegatePowerFilter: ag.delegatePowerFilter || null,
@@ -5552,6 +5549,14 @@ function normalizeDelegateWeaponScope(scope) {
  if (VALID_DELEGATE_WEAPON_SCOPES.includes(s)) return s;
  return "any";
 }
+const VALID_DELEGATE_ACTORS = Object.freeze([
+ "self", "ally", "companion", "other", "self+companion", "spirit"
+]);
+function normalizeDelegateActor(actor) {
+ const s = String(actor || "").trim().toLowerCase();
+ if (VALID_DELEGATE_ACTORS.includes(s)) return s;
+ return "self";
+}
 const VALID_TURN_CONDITION_TOKENS = Object.freeze([
  "attackActionTaken", "missedAttack", "missedEnhancedShot", "missedThrownAttack",
  "missedVersatileTwoHanded", "missedHeavyOrTwoHanded", "critScored", "killScored",
@@ -5645,7 +5650,7 @@ const SUPPORTED_PRIMITIVE_TYPES = Object.freeze([
  "acFormula", "acBonus", "hpMod", "zeroHpStopper", "speed", "sense", "defense", "damageReduction",
  "conditionImmunity", "conditionRule", "combatTrait", "sizeMod", "weightMultiplier", "passiveRetaliation", "biologyRule",
  "initiativeMod", "attackDamageMod", "critMod", "doubleRollTrigger", "weaponRule", "objectInteractionRule", "consumableRule", "itemUseRule", "actionGrant", "actionUpgrade", "crossFeatureTrigger", "hideRule",
- "resourcePool", "multiclassScale", "combatOptionGrant", "attunementMod", "companionGrant", "deployableObject",
+ "resourcePool", "multiclassScale", "combatOptionGrant", "attunementMod", "companionGrant", "deployableObject", "containerRule",
  "contextualNote"
 ]);
 function resolveConditionRules(profile, session = null) {
@@ -6624,6 +6629,10 @@ function resolveCastingEffects(profile, session = null) {
  let forceAttackBonus = 0;
  let techDCBonus = 0;
  let techAttackBonus = 0;
+ const forceDCBonuses = [];
+ const forceAttackBonuses = [];
+ const techDCBonuses = [];
+ const techAttackBonuses = [];
  let forceMaxBonus = 0;
  let techMaxBonus = 0;
  let focusMaxBonus = 0;
@@ -6658,8 +6667,14 @@ function resolveCastingEffects(profile, session = null) {
  noFocusRequired.push({ powerType: pt || "all", sourceName: src });
  }
  if (!pt || pt === "force" || pt === "all") {
- if (Number.isFinite(e.dcBonus)) forceDCBonus += e.dcBonus;
- if (Number.isFinite(e.attackBonus)) forceAttackBonus += e.attackBonus;
+ if (Number.isFinite(e.dcBonus)) {
+ forceDCBonus += e.dcBonus;
+ if (e.dcBonus !== 0) forceDCBonuses.push({ label: src, value: e.dcBonus, source: e.source || null });
+ }
+ if (Number.isFinite(e.attackBonus)) {
+ forceAttackBonus += e.attackBonus;
+ if (e.attackBonus !== 0) forceAttackBonuses.push({ label: src, value: e.attackBonus, source: e.source || null });
+ }
  if (e.noFocusRequired === true) forceNoFocusRequired = true;
  if (e.abilityOverride) {
  if (e.replaces && ["Wisdom", "Charisma"].includes(e.replaces)) {
@@ -6671,8 +6686,14 @@ function resolveCastingEffects(profile, session = null) {
  }
  }
  if (!pt || pt === "tech" || pt === "all") {
- if (Number.isFinite(e.dcBonus)) techDCBonus += e.dcBonus;
- if (Number.isFinite(e.attackBonus)) techAttackBonus += e.attackBonus;
+ if (Number.isFinite(e.dcBonus)) {
+ techDCBonus += e.dcBonus;
+ if (e.dcBonus !== 0) techDCBonuses.push({ label: src, value: e.dcBonus, source: e.source || null });
+ }
+ if (Number.isFinite(e.attackBonus)) {
+ techAttackBonus += e.attackBonus;
+ if (e.attackBonus !== 0) techAttackBonuses.push({ label: src, value: e.attackBonus, source: e.source || null });
+ }
  if (e.noFocusRequired === true) techNoFocusRequired = true;
  if (e.abilityOverride) {
  techAbilityOverride = e.abilityOverride;
@@ -6721,6 +6742,7 @@ function resolveCastingEffects(profile, session = null) {
  });
  return {
  forceDCBonus, forceAttackBonus, techDCBonus, techAttackBonus,
+ forceDCBonuses, forceAttackBonuses, techDCBonuses, techAttackBonuses,
  forceMaxBonus, techMaxBonus, focusMaxBonus, castingUnlocks,
  forceAbilityOverride, forceAbilityReplace, forceAbilityReplaces, techAbilityOverride, techAbilityReplace, maxConcurrentConcentration,
  dualConcentrationNote, dualConcentrationSource, dualConcentrationTriggers,
@@ -8343,7 +8365,9 @@ function resolveCunningActionOptions(profile, session = null, opts = null) {
  resolutionKind: resKind,
  targetScope: grant.targetScope || stdMeta?.[1] || "self",
  delegateTo: grant.delegateTo || null,
+ delegateActor: grant.delegateActor ? normalizeDelegateActor(grant.delegateActor) : (grant.delegateTo === "weaponAttack" ? "self" : null),
  delegateWeaponScope: grant.delegateWeaponScope || null,
+ attackBonusDie: grant.attackBonusDie || null,
  toggleEffect: grant.grant?.toggleEffect || null,
  source: cloneSrc(grant.source),
  sourceName: grant.source?.name || grant.name || label,

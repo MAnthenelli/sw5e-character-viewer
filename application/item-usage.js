@@ -139,7 +139,7 @@ function openItemUsageModal(itemOrId, opts = {}) {
   if (!initialActor) return null;
 
   const initialItem = _iuFindLiveItem(initialActor.session, itemOrId, "");
-  if (!initialItem) return null;
+  if (!initialItem || initialItem.stored) return null;
 
   const initialTurnEconomy = getLiveTurnEconomy();
   const initOpts = {
@@ -533,7 +533,6 @@ function openItemUsageModal(itemOrId, opts = {}) {
             if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
             showInfo(titleText, [["Bonus", item.bonusDisplay || ""]], item.condition || (item.endsPowerOnUse ? "Ends Concentration on use." : "Consumed on use."));
           });
-          if (isIncluded) mk(head, "span", "weaponRiderStatePill is-included", "Included");
           if (item.bonusDisplay) mk(head, "span", "weaponRiderCost", item.bonusDisplay);
           const cues = [];
           if (item.endsPowerOnUse) cues.push("Ends Concentration on use");

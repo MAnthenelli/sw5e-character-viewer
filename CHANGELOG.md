@@ -1,5 +1,13 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2727 -> v2728) — v2728 (2026-12-30)
+
+- Fixed stale session snapshot in openEnterInitiativeDialogImpl() (application/play-surface.js) via live getLiveActor() lookup so clicking Spend 1 Luck Point — Extra d20 from #playerEnterInitBtn immediately updates remaining uses (3/3 -> 2/3) and persists on submit.
+- Added structured blocksPoolIds: ['luck'] to Bountiful Luck activeEffect (catalogs/feats.js) and replaced prose-scraping _teHasNoLuckActiveEffect() with structured _tePoolBlockedByActiveEffect() in application/turn-economy.js.
+- Added resourceId 'sb_baron_administrator_lucky' to Baron Administrator statblock rerollRule (catalogs/statblocks.js) and normalized displayPoolName/shortActionLabel in application/turn-economy.js for clean 'Spend 1 Luck Point — Extra d20' button copy.
+- Removed mixed swActionUseBtn class from #enterInitPoolRerolls action button in application/play-surface.js (pure .weaponRiderActionBtn).
+- Hardened tests/invariants/turn-economy.cjs and tests/chromium/phase8-pass8-f19b.cjs (real #playerEnterInitBtn click, .ruleLink -> #infoModal check, non-Lucky negative control, 1280px/430px/360px dark/light/starfield overflow assertions) and synced sw.js, application/state.js, docs/pass-history.md, and docs/pass-schedule.md to v2728.
+
 ## Audit Hotfix (v2562 → v2563) — v2563 (2026-12-27)
 
 - Extracted shared validateDelegatedActionFields() in tests/invariants/phase8-wiring.cjs (used by both whole-catalog scanner and 4 synthetic negative controls + 1 positive control) and removed tautological 9-entry catalog-mirror loop per docs/research/test-hygiene-protocol.md Rules 1/3/6.

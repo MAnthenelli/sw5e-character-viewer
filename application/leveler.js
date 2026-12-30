@@ -567,7 +567,8 @@ function _lvlBuildFeatRecord(draft, targetLevel) {
   if (!rule) return null;
   const rec = {
     name: rule.name,
-    source: "ASI Level " + targetLevel
+    source: "ASI Level " + targetLevel,
+    rules: rule.rules || rule.description || rule.summary || ""
   };
   const abOpts = _lvlFeatAbilityOptions(rule);
   if (abOpts.length === 1) {
@@ -667,6 +668,7 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
   const nextProfile = structuredClone(profile);
   const nextSession = structuredClone(session);
   delete nextSession.levelHistory;
+  if (!nextSession.highLevelCasting) nextSession.highLevelCasting = defaultHighLevelCasting(null);
 
   const hitDie = Number(target.existingEntry?.hitDie || cls.hitDie) || 8;
   const avgRoll = Math.floor(hitDie / 2) + 1;
@@ -1734,6 +1736,8 @@ function applyLevelUpToCharacter(character, draft) {
   const snapSession = structuredClone(character.session);
   delete snapSession.levelHistory;
 
+  const normHpMode = draft.hpMode === "roll" ? "roll" : "fixed";
+  const rawHpRoll = normHpMode === "roll" && Number.isFinite(Number(draft.hpRoll)) ? Math.round(Number(draft.hpRoll)) : null;
   const historyEntry = {
     fromLevel: plan.fromLevel,
     toLevel: plan.toLevel,
@@ -1745,7 +1749,8 @@ function applyLevelUpToCharacter(character, draft) {
     timestamp: new Date().toISOString(),
     summary: {
       hpGain: plan.hpBreakdown.totalGain,
-      hpMode: draft.hpMode,
+      hpMode: normHpMode,
+      hpRoll: rawHpRoll,
       archetype: plan.needsArchetype ? (draft.archetype || "") : "",
       asiMode: plan.hasAsi ? draft.asiMode : "",
       asiPicks: plan.hasAsi && draft.asiMode === "asi" ? [...(draft.asiPicks || [])] : [],
@@ -1771,6 +1776,16 @@ function applyLevelUpToCharacter(character, draft) {
     session: structuredClone(plan.preview.session)
   };
   nextChar.session.levelHistory = [...prevHistory, historyEntry];
+  if (nextChar.profile.creationProvenance && typeof nextChar.profile.creationProvenance === "object") {
+    const hpProg = (nextChar.profile.creationProvenance.hpProgression && typeof nextChar.profile.creationProvenance.hpProgression === "object")
+      ? nextChar.profile.creationProvenance.hpProgression
+      : (nextChar.profile.creationProvenance.hpProgression = { hpMode: normHpMode });
+    hpProg.hpMode = normHpMode;
+    if (rawHpRoll !== null && plan.className && Number.isFinite(Number(plan.targetClassLevelTo))) {
+      if (!hpProg.hpRolls || typeof hpProg.hpRolls !== "object") hpProg.hpRolls = {};
+      hpProg.hpRolls[plan.className + ":" + plan.targetClassLevelTo] = rawHpRoll;
+    }
+  }
       return normalizeLoadedCharacter(nextChar) || nextChar;
 }
 
@@ -2553,6 +2568,10 @@ function _renderLevelerHpStep(body, plan, draft) {
     rollWrap.append(ctrlRow);
 
     const keypad = _lvlEl("div", "dieKeypad levelerDieKeypad");
+    const hitDieSides = Number(plan.hitDie) || 0;
+    const dieCols = dieKeypadColumns(hitDieSides);
+    keypad.dataset.dieSides = String(hitDieSides);
+    keypad.style.setProperty("--die-cols", String(dieCols));
     for (let v = 1; v <= plan.hitDie; v++) {
       const kBtn = _lvlEl("button", "dieKey" + (draft.hpRoll === v ? " is-selected" : ""), String(v));
       kBtn.type = "button";

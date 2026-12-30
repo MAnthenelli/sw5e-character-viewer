@@ -146,11 +146,24 @@ button[aria-pressed=true]:hover, button.active:hover {
   border-color: var(--blue);
   color: var(--panel);
 }
-button:disabled { opacity: .48; cursor: default }
+button:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--control) 45%, transparent);
+  border-color: var(--line);
+  cursor: default;
+}
 button.active, [aria-pressed=true] {
   background: var(--gold);
   color: var(--bg);
   border-color: var(--gold);
+}
+button.active:disabled, button[aria-pressed="true"]:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--gold) 22%, var(--control));
+  border-color: var(--line);
+  cursor: default;
 }
 #applyCondition:enabled {
   background: var(--blue);
@@ -159,6 +172,8 @@ button.active, [aria-pressed=true] {
 }
 .light #applyCondition:enabled { color: var(--panel) }
 :focus-visible { outline: 2.5px solid var(--blue); outline-offset: 2px }
+:focus:not(:focus-visible) { outline: none }
+h2[tabindex="-1"]:focus, h2[tabindex="-1"]:focus-visible { outline: none }
 #characterName:focus { outline: none }
 [hidden], .hidden { display: none !important }
 summary { font-weight: 650; padding-block: 4px }
@@ -277,8 +292,9 @@ main > .top { position: relative; z-index: 40; margin-bottom: 14px }
 
 .formStats {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(7, minmax(min-content, auto));
+  justify-content: space-between;
+  gap: 10px 12px;
   margin: 12px 0 0;
   padding-top: 10px;
   border-top: 1px solid var(--line);
@@ -334,15 +350,16 @@ main > .top { position: relative; z-index: 40; margin-bottom: 14px }
 .defenseFact.is-concentration { border-color: var(--gold); background: var(--gold-soft); color: var(--gold); font-weight: 650 }
 .defenseFact.is-vulnerability { border-color: var(--red); background: var(--red-soft); color: var(--red); font-weight: 650 }
 .defenseFact.is-resistance, .defenseFact.is-immunity { border-color: var(--green); background: var(--green-soft); color: var(--text) }
-.defenseFact.is-senses { border-color: var(--line); background: var(--surface); color: var(--text) }
+.defenseFact.is-senses { padding: 2px 2px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-decoration: underline dotted color-mix(in srgb, var(--edge) 65%, transparent); text-underline-offset: 3px }
 .defenseFact.is-bonus { border-color: var(--blue); background: var(--blue-soft); color: var(--text) }
 button.defenseFact { cursor: pointer; font: inherit; font-size: var(--fs-sm); transition: filter 0.12s ease, transform 0.1s ease }
 button.defenseFact:hover { filter: brightness(1.08) }
 button.defenseFact:active { transform: translateY(1px) }
+button.defenseFact.is-senses:hover { background: transparent; color: var(--blue); text-decoration-color: var(--blue); filter: none }
 .mathPopoverActions { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); gap: 6px }
 .hpReadoutBtn { padding: 0; background: transparent; border-color: transparent; font: inherit; color: inherit; cursor: pointer }
 .hpReadoutBtn:hover { text-decoration: underline; text-underline-offset: 3px }
-.resourceRecharge { margin-left: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); letter-spacing: 0.03em }
+.resourceRecharge { margin-left: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); letter-spacing: 0.03em; white-space: nowrap }
 .dashMetaStrip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 2px; font-size: var(--fs-sm) }
 .dashMetaBtn { padding: 2px 2px; font-size: var(--fs-sm); font-weight: 600; background: transparent; border: 0; border-radius: 0; color: var(--text); cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--edge) 65%, transparent); text-underline-offset: 3px }
 .dashMetaBtn:not(.inspirationBtn):not(:first-child) { box-shadow: inset 1px 0 0 var(--line); padding-left: 10px }
@@ -363,6 +380,7 @@ button.defenseFact:active { transform: translateY(1px) }
 .stickyMetric { font-weight: 700 }
 @media (max-width: 680px) {
   button.defenseFact, .dashMetaBtn.inspirationBtn, .swWeaponToggle { min-height: 36px; padding: 5px 10px }
+  button.defenseFact.is-senses { min-height: 36px; padding: 4px 2px }
   .dashMetaBtn:not(.inspirationBtn) { min-height: 36px; padding: 4px 2px }
   .dashMetaBtn:not(.inspirationBtn):not(:first-child) { padding-left: 10px }
 }
@@ -389,8 +407,11 @@ button.defenseFact:active { transform: translateY(1px) }
 .healthControls .hpHeal { color: var(--green) }
 .healthControls .hpHeal:hover { background: var(--green-soft); border-color: var(--green); color: var(--green) }
 .hpAmount { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted) }
-.hpAmount input { width: 4.2em; text-align: center; font-weight: 700; color: var(--text) }
+.hpAmount input { width: 5.8em; padding-inline: 8px; text-align: center; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums }
 @media (max-width: 720px) {
+  .healthControls { gap: 6px }
+  .healthControls .hpAmount { flex: 1 1 100%; justify-content: flex-start }
+  .healthControls button:not(.pillToggle):not(#fanaticTempBtn) { flex: 1 1 auto; min-width: 0; padding-inline: 10px }
   .healthControls button,
   .healthControls input { min-height: 40px }
 }
@@ -407,6 +428,7 @@ button.defenseFact:active { transform: translateY(1px) }
 .saveGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   gap: 6px 12px;
   margin-top: 8px;
 }
@@ -2384,9 +2406,18 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 #feedbackUndo,
 #dismissFeedback { flex: 0 0 auto; white-space: nowrap; pointer-events: auto; }
 @media (min-width: 900px) {
-  body.has-pref-drawer-open #feedback {
-    left: calc((100vw - min(440px, 38vw)) / 2);
-    max-width: min(440px, calc(100vw - min(440px, 38vw) - 24px));
+  #feedback,
+  #feedback:popover-open {
+    left: auto;
+    right: max(16px, env(safe-area-inset-right));
+    transform: none;
+    max-width: min(380px, calc(100vw - 32px));
+  }
+  body.has-pref-drawer-open #feedback,
+  body.has-pref-drawer-open #feedback:popover-open {
+    left: auto;
+    right: calc(min(440px, 38vw) + 16px);
+    max-width: min(380px, calc(100vw - min(440px, 38vw) - 32px));
   }
 }
 @media (max-width: 899px) {
@@ -2455,7 +2486,8 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 }
 
 @media (max-width: 720px) {
-  main { padding: 52px 10px 100px }
+  main { padding: calc(58px + env(safe-area-inset-top, 0px)) 10px 100px }
+  body:has(#sheetJumpNav[hidden]) main { padding-top: calc(14px + env(safe-area-inset-top, 0px)) }
   main > .top { margin-bottom: 10px; gap: 6px }
   .panel { padding: 13px; border-radius: 12px }
   .mobileNav, .stickyState {
@@ -2564,8 +2596,8 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .actionColHead b { font-size: var(--fs-sm); color: var(--muted); text-transform: uppercase; letter-spacing: .04em }
 
 .saveProfTag { display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: var(--fs-xs); font-weight: 700; color: var(--gold); background: var(--gold-soft); vertical-align: 1px }
-.saveProfTag.is-exp { color: var(--blue); background: var(--blue-soft) }
-.skillTraining.is-exp { color: var(--blue) }
+.saveProfTag.is-exp { color: var(--gold); background: color-mix(in srgb, var(--gold) 22%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 60%, transparent); font-weight: 800 }
+.skillTraining.is-exp { display: inline-block; padding: 0 4px; border-radius: 4px; color: var(--gold); background: var(--gold-soft); border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); font-weight: 800; line-height: 1.25 }
 .skillTraining.is-half { color: var(--muted) }
 
 /* Abilities Tab: Row-Based Sibling of #skillsPane (Pass M7p.UIC.3 / 1-add-3) */
@@ -2774,7 +2806,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .actionGroupSubPill.is-fallback { padding: 2px 7px; border-radius: var(--r-sm); border: 0; background: var(--gold-soft); color: var(--gold); font-variant-numeric: tabular-nums }
 .actionCostPill.is-fallback.is-empty { border-color: var(--line); background: transparent; color: var(--muted) }
 .resourceMaxReductionNote { font-size: var(--fs-xs); font-weight: 600; color: var(--gold); font-variant-numeric: tabular-nums; margin-top: 2px; line-height: 1.35 }
-.actionReqPill { display: inline-flex; align-items: center; padding: 0; border-radius: 0; font-size: var(--fs-xs); font-weight: 600; border: 0; background: transparent; color: var(--muted); max-width: 100%; overflow-wrap: break-word; word-break: normal }
+.actionReqPill { display: inline-flex; align-items: center; padding: 0; border-radius: 0; font-size: var(--fs-xs); font-weight: 600; border: 0; background: transparent; color: var(--muted); max-width: 100%; white-space: nowrap; flex-shrink: 0 }
 .swAction .actionReqPill { white-space: nowrap }
 .swAction .actionReqPill.is-weapon-unusable, .actionReqPill.is-weapon-unusable, .actionReqPill.is-blocked { white-space: normal; line-height: 1.3; text-align: left; padding: 2px 7px; border-radius: var(--r-sm); border: 0; background: var(--gold-soft); color: var(--gold) }
 .equipSwapNotice { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--gold) 48%, var(--line)); background: var(--gold-soft); color: var(--text) }
@@ -2788,8 +2820,13 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .dieLiveFormula { font-size: var(--fs-sm); color: var(--muted) }
 .dieLiveTotal { font-size: var(--fs-md); font-weight: 700; color: var(--green) }
 .dieLiveImpact { font-size: var(--fs-xs); color: var(--blue); font-weight: 600 }
-.dieKeypad { display: flex; flex-wrap: wrap; gap: 6px }
-.dieKeyBtn { min-width: 38px; min-height: 36px; padding: 4px 8px; border-radius: var(--r-sm); font-size: var(--fs-base); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--control); border: 1px solid var(--edge); color: var(--text) }
+.dieKeypad { display: grid; grid-template-columns: repeat(var(--die-cols, 6), minmax(0, 1fr)); gap: 6px }
+.dieKeypad[data-die-sides="4"] { --die-cols: 4 }
+.dieKeypad[data-die-sides="6"] { --die-cols: 6 }
+.dieKeypad[data-die-sides="8"] { --die-cols: 4 }
+.dieKeypad[data-die-sides="10"] { --die-cols: 5 }
+.dieKeypad[data-die-sides="12"] { --die-cols: 6 }
+.dieKeyBtn { min-width: 0; width: 100%; min-height: 36px; padding: 4px 4px; box-sizing: border-box; border-radius: var(--r-sm); font-size: var(--fs-base); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--control); border: 1px solid var(--edge); color: var(--text) }
 .dieKeyBtn:hover { background: var(--control-hover); border-color: var(--blue) }
 .dieKeyBtn[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, transparent) }
 .dieInputRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
@@ -2812,6 +2849,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 
 @media (pointer: coarse) {
   .dieKeyBtn { min-width: 44px; min-height: 44px }
+  .dieKeypad .dieKeyBtn, .levelerDieKeypad .dieKey { min-width: 0; min-height: 44px }
 }
 
 /* === v9 Standardization: Unified Library Toolbars, Clean Info Popups & Popover Fix === */
@@ -3070,8 +3108,8 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
   .hitDieChips button { min-width: 44px; min-height: 44px }
   }
 
-.light .saveProfTag { background: color-mix(in srgb, var(--gold) 16%, transparent); color: var(--gold) }
-.light .saveProfTag.is-exp { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue) }
+.light .saveProfTag { background: var(--gold-soft); color: var(--gold) }
+.light .saveProfTag.is-exp { background: color-mix(in srgb, var(--gold) 15%, transparent); border-color: color-mix(in srgb, var(--gold) 65%, transparent); color: var(--gold) }
 .light .actionCostPill { color: var(--muted) }
 .light .actionCostPill.is-fallback,
 .light .actionGroupSubPill.is-fallback { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 48%, var(--line)); background: var(--gold-soft) }
@@ -3175,7 +3213,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .swActionRow > .rowTrigger,
 .swActionRow > .rowStatic,
 .swActionRow > .swActionLeft {
-  flex: 1 1 135px;
+  flex: 1 1 80px;
   min-width: 0;
 }
 .swActionRight {
@@ -3187,11 +3225,6 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
   flex: 0 1 auto;
   max-width: 100%;
   margin-left: auto;
-}
-#action-economy .g3 .swActionRow:has(.swActionRight > :nth-child(2)) .swActionRight {
-  flex-basis: 100%;
-  margin-left: 0;
-  justify-content: flex-start;
 }
 .rollFormulaAtom {
   white-space: nowrap;
@@ -3364,10 +3397,14 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .fullRulesBtn:hover { background: var(--blue-soft) }
 
 /* Full-width save & skill cells without trailing ⓘ */
-.saveGrid .statRowInline { display: flex; width: 100% }
+.saveGrid .statRowInline { display: flex; align-items: stretch; width: 100% }
 .saveGrid .statRowInline > .detailName { width: 100%; justify-content: space-between; flex-wrap: wrap; row-gap: 2px; column-gap: 4px }
 .saveLabelMain { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0 }
 .saveTileRight { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto }
+@media (min-width: 721px) {
+  .saveGrid .statRowInline > .detailName { flex-wrap: nowrap; align-items: center }
+  .saveLabelMain { flex-wrap: nowrap; white-space: nowrap }
+}
 .saveRollCue {
   display: inline-flex;
   align-items: center;
@@ -3403,6 +3440,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
   .rowTrigger { min-height: 40px; padding: 6px 8px; margin: -4px -8px }
   .skillCell, .abilityRow, .pickerSelectBtn, .pickerRemoveBtn, .dieKeyBtn, .dieRollBtn, .swActionUseBtn, .swPropChip { min-height: 40px }
   .dieKeyBtn { min-width: 40px }
+  .dieKeypad .dieKeyBtn, .levelerDieKeypad .dieKey { min-width: 0; min-height: 40px }
   .swActionRow { flex-wrap: wrap }
   .swActionRight { width: 100%; justify-content: flex-start }
 }
@@ -3633,6 +3671,25 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .ruleLink:focus-visible {
   outline: 2.5px solid var(--blue);
   outline-offset: 2px;
+}
+.ruleLink.is-adjusted {
+  padding: 1px 6px;
+  border: 1px solid var(--blue);
+  border-radius: var(--r-sm);
+  background: var(--blue-soft);
+  color: var(--blue);
+  text-decoration-color: var(--blue);
+}
+.ruleLink.is-adjusted:hover,
+.ruleLink.is-adjusted:focus-visible {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue-soft) 150%, transparent);
+  color: var(--blue);
+}
+.weaponQuickToggles > .ruleLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
 }
 .ruleLinkChain {
   display: inline-flex;
@@ -3980,6 +4037,14 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   background: transparent;
   border: 0;
   color: var(--blue);
+}
+.globalSearchKindBadge + .globalSearchOwnedBadge::before,
+.globalSearchKindBadge + .globalSearchStructuredBadge::before,
+.globalSearchKindBadge + .globalSearchOverlapBadge::before {
+  content: "·";
+  color: var(--muted);
+  margin-right: 4px;
+  font-weight: 600;
 }
 .globalSearchEmpty {
   padding: 16px 8px;
@@ -4792,16 +4857,18 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbs {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
   min-width: 0;
+  max-width: 100%;
 }
 .stepBreadcrumbBack {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   min-height: 40px;
   padding: 0 12px;
   border: 1px solid var(--edge);
@@ -4827,20 +4894,28 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbList {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   list-style: none;
   margin: 0;
   padding: 0;
   min-width: 0;
   flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.stepBreadcrumbList::-webkit-scrollbar {
+  display: none;
 }
 .stepBreadcrumbItem {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 6px;
   min-width: 0;
-  max-width: 100%;
+  max-width: none;
 }
 .stepBreadcrumbItem:not(:last-child)::after {
   content: "›";
@@ -4852,10 +4927,11 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbNode {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  flex-shrink: 0;
+  gap: 6px;
   min-height: 40px;
   max-width: 100%;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
   background: var(--surface);
@@ -4863,6 +4939,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   font: inherit;
   font-size: var(--fs-sm);
   text-align: left;
+  white-space: nowrap;
   min-width: 0;
 }
 .stepBreadcrumbNode.is-clickable {
@@ -4920,8 +4997,9 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbText {
   display: inline-flex;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 4px;
   min-width: 0;
 }
 .stepBreadcrumbLabel {
@@ -4932,7 +5010,15 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   font-size: var(--fs-xs);
   color: var(--muted);
   font-weight: 500;
-  overflow-wrap: break-word;
+  white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 520px) {
+  .stepBreadcrumbSummary {
+    max-width: 96px;
+  }
 }
 
 /* Phased Weapon Attack Modal Step Panes & Outcome Controls (M7p.39j) */
@@ -5135,6 +5221,54 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   border-color: var(--blue);
   color: var(--blue);
 }
+/* Pass M8p.48c: Category-tab active underline for categoriesOrder createSearchablePicker() callers (1-add-1: A) */
+.pickerChips.is-category-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  gap: 4px;
+  padding-bottom: 0;
+  max-width: 100%;
+  border-bottom: 1px solid var(--line);
+}
+.pickerChips.is-category-tabs .pickerChip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 38px;
+  padding: 6px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  margin-bottom: -1px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.pickerChips.is-category-tabs .pickerChip:hover:not(:disabled) {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text);
+}
+.pickerChips.is-category-tabs .pickerChip.is-selected,
+.pickerChips.is-category-tabs .pickerChip[aria-pressed="true"],
+.pickerChips.is-category-tabs .pickerChip[aria-pressed="true"]:hover {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--blue);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--blue);
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .pickerChips.is-category-tabs .pickerChip { min-height: 40px }
+}
 .auditCard.is-selected {
   border-color: var(--blue);
   background: var(--blue-soft);
@@ -5182,17 +5316,6 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .skillEditInfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px }
 .skillEditInfo .pickerRowSub { white-space: normal }
 .skillRankChips { margin-top: 0; gap: 4px }
-.skillEditorGrid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) }
-.skillEditorGrid .skillCell { align-items: center; gap: 8px; text-align: left }
-.skillEditorInfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto }
-.skillEditorTop { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; font-weight: 600 }
-.skillEditorGrid .pickerRowSub {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 
 /* Pass 4.1, M7u.18b, M7u.24b, M7u.27 & M7u.29: Visual-First Empty State / Character Hub, Canonical Interactive Vignette & Slot Manager */
 .emptySheet { display: grid; gap: 14px }
@@ -5326,25 +5449,25 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   color: var(--muted); overflow-wrap: break-word;
 }
 .showcaseCardCue {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: flex-start; gap: 5px;
   margin-top: 3px; min-width: 0;
   padding: 0; border: 0; border-radius: 0; background: transparent;
   font-size: var(--fs-xs); font-weight: 600; line-height: 1.25;
   color: var(--muted);
 }
 .showcaseCardCueCrest {
-  display: inline-block; flex: 0 0 auto; width: 13px; height: 13px;
+  display: inline-block; flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px;
   color: var(--blue); background-color: currentColor;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: contain; mask-size: contain;
 }
 .showcaseCardCueDot {
-  display: inline-block; flex: 0 0 auto; width: 7px; height: 7px;
+  display: inline-block; flex: 0 0 auto; width: 7px; height: 7px; margin-top: 4px;
   border-radius: 50%; background: var(--blue);
 }
 .showcaseCardCueText {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; white-space: normal; overflow-wrap: break-word;
 }
 :is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .emptyShowcaseGallery {
   border-top-color: color-mix(in srgb, var(--theme-chrome-accent, var(--line)) 34%, var(--line));
@@ -5670,7 +5793,10 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .levelerRollLabel { display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--muted) }
 .levelerRollLabel input { width: 92px; font-variant-numeric: tabular-nums }
 .levelerRandBtn { white-space: nowrap }
-.levelerDieKeypad { display: flex; flex-wrap: wrap; gap: 6px }
+.levelerDieKeypad { display: grid; grid-template-columns: repeat(var(--die-cols, 6), minmax(0, 1fr)); gap: 6px }
+.levelerDieKeypad .dieKey { min-width: 0; width: 100%; min-height: 36px; padding: 4px 4px; box-sizing: border-box }
+@media (max-width: 720px) { .levelerDieKeypad .dieKey { min-height: 40px } }
+@media (pointer: coarse) { .levelerDieKeypad .dieKey { min-height: 44px } }
 .levelerDieKeypad .dieKey.is-selected { border-color: var(--blue); background: var(--blue-soft); color: var(--text) }
 .levelerHpFormula { margin-top: 12px }
 .levelerHpDelta { color: var(--blue); font-variant-numeric: tabular-nums }
@@ -5683,9 +5809,9 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
   min-width: 0;
 }
-.creatorSplit .levelerOptionList { margin-top: 0; max-height: 420px }
+.creatorSplit .levelerOptionList { margin-top: 0 }
 .creatorSplit .levelerPreviewCard { margin-top: 0 }
-.levelerScrollList { max-height: 290px; overflow-y: auto }
+.levelerScrollList { max-height: none; overflow-y: visible }
 .levelerAuditCards { margin-top: 8px; display: grid; gap: 8px }
 .levelerPreviewCard {
   margin-top: 10px; padding: 10px 12px;
@@ -5804,7 +5930,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   .levelerFilterBar { flex-direction: column; align-items: stretch }
   .levelerFilterBar input[type="search"],
   .levelerFilterBar select { flex: 0 0 auto; width: 100% }
-  .levelerScrollList { max-height: 230px }
+  .levelerScrollList { max-height: none; overflow-y: visible }
   .levelerAsiTile { grid-template-columns: minmax(0, 1fr); gap: 6px }
   .levelerAsiControls { justify-content: flex-start }
 
@@ -5833,7 +5959,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 }
 
 /* Pass 4.2: Guided Character Creator (Shell + Steps 1-2) */
-.creatorModal {
+.sheetDialog.creatorModal {
   width: min(980px, calc(100vw - 24px));
   max-width: 980px;
   max-height: calc(100dvh - 24px);
@@ -5876,7 +6002,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   background: transparent; color: var(--blue); border-bottom-color: var(--blue); font-weight: 700;
 }
 .creatorStepBtn.is-complete:not(.is-current) {
-  color: var(--green); border-bottom-color: transparent;
+  color: var(--muted); border-bottom-color: transparent;
 }
 .creatorStepBtn.is-planned:not(.is-current) { opacity: .78 }
 .creatorStepNum {
@@ -5964,8 +6090,9 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   align-items: start;
   min-width: 0;
 }
+.creatorSplit > .creatorDetailCard { position: sticky; top: 0 }
 .creatorList {
-  max-height: 420px; overflow-y: auto;
+  max-height: none; overflow-y: visible;
   border: 1px solid var(--line); border-radius: var(--r-md);
   background: var(--surface);
   min-width: 0;
@@ -6337,7 +6464,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .creatorInlineSearch:focus { border-color: var(--blue); outline: none }
 
 .creatorFeatList {
-  max-height: 260px; overflow-y: auto;
+  max-height: none; overflow-y: visible;
   border: 1px solid var(--line); border-radius: var(--r-sm);
   background: var(--surface); min-width: 0;
 }
@@ -6350,6 +6477,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   display: inline-flex; align-items: center;
   padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted);
   font-size: var(--fs-xs); font-weight: 650; line-height: 1.3;
+  white-space: nowrap; flex-shrink: 0;
 }
 .creatorPrereqBadge.is-unmet { padding: 2px 7px; border-radius: var(--r-sm); border: 0; background: var(--red-soft); color: var(--red) }
 .creatorPrereqBadge.is-met { padding: 2px 7px; border-radius: var(--r-sm); border: 0; background: var(--green-soft); color: var(--green) }
@@ -6383,6 +6511,9 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .creatorWealthInputWrap {
   display: grid; gap: 4px; min-width: 0;
 }
+.creatorWealthInputWrap .creatorScoreInput {
+  min-width: 150px; max-width: 220px;
+}
 
 .creatorStubCard {
   border: 1px solid var(--line); border-radius: var(--r-md);
@@ -6394,13 +6525,16 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 
 .creatorFooter {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 10px; flex-wrap: nowrap;
+  gap: 8px 12px; flex-wrap: wrap;
 }
 .creatorFooterStatus {
-  margin: 0; font-size: var(--fs-sm); flex: 1 1 140px; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin: 0; font-size: var(--fs-sm); flex: 1 1 180px; min-width: 0;
+  line-height: 1.35; overflow: visible; text-overflow: clip; white-space: normal;
 }
-.creatorFooterActions { gap: 6px; justify-content: flex-end; flex-wrap: nowrap; flex-shrink: 0 }
+.creatorFooterActions {
+  gap: 6px; justify-content: flex-end; flex-wrap: nowrap;
+  flex: 0 0 auto; margin-inline-start: auto; max-width: 100%;
+}
 .creatorFooterActions button { white-space: nowrap; padding: 6px 10px; font-size: var(--fs-sm) }
 .creatorQuickFillGroup { display: inline-flex; align-items: center; gap: 6px; position: relative }
 .creatorFooterActions .creatorQuickFillMenuBtn { display: none }
@@ -6536,7 +6670,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 }
 .creatorPowerToolbar .creatorInlineSearch { flex: 1 1 200px; min-width: 0 }
 .creatorPowerList {
-  display: grid; gap: 4px; max-height: 300px; overflow-y: auto;
+  display: grid; gap: 4px; max-height: none; overflow-y: visible;
   padding: 4px; border: 1px solid var(--line); border-radius: var(--r-sm);
   background: var(--surface); min-width: 0;
 }
@@ -6622,7 +6756,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 }
 .creatorCarryBadge.is-warn { padding: 2px 7px; border-radius: var(--r-sm); border: 0; background: var(--gold-soft); color: var(--gold) }
 .creatorCarryBadge.is-over { padding: 2px 7px; border-radius: var(--r-sm); border: 0; background: var(--red-soft); color: var(--red) }
-.creatorShopList { max-height: 320px }
+.creatorShopList { max-height: none; overflow-y: visible }
 .creatorShopRow {
   display: flex; align-items: center; justify-content: space-between;
   gap: 10px; padding: 8px 10px; border-radius: var(--r-sm);
@@ -6799,9 +6933,10 @@ button.creatorShopMain:hover strong { color: var(--blue) }
 .creatorAsiChips { gap: 6px }
 
 @media (max-width: 760px) {
-  .creatorModal { width: calc(100vw - 12px); max-height: calc(100dvh - 12px) }
+  .sheetDialog.creatorModal { width: calc(100vw - 12px); max-height: calc(100dvh - 12px) }
   .creatorHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
   .creatorHeader .creatorTitleWrap { flex: 1 1 calc(100% - 56px); max-width: calc(100% - 52px); order: 1 }
+  .creatorHeaderSub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; overflow-wrap: break-word }
   .creatorHeaderRight { display: contents }
   .creatorHeader .dialogClose { order: 2; flex-shrink: 0; margin-inline-start: auto }
   .creatorHeaderPrereqSlot { flex: 1 0 100%; order: 3 }
@@ -6814,12 +6949,15 @@ button.creatorShopMain:hover strong { color: var(--blue) }
   .creatorPhysGrid,
   .creatorToolbar,
   .creatorSplit { grid-template-columns: minmax(0, 1fr) }
-  .creatorList { max-height: 220px }
+  .creatorSplit > .creatorDetailCard { position: static }
+  .creatorList { max-height: none; overflow-y: visible }
   .creatorDetailCard { padding: 12px }
   .creatorFooter { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px }
   .creatorFooterStatus { flex: 0 0 auto; font-size: var(--fs-xs); white-space: normal }
-  .creatorFooterActions { width: 100%; justify-content: space-between; flex-wrap: nowrap; gap: 5px }
-  .creatorFooterActions button { padding: 6px 8px; font-size: var(--fs-xs); min-height: 40px }
+  .creatorFooterActions { width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: 5px; margin-inline-start: 0 }
+  .creatorFooterActions .creatorQuickFillGroup { margin-inline-end: auto }
+  .creatorFooterActions button { padding: 6px 8px; font-size: var(--fs-xs); min-height: 40px; max-width: 100% }
+  .creatorFooterActions #creatorNextBtn { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis }
   .creatorFooterActions .creatorQuickFillMenuBtn {
     display: inline-flex; align-items: center; justify-content: center;
     border-color: var(--blue); background: var(--blue-soft); color: var(--blue);
@@ -6842,14 +6980,24 @@ button.creatorShopMain:hover strong { color: var(--blue) }
   .creatorSummaryRight { justify-items: start; text-align: left }
   .creatorAbilityCard { grid-template-columns: minmax(0, 1fr); padding: 10px 4px; gap: 6px }
   .creatorAbilityMath { justify-content: flex-start }
-  .creatorModeBar { align-items: stretch }
+  .creatorModeBar { align-items: center; gap: 6px }
+  .creatorModeGroup { flex: 1 1 100%; gap: 4px }
+  .creatorModeGroup .pickerChip {
+    flex: 1 1 auto; justify-content: center; text-align: center;
+    min-height: 40px; padding: 6px 8px; font-size: var(--fs-xs); white-space: normal; line-height: 1.25;
+  }
+  #creatorAbilityModeBar .creatorModeGroup .pickerChip,
+  #respecAbilityModeBar .creatorModeGroup .pickerChip {
+    flex: 1 1 0; padding: 6px 4px; white-space: nowrap;
+  }
+  .creatorActionBtn { min-height: 40px }
   .creatorModeActions { width: 100%; justify-content: flex-end }
   .creatorEquipPreview { grid-template-columns: minmax(0, 1fr) }
-  .creatorFeatList { max-height: 220px }
+  .creatorFeatList { max-height: none; overflow-y: visible }
   .creatorWealthRow { flex-direction: column; align-items: stretch }
   .creatorWealthRow .creatorScoreInput { max-width: none }
   .creatorBonusGrid { grid-template-columns: minmax(0, 1fr) }
-  .creatorPowerList { max-height: 230px }
+  .creatorPowerList { max-height: none; overflow-y: visible }
   .creatorPowerToolbar { flex-direction: column; align-items: stretch }
   .creatorPowerToolbar .creatorInlineSearch { flex: 0 0 auto; width: 100% }
   .creatorReviewStatStrip { grid-template-columns: repeat(3, minmax(0, 1fr)) }
@@ -6859,7 +7007,7 @@ button.creatorShopMain:hover strong { color: var(--blue) }
   .creatorChoiceCard > .creatorChoiceCardActions { justify-content: flex-end }
   .creatorShopRow { flex-direction: column; align-items: stretch; gap: 8px }
   .creatorShopControls { justify-content: flex-end }
-  .creatorShopList { max-height: 240px }
+  .creatorShopList { max-height: none; overflow-y: visible }
   .creatorShopBalanceBar { flex-direction: column; align-items: stretch }
   .creatorClassSplitRow { flex-direction: column; align-items: stretch; gap: 8px }
   .creatorClassSplitMeta { flex: 0 0 auto }
@@ -11494,7 +11642,7 @@ dialog.statblockBrowserModal {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
   display: none;
   contain: strict;
 }
@@ -11523,7 +11671,6 @@ dialog.statblockBrowserModal {
 }
 [data-theme="starfield"] main {
   position: relative;
-  z-index: 1;
 }
 [data-theme="starfield"] .panel {
   backdrop-filter: blur(6px);
@@ -11538,11 +11685,15 @@ body.is-hyperspace[data-theme="ship-hud"] main > .top {
 }
 /* Lightsaber-core active tab underline: bright white core + tight colored outer glow */
 [data-theme="starfield"] .combatTabs [aria-selected="true"],
-[data-theme="starfield"] .emptyPreviewTabs [aria-selected="true"] {
+[data-theme="starfield"] .emptyPreviewTabs [aria-selected="true"],
+[data-theme="starfield"] .pickerChips.is-category-tabs .pickerChip.is-selected,
+[data-theme="starfield"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"],
+[data-theme="starfield"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"]:hover {
   position: relative;
   background: transparent;
   color: var(--blue);
   border-bottom-color: transparent;
+  box-shadow: none;
 }
 [data-theme="starfield"] .binderNav button[role="tab"][aria-selected="true"] {
   position: relative;
@@ -11553,6 +11704,8 @@ body.is-hyperspace[data-theme="ship-hud"] main > .top {
 }
 [data-theme="starfield"] .combatTabs [aria-selected="true"]::after,
 [data-theme="starfield"] .emptyPreviewTabs [aria-selected="true"]::after,
+[data-theme="starfield"] .pickerChips.is-category-tabs .pickerChip.is-selected::after,
+[data-theme="starfield"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"]::after,
 [data-theme="starfield"] .binderNav button[role="tab"][aria-selected="true"]::after,
 [data-theme="starfield"] .mobileNav a[aria-current="location"]::after {
   content: "";
@@ -11616,7 +11769,6 @@ body.is-hyperspace[data-theme="ship-hud"] main > .top {
 }
 [data-theme="holopad"] main {
   position: relative;
-  z-index: 1;
 }
 
 /* Fixed radial holoprojector light-cone vignette (strictly behind <main>) */
@@ -11624,7 +11776,7 @@ body[data-theme="holopad"]::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   background: radial-gradient(
     ellipse 85% 65% at 50% 0%,
@@ -11691,7 +11843,7 @@ body[data-theme="holopad"]::after {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   will-change: transform, opacity;
   background-image: linear-gradient(
@@ -11954,10 +12106,14 @@ body[data-theme="holopad"]::after {
 
 /* Active tab styling aligned with --blue hierarchy */
 [data-theme="holopad"] .combatTabs [aria-selected="true"],
-[data-theme="holopad"] .emptyPreviewTabs [aria-selected="true"] {
+[data-theme="holopad"] .emptyPreviewTabs [aria-selected="true"],
+[data-theme="holopad"] .pickerChips.is-category-tabs .pickerChip.is-selected,
+[data-theme="holopad"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"],
+[data-theme="holopad"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"]:hover {
   background: transparent;
   color: var(--blue);
   border-bottom-color: var(--blue);
+  box-shadow: none;
 }
 [data-theme="holopad"] .binderNav button[role="tab"][aria-selected="true"] {
   background: var(--blue-soft);
@@ -12089,7 +12245,6 @@ body[data-theme="holopad"]::after {
 }
 [data-theme="ship-hud"] main {
   position: relative;
-  z-index: 1;
 }
 
 /* Fixed cockpit canopy corner vignette + faint top-edge instrument glow (strictly behind <main>) */
@@ -12097,7 +12252,7 @@ body[data-theme="ship-hud"]::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   background:
     linear-gradient(
@@ -12304,10 +12459,14 @@ body[data-theme="ship-hud"]::before {
   padding-bottom: 6px;
 }
 [data-theme="ship-hud"] .combatTabs [aria-selected="true"],
-[data-theme="ship-hud"] .emptyPreviewTabs [aria-selected="true"] {
+[data-theme="ship-hud"] .emptyPreviewTabs [aria-selected="true"],
+[data-theme="ship-hud"] .pickerChips.is-category-tabs .pickerChip.is-selected,
+[data-theme="ship-hud"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"],
+[data-theme="ship-hud"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"]:hover {
   background: transparent;
   color: var(--blue);
   border-bottom-color: var(--blue);
+  box-shadow: none;
 }
 [data-theme="ship-hud"] .binderNav button[role="tab"][aria-selected="true"] {
   background: var(--blue-soft);
@@ -14727,6 +14886,11 @@ body[data-theme="ship-hud"]::before {
   border-bottom-color: var(--faction-crimson-soft);
 }
 /* Crimson blade-core active tab underline across all 5 base themes */
+[data-faction="sith"] .pickerChips.is-category-tabs .pickerChip.is-selected,
+[data-faction="sith"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"] {
+  position: relative;
+  border-bottom-color: transparent;
+}
 [data-faction="sith"] .combatTabs [aria-selected="true"] {
   position: relative;
   background: var(--blue-soft);
@@ -14742,6 +14906,8 @@ body[data-theme="ship-hud"]::before {
   box-shadow: none;
 }
 [data-faction="sith"] .combatTabs [aria-selected="true"]::after,
+[data-faction="sith"] .pickerChips.is-category-tabs .pickerChip.is-selected::after,
+[data-faction="sith"] .pickerChips.is-category-tabs .pickerChip[aria-pressed="true"]::after,
 [data-faction="sith"] .binderNav button[role="tab"][aria-selected="true"]::after,
 [data-faction="sith"] .mobileNav a[aria-current="location"]::after {
   content: "";
@@ -23087,17 +23253,6 @@ dialog#preferencesModal.prefModal .prefThreeColGrid {
   font-weight: 650;
   color: var(--text);
 }
-.prereqOverrideStatus {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-.prereqOverrideStatus.is-bypassed {
-  color: var(--gold);
-  background: var(--gold-soft);
-  border: 0;
-  border-radius: var(--r-sm);
-  padding: 2px 7px;
-}
 .prereqOverrideToggle {
   flex-wrap: wrap;
   max-width: 100%;
@@ -23337,7 +23492,7 @@ body[data-reduce-motion="true"][data-theme="holopad"]::after {
   font-size: var(--fs-xs);
 }
 .compPlaySurfaceHost .hpAmount input {
-  width: 3.3em;
+  width: 5.2em;
   padding: 5px 6px;
 }
 .compPlaySurfaceHost .healthControls button {
@@ -24739,30 +24894,30 @@ dialog#itemCatalog .catalogHeaderStart {
     padding-inline: 6px;
   }
   main > .top > .row {
-    gap: 1px;
+    gap: 4px;
   }
   main > .top .appModeSwitcher {
-    padding: 1px;
-    gap: 1px;
+    padding: 2px;
+    gap: 2px;
   }
   main > .top .appModeBtn {
-    padding: 3px 3px;
+    padding: 3px 6px;
     font-size: var(--fs-xs);
   }
   main > .top > .row > .setupAuditBtn {
-    padding: 3px 4px;
+    padding: 3px 6px;
     font-size: var(--fs-xs);
   }
   main > .top > .row > button:not(.setupAuditBtn),
   main > .top .sheetMenuBtn {
-    padding: 4px 2px;
+    padding: 4px 6px;
     font-size: var(--fs-xs);
-    gap: 1px;
+    gap: 3px;
   }
   main > .top > .row > button.topPrefsBtn {
     min-height: 40px;
-    padding: 4px 2px;
-    gap: 2px;
+    padding: 4px 6px;
+    gap: 3px;
   }
   main > .top > .row > button.topPrefsBtn .topPrefsCue,
   main > .top > .row > button.topPrefsBtn .topPrefsSwatch {
@@ -24778,6 +24933,37 @@ dialog#itemCatalog .catalogHeaderStart {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+  }
+}
+@media (max-width: 390px) {
+  main > .top {
+    gap: 4px;
+  }
+  main > .top > .row {
+    gap: 1px;
+  }
+  main > .top .appModeSwitcher {
+    padding: 1px;
+    gap: 1px;
+  }
+  main > .top .appModeBtn {
+    padding: 3px 3px;
+    font-size: var(--fs-xs);
+  }
+  main > .top > .row > .setupAuditBtn {
+    padding: 3px 3px;
+    font-size: var(--fs-xs);
+  }
+  main > .top > .row > button:not(.setupAuditBtn),
+  main > .top .sheetMenuBtn {
+    padding: 4px 2px;
+    gap: 1px;
+    font-size: var(--fs-xs);
+  }
+  main > .top > .row > button.topPrefsBtn {
+    padding: 4px 2px;
+    gap: 1px;
+    font-size: var(--fs-xs);
   }
 }
 

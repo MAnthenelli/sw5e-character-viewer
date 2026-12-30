@@ -3077,7 +3077,7 @@ function undoGmEncounter(encounterId = null, opts = {}) {
     if (typeof syncMountedEncounterFromGm === "function") {
       try { syncMountedEncounterFromGm(enc.id, restored); } catch {}
     }
-    _gmNotice = "Undid " + String(previous.label || "change").toLowerCase();
+    _gmNotice = typeof formatUndoNotice === "function" ? formatUndoNotice(previous.label) : ("Undid " + String(previous.label || "change").toLowerCase());
     _notifyGmListeners("undo", enc.id);
     return restored;
   }
@@ -3106,7 +3106,7 @@ function undoGmEncounter(encounterId = null, opts = {}) {
     const rollbackRes = Array.isArray(previous.createdSlotIds) && previous.createdSlotIds.length > 0
       ? _gmRollbackSlotsFallback(previous.createdSlotIds)
       : { removedCount: 0, removedSlotIds: [] };
-    _gmNotice = "Undid " + String(previous.label || "encounter import").toLowerCase();
+    _gmNotice = typeof formatUndoNotice === "function" ? formatUndoNotice(previous.label, "encounter import") : ("Undid " + String(previous.label || "encounter import").toLowerCase());
     if (restoredSlotCount > 0 || rollbackRes.removedCount > 0) {
       if (typeof save === "function") {
         try { save(); } catch {}
@@ -3140,7 +3140,7 @@ function undoGmEncounter(encounterId = null, opts = {}) {
     try { syncMountedEncounterFromGm(enc.id, restored); } catch {}
   }
 
-  _gmNotice = "Undid " + String(previous.label || "change").toLowerCase();
+  _gmNotice = typeof formatUndoNotice === "function" ? formatUndoNotice(previous.label) : ("Undid " + String(previous.label || "change").toLowerCase());
   if (restoredSlotCount > 0 || rollbackRes.removedCount > 0) {
     if (typeof save === "function") {
       try { save(); } catch {}

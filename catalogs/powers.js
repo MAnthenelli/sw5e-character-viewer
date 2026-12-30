@@ -1017,6 +1017,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Force Push/Pull",
+    "forcedMove": {"direction":"pushOrPull","distanceFeet":5,"targetType":"creatureOrObject","bySize":{"Tiny":20,"Small":10,"Medium":5},"cantripScaling":{"5":{"Tiny":30,"Small":20,"Medium":10},"11":{"Small":30,"Medium":20},"17":{"Medium":30}}},
     "type": "Force",
     "level": 0,
     "alignment": "Universal",
@@ -4695,6 +4696,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Force Current",
+    "forcedMove": {"direction":"push","distanceFeet":5,"maxSize":"Large","upcastBaseLevel":1,"upcastStepLevels":2,"upcastBonusFeet":5},
     "type": "Force",
     "level": 1,
     "alignment": "Universal",
@@ -4735,7 +4737,7 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "15-ft cone; pushes Large or smaller 5 ft (+5 ft/2 slots)"
+          "label": "15-ft cone; pushes Large or smaller"
         }
       ],
       "saveAbility": "Strength",
@@ -10010,6 +10012,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Rescue",
+    "forcedMove": {"direction":"pull","distanceFeet":25,"targetType":"creature","willingOnly":true},
     "type": "Force",
     "level": 2,
     "alignment": "Universal",
@@ -11520,6 +11523,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Force Repulse",
+    "forcedMove": {"direction":"push","distanceFeet":5},
     "type": "Force",
     "level": 3,
     "alignment": "Universal",
@@ -11560,7 +11564,7 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "20-ft radius; pushes creatures & small objects 5 ft"
+          "label": "20-ft radius; pushes creatures & small objects"
         }
       ],
       "saveAbility": "Dexterity",
@@ -13673,6 +13677,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Grasping Vine",
+    "forcedMove": {"direction":"pull","distanceFeet":20,"targetType":"creature"},
     "type": "Force",
     "level": 4,
     "alignment": "Light",
@@ -13731,7 +13736,7 @@ const SW5E_POWERS = [
     "targetScope": "hostile",
     "effects": {
       "notes": [
-        "Bonus action each turn: vine whips a creature you can see within 30 ft of it (Dexterity save or pulled 20 ft directly toward the vine)"
+        "Bonus action each turn: vine whips a creature you can see within 30 ft of it (Dexterity save or pulled directly toward the vine)"
       ]
     }
   },
@@ -14631,6 +14636,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Saber Onslaught",
+    "forcedMove": {"direction":"push","distanceFeet":5,"targetType":"creature","optionalChoice":true},
     "type": "Force",
     "level": 4,
     "alignment": "Universal",
@@ -14811,7 +14817,7 @@ const SW5E_POWERS = [
     ],
     "effects": {
       "notes": [
-        "Until end of turn: no opportunity attacks; 1 melee attack (+1d6 weapon damage, +1d6/slot above 4th; Strength save or knock prone/push 5 ft) per creature moved within 5 ft of"
+        "Until end of turn: no opportunity attacks; 1 melee attack (+1d6 weapon damage, +1d6/slot above 4th; Strength save or knock prone/push) per creature moved within 5 ft of"
       ],
       "castScaling": {
         "extraDice": {
@@ -18871,6 +18877,7 @@ const SW5E_POWERS = [
   },
   {
     "name": "Whirlwind",
+    "forcedMove": {"direction":"pull","distanceFeet":5,"targetType":"creature"},
     "type": "Force",
     "level": 7,
     "alignment": "Universal",
@@ -25247,6 +25254,10 @@ const SW5E_POWERS = [
   {
     "name": "Aid Droid",
     "type": "Tech",
+    "targetCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "level": 1,
     "alignment": "",
     "castingPeriod": "BonusAction",
@@ -28446,6 +28457,10 @@ const SW5E_POWERS = [
   {
     "name": "Repair Droid",
     "type": "Tech",
+    "targetCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "level": 1,
     "alignment": "",
     "castingPeriod": "Action",
@@ -32828,6 +32843,9 @@ const SW5E_POWERS = [
   {
     "name": "Motivator Boost",
     "type": "Tech",
+    "targetCreatureTypes": [
+      "droid"
+    ],
     "level": 2,
     "alignment": "",
     "castingPeriod": "Action",
@@ -35183,6 +35201,7 @@ const SW5E_POWERS = [
     "reactionKind": "standard",
     "resolutionKind": "delegated",
     "delegateTo": "weaponAttack",
+    "delegateWeaponScope": "any",
     "targetScope": "hostile",
     "singleAttack": true
   },

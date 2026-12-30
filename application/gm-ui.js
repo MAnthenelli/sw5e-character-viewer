@@ -5159,9 +5159,10 @@ function renderGmLairTurnPanel(stageEl, ctx) {
             type: "button",
             className: "pip is-turn-pip" + (lairUsed ? "" : " is-filled"),
             "data-turn-pip-slot": "lair",
+            "data-pip-index": "1",
             "data-value": String(nextRem),
             "aria-pressed": String(!lairUsed),
-            "aria-label": (lairUsed ? "Spent · " : "Ready · ") + "Set Lair Action to " + nextRem + " of 1",
+            "aria-label": "Lair Action 1 of 1 · " + (lairUsed ? "Spent" : "Ready") + " · Set to " + nextRem + " of 1",
             disabled: Boolean(owner?.defeated)
           }, [makeTurnPipSvg("lair")]);
           lairPipBtn.addEventListener("click", () => {

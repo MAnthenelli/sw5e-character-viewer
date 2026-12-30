@@ -226,6 +226,13 @@ function appendDisabledReasonPill(container, reason, opts = {}) {
   if (!container || !text) return null;
   const { before = null, dedupeRoot = null, className = "actionReqPill" } = opts || {};
   if (typeof container.querySelector === "function" && container.querySelector(".actionReqPill")) return null;
+  if (
+    typeof container.querySelector === "function" &&
+    /^no uses remaining$/i.test(text) &&
+    container.querySelector(".actionCostPill.is-empty")
+  ) {
+    return null;
+  }
   if (dedupeRoot && String(dedupeRoot.textContent || "").toLowerCase().includes(text.toLowerCase())) return null;
   const pill = document.createElement("span");
   pill.className = className;
@@ -1809,13 +1816,14 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
       available: Boolean(clsArt && !clsArt.isFallback)
     });
   }
+  const speciesCatalogLoaded = typeof resolveSpeciesArtwork === "function";
   if (spName || spHeritage) {
     availableSources.push({
       key: "species",
       label: "Species",
       detail: spHeritage ? (spName + " (" + spHeritage + ")") : spName,
-      available: true,
-      loaded: Boolean(spArt)
+      available: speciesCatalogLoaded ? Boolean(spArt && spArt.url) : true,
+      loaded: speciesCatalogLoaded
     });
   }
   availableSources.push({
@@ -1876,7 +1884,7 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
       chosen = spArt;
       resolvedSource = "species";
     } else {
-      pendingSpeciesLoad = Boolean(spName || spHeritage);
+      pendingSpeciesLoad = Boolean((spName || spHeritage) && !speciesCatalogLoaded);
       if (archArt && !archArt.isFallback) {
         chosen = archArt;
         resolvedSource = "archetype";
@@ -2744,7 +2752,7 @@ function closeMathPopover(restoreFocus = true) {
 }
 
 const _FORMULA_ABILITY_FULL_MAP = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
-const _expandFormulaAbilityNames = t => String(t ?? "").replace(/\b(STR|DEX|CON|INT|WIS|CHA)\b/g, c => _FORMULA_ABILITY_FULL_MAP[c] || c);
+const _expandFormulaAbilityNames = t => String(t ?? "").replace(/\b(STR|DEX|CON|INT|WIS|CHA)\b/g, c => _FORMULA_ABILITY_FULL_MAP[c] || c).replace(/\bProf\b/g, "Proficiency");
 
 function renderFormulaBanner(parent, formulaSpec) {
   if (!parent || !formulaSpec) return null;
@@ -2769,17 +2777,18 @@ function renderFormulaBanner(parent, formulaSpec) {
         const raw = String(t.value).trim();
         const isNeg = raw.startsWith("-") || raw.startsWith("−");
         const cleanVal = raw.replace(/^[+−-]/, "");
+        const hasLabel = Boolean(t.label || (Array.isArray(t.sources) && t.sources.length));
         if (idx > 0) {
-          const op = t.op || (isNeg ? "−" : "+");
+          const op = t.op || ((t.signed && isNeg && !t.raw && hasLabel) ? "+" : (isNeg ? "−" : "+"));
           appendText(eqEl, "span", " " + op + " ").className = "formulaOp";
-        } else if (isNeg && !t.raw) {
+        } else if (isNeg && !t.raw && !hasLabel) {
           appendText(eqEl, "span", "−").className = "formulaOp";
         }
         const termSpan = appendText(eqEl, "span", "");
         termSpan.className = "formulaTerm";
         if (t.raw) {
           termSpan.textContent = _expandFormulaAbilityNames(raw);
-        } else if (t.label || (Array.isArray(t.sources) && t.sources.length)) {
+        } else if (hasLabel) {
           const expandedLabel = _expandFormulaAbilityNames(t.label);
           const displayVal = idx === 0 ? (isNeg ? "−" + cleanVal : cleanVal) : cleanVal;
           const valSuffix = " (" + (t.signed ? (isNeg ? "−" + cleanVal : "+" + cleanVal) : displayVal) + ")";
@@ -2791,7 +2800,7 @@ function renderFormulaBanner(parent, formulaSpec) {
             termSpan.textContent = expandedLabel + valSuffix;
           }
         } else {
-          termSpan.textContent = idx === 0 ? raw : cleanVal;
+          termSpan.textContent = (idx === 0 && !isNeg) ? raw : cleanVal;
         }
       });
     }
@@ -3032,6 +3041,7 @@ function createStepBreadcrumbs(steps, options = {}) {
   nav.className = "stepBreadcrumbs" + (opts.className ? (" " + opts.className) : "");
   if (opts.id) nav.id = opts.id;
   nav.setAttribute("aria-label", opts.ariaLabel || "Modal steps");
+  nav.dataset.stepCount = String(list.length);
 
   const showBack = typeof opts.onBack === "function" && opts.showBack !== false;
   if (showBack) {
@@ -3047,6 +3057,7 @@ function createStepBreadcrumbs(steps, options = {}) {
   ol.className = "stepBreadcrumbList";
   nav.append(ol);
 
+  let activeEl = null;
   for (let i = 0; i < list.length; i++) {
     const step = list[i];
     const li = document.createElement("li");
@@ -3064,6 +3075,7 @@ function createStepBreadcrumbs(steps, options = {}) {
     }
     if (status === "active") {
       el.setAttribute("aria-current", "step");
+      activeEl = el;
     }
 
     const num = document.createElement("span");
@@ -3088,6 +3100,14 @@ function createStepBreadcrumbs(steps, options = {}) {
     el.append(textWrap);
     li.append(el);
     ol.append(li);
+  }
+
+  if (activeEl && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      if (typeof activeEl.scrollIntoView === "function") {
+        activeEl.scrollIntoView({ inline: "nearest", block: "nearest" });
+      }
+    });
   }
 
   return nav;
@@ -3164,10 +3184,12 @@ function createSearchablePicker({
   search.autocomplete = "off";
   wrap.append(search);
 
+  const isCategoryTabs = Array.isArray(categoriesOrder) && categoriesOrder.length > 0;
   let chipsWrap = null;
   if (categories.length > 1) {
     chipsWrap = appendText(wrap, "div", "");
-    chipsWrap.className = "pickerChips";
+    chipsWrap.className = isCategoryTabs ? "pickerChips is-category-tabs" : "pickerChips";
+    if (isCategoryTabs) chipsWrap.dataset.pickerTabs = "true";
     if (chipsId) chipsWrap.id = chipsId;
     if (chipsAriaLabel) {
       chipsWrap.setAttribute("role", "group");
@@ -3515,6 +3537,15 @@ function createChoiceChipGroup({ options = [], selected = [], multi = false, get
    - Accepts ONLY the raw die roll (diceCount .. diceCount * dieSides)
    - Roll button populates ONLY the raw die roll
    - Automatically adds modifier/multiplier and shows a live total preview */
+function dieKeypadColumns(dieSides) {
+  const sides = Number(dieSides) || 0;
+  if (sides === 12) return 6;
+  if (sides === 10) return 5;
+  if (sides === 8) return 4;
+  if (sides <= 6) return Math.max(1, sides);
+  return Math.ceil(sides / 2);
+}
+
 function createDieRollField(body, {
   diceCount = 1,
   dieSides = 6,
@@ -3572,6 +3603,9 @@ function createDieRollField(body, {
   if (diceCount === 1 && dieSides <= 12) {
     const keypad = appendText(box, "div", "");
     keypad.className = "dieKeypad";
+    const dieCols = dieKeypadColumns(dieSides);
+    keypad.dataset.dieSides = String(dieSides);
+    keypad.style.setProperty("--die-cols", String(dieCols));
     for (let v = 1; v <= dieSides; v++) {
       const kb = appendText(keypad, "button", String(v));
       kb.type = "button";
@@ -3953,6 +3987,36 @@ function dedupeFeatSubPicks(selection) {
   }
   return { selectionList, powersChoice, allPicks: [...selectionList, ...powersChoice] };
 }
+function formatSelectionProvenanceLabel(raw) {
+  if (raw === null || raw === undefined) return "";
+  const cleaned = String(raw).trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  const key = cleaned.toLowerCase();
+  const map = {
+    background: "Background",
+    asi: "Ability Score Improvement",
+    species: "Species",
+    class: "Class",
+    archetype: "Archetype",
+    custom: "Custom",
+    bonus: "Bonus",
+    feat: "Feat",
+    grant: "Grant",
+    advancement: "Advancement",
+    levelup: "Level Up",
+    "level-up": "Level Up",
+    level_up: "Level Up",
+    character: "Character",
+    manual: "Manual",
+    override: "Override",
+    creator: "Character Creator",
+    import: "Import",
+    catalog: "Catalog"
+  };
+  if (Object.prototype.hasOwnProperty.call(map, key)) return map[key];
+  if (/^[a-z]+$/.test(cleaned)) return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  return cleaned;
+}
 function resolveRuleElement(source, profile = null, session = null, opts = {}) {
   if (!source) return null;
   const srcObj = typeof source === "string" ? { name: source } : source;
@@ -3991,7 +4055,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         const facts = [
           ["Kind", "Feat"],
           ["Category", typeof categoryOf === "function" ? categoryOf("feat", rec) : (rec.category || "")],
-          ["Selected via", sel?.source || ""],
+          ["Selected via", formatSelectionProvenanceLabel(sel?.source)],
           ["Ability choice", sel?.abilityChoice || ""],
           ["Prerequisite", rec.prerequisite || ""],
           ["Source", _fmtSrcBook(rec.source)]
@@ -4275,9 +4339,12 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         const pnk = _normRuleKey(pName);
         const rec = typeof SW5E_WEAPON_PROPERTIES !== "undefined" ? SW5E_WEAPON_PROPERTIES.find(x => _normRuleKey(x.name) === pnk) : null;
         if (!rec) return null;
+        const strOvInfo = _resolveStrengthPropertyOverride(rec, srcObj.strengthReqOverride);
         return finalize("weaponProperty", rec.name, [
           ["Kind", "Weapon Property"],
-          ["Property", srcObj.rawProperty && _normRuleKey(srcObj.rawProperty) !== pnk ? srcObj.rawProperty : ""]
+          ["Property", strOvInfo ? strOvInfo.effectiveLabel : (srcObj.rawProperty && _normRuleKey(srcObj.rawProperty) !== pnk ? srcObj.rawProperty : "")],
+          ["Effective requirement", strOvInfo ? strOvInfo.mathLine : ""],
+          ["Active modifiers", strOvInfo ? strOvInfo.sourcesText : ""]
         ], rec.description || "", rec);
       }
       case "armorProperty": {
@@ -4332,7 +4399,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           ["Kind", "Species"],
           ["Size", rec.size || ""],
           ["Speed", rec.speed ? rec.speed + " ft" : ""],
-          ["Languages", Array.isArray(rec.languages) ? rec.languages.join(", ") : (rec.language || "")],
+          ["Languages", rec.languagesText || (Array.isArray(rec.languages) ? rec.languages.join(", ") : (rec.language || ""))],
           ["Source", _fmtSrcBook(rec.source)]
         ];
         const body = (rec.traits || []).map(t => "### " + t.name + "\n" + (t.description || "")).join("\n\n");
@@ -4402,18 +4469,31 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         const displaySource = rec?.baseSource || rec?.source;
         const displayTier = (rec?.armor && !/^(unknown|none)$/i.test(rec.armor)) ? rec.armor : "";
         const propCategory = rec?.armor === "Shield" ? "Shield" : (rec?.castingFocus ? "Focus" : (rec?.category || ""));
-        const rawProps = (Array.isArray(rec?.properties) ? rec.properties : []).filter(p => p && String(p).trim() && String(p).trim() !== "—");
+        const eqStats = equippedItem && profile && session && rec?.category === "Weapon" ? weaponStats(profile, equippedItem, Boolean(session.rage), session) : null;
+        const eqPropOverrides = eqStats ? { ...eqStats.propertyOverrides, ...(eqStats.weaponProperties?.light ? { illumination: eqStats.weaponProperties.light } : {}) } : null;
+        const eqStrReqOv = eqPropOverrides?.strengthReq || null;
+        const rawSrcProps = (eqStats?.effectiveProperties?.length ? eqStats.effectiveProperties : rec?.properties) || [];
+        const rawProps = (Array.isArray(rawSrcProps) ? rawSrcProps : []).filter(p => p && String(p).trim() && String(p).trim() !== "—");
         const resolvedProps = rawProps.map(raw => {
           const hit = resolveEquipmentPropertyKind(raw, propCategory, rec);
           const trimmed = String(raw).trim();
           const capLabel = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-          return hit
-            ? { label: hit.displayLabel, kind: hit.kind, name: hit.baseName, rawProperty: hit.displayLabel, itemName, itemId: equippedItem?.id || "" }
-            : { label: capLabel, kind: "", name: capLabel, rawProperty: capLabel, itemName, itemId: equippedItem?.id || "" };
+          if (!hit) return { label: capLabel, kind: "", name: capLabel, rawProperty: capLabel, itemName, itemId: equippedItem?.id || "" };
+          const strOvInfo = hit.kind === "weaponProperty" ? _resolveStrengthPropertyOverride(hit.record, eqStrReqOv) : null;
+          const effLabel = strOvInfo ? strOvInfo.effectiveLabel : hit.displayLabel;
+          return {
+            label: effLabel,
+            kind: hit.kind,
+            name: hit.baseName,
+            rawProperty: effLabel,
+            ...(strOvInfo ? { strengthReqOverride: eqStrReqOv } : {}),
+            itemName,
+            itemId: equippedItem?.id || ""
+          };
         });
         const propFactVal = resolvedProps.length
           ? (typeof document !== "undefined"
-              ? renderEquipmentPropertyLinks(rawProps, { category: propCategory, rec, itemName, itemId: equippedItem?.id || "", profile, session, push: true })
+              ? renderEquipmentPropertyLinks(rawProps, { category: propCategory, rec, itemName, itemId: equippedItem?.id || "", propertyOverrides: eqPropOverrides, profile, session, push: true })
               : resolvedProps.map(p => p.label).join(", "))
           : "";
         const facts = [
@@ -4579,19 +4659,28 @@ function resolveEquipmentPropertyKind(rawProp, category = "", rec = null) {
   return null;
 }
 
+function _normalizePropertyOverrides(raw, legacyIllum = null) {
+  if (raw && typeof raw === "object") {
+    if ("illumination" in raw || "strengthReq" in raw) return { illumination: raw.illumination || legacyIllum || null, strengthReq: raw.strengthReq || null };
+    if ("bright" in raw || "dim" in raw || "suppress" in raw) return { illumination: raw, strengthReq: null };
+  }
+  return { illumination: legacyIllum || null, strengthReq: null };
+}
+function _resolveStrengthPropertyOverride(pRule, strOv) {
+  if (!strOv || !(strOv.base > 0) || (!strOv.ignored && !(strOv.effective < strOv.base)) || pRule?.appliesTo) return null;
+  if (!(pRule?.effects || []).some(e => e.type === "weaponRule" && e.kind === "abilityReq" && e.params?.ability === "Strength")) return null;
+  const name = pRule?.name || "Strength", ignored = Boolean(strOv.ignored || strOv.effective <= 0);
+  return {
+    effectiveLabel: ignored ? `${name} (ignored)` : `${name} ${strOv.effective}`,
+    mathLine: `Base ${name} ${strOv.base} \u2192 ${ignored ? "Ignored" : `Effective ${name} ${strOv.effective}`}`,
+    sourcesText: (strOv.sources || []).filter(s => s?.label).map(s => s.detail ? `${s.label} (${s.detail})` : s.label).join(" \u00B7 ")
+  };
+}
 function renderEquipmentPropertyLinks(properties, opts = {}) {
   const list = (Array.isArray(properties) ? properties : []).filter(p => p && String(p).trim() && String(p).trim() !== "—");
   if (!list.length) return "";
-  const {
-    category = "",
-    rec = null,
-    itemName = "",
-    itemId = "",
-    illuminationOverride = null,
-    profile = null,
-    session = null,
-    push = true
-  } = opts || {};
+  const { category = "", rec = null, itemName = "", itemId = "", propertyOverrides = null, illuminationOverride = null, profile = null, session = null, push = true } = opts || {};
+  const { illumination: illumOv, strengthReq: strReqOv } = _normalizePropertyOverrides(propertyOverrides, illuminationOverride);
   const wrap = document.createElement("span");
   wrap.className = "ruleLinkChain";
   let count = 0;
@@ -4599,8 +4688,8 @@ function renderEquipmentPropertyLinks(properties, opts = {}) {
     const raw = String(prop).trim();
     const displayProp = raw.charAt(0).toUpperCase() + raw.slice(1);
     const hit = resolveEquipmentPropertyKind(raw, category, rec);
-    const luminousOverride = illuminationOverride && (hit?.record?.effects || []).some(e => e.type === "weaponRule" && e.kind === "illumination");
-    if (luminousOverride && illuminationOverride.suppress) continue;
+    const luminousOverride = illumOv && (hit?.record?.effects || []).some(e => e.type === "weaponRule" && e.kind === "illumination");
+    if (luminousOverride && illumOv.suppress) continue;
     if (count > 0) {
       const sep = document.createElement("span");
       sep.className = "ruleLinkSep";
@@ -4608,13 +4697,16 @@ function renderEquipmentPropertyLinks(properties, opts = {}) {
       wrap.append(sep);
     }
     if (hit) {
-      const link = createRuleLink(hit.displayLabel, {
+      const strOvInfo = hit.kind === "weaponProperty" ? _resolveStrengthPropertyOverride(hit.record, strReqOv) : null;
+      const linkLabel = strOvInfo ? strOvInfo.effectiveLabel : hit.displayLabel;
+      const link = createRuleLink(linkLabel, {
         kind: hit.kind,
         name: hit.baseName,
-        rawProperty: hit.displayLabel,
+        rawProperty: linkLabel,
+        ...(strOvInfo ? { strengthReqOverride: strReqOv } : {}),
         ...(itemName ? { itemName } : {}),
         ...(itemId ? { itemId } : {})
-      }, { push, profile, session });
+      }, { push, profile, session, ...(strOvInfo ? { className: "is-adjusted" } : {}) });
       wrap.append(link);
     } else {
       const span = document.createElement("span");
@@ -4883,14 +4975,15 @@ function openRuleElement(source, opts = {}) {
   }
 
   if (resolved.kind === "equipment") {
+    const itemOpts = { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, profile, session };
     if (typeof showItem === "function") {
-      showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
+      showItem(resolved.name, resolved.equippedItem || null, itemOpts);
       return true;
     }
     if (typeof ensureCollectionsLoaded === "function") {
       ensureCollectionsLoaded().then(loaded => {
         if (loaded && typeof showItem === "function") {
-          showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
+          showItem(resolved.name, resolved.equippedItem || null, itemOpts);
         }
       });
       return true;
@@ -5298,8 +5391,10 @@ function resolveProficiencyInfo(rawName, category = "proficiency", profile = nul
   const nkStripped = _normRuleKey(strippedParen);
 
   if (category === "language") {
+    const canonLang = typeof canonicalizeLanguageName === "function" ? canonicalizeLanguageName(strippedParen || baseName) : (strippedParen || baseName);
+    const nkCanon = _normRuleKey(canonLang);
     if (typeof SW5E_LANGUAGE_RULES !== "undefined") {
-      const lKey = Object.keys(SW5E_LANGUAGE_RULES).find(k => _normRuleKey(k) === nk || _normRuleKey(k) === nkStripped);
+      const lKey = Object.keys(SW5E_LANGUAGE_RULES).find(k => _normRuleKey(k) === nkCanon || _normRuleKey(k) === nk || _normRuleKey(k) === nkStripped);
       if (lKey) {
         const cleanedBody = String(SW5E_LANGUAGE_RULES[lKey] || "").replace(/\(SW5e PHB Ch\. 4\)/g, "(Player's Handbook, Chapter 4)");
         return {

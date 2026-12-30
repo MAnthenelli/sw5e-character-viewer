@@ -1333,23 +1333,41 @@ function _teActorHasNoSurprise(profile, session) {
   const sources = [];
   if (!profile || typeof profile !== "object") return { noSurprise: false, sources };
   const sess = session || {};
+  let hasNoSurprise = false;
+  const pushDistinctSource = (entry) => {
+    const raw = (typeof entry.source === "string" ? entry.source : entry.source?.name) || entry.sourceObj?.name || entry.label || "";
+    const cleaned = String(raw || "").trim();
+    if (cleaned && !/^cannot be surprised\.?$/i.test(cleaned)) {
+      sources.push(cleaned);
+    }
+  };
   if (typeof resolveDefenseEffects === "function") {
     const def = resolveDefenseEffects(profile, sess);
     for (const ct of (Array.isArray(def?.combatTraits) ? def.combatTraits : [])) {
       if (ct && ct.kind === "noSurprise") {
-        sources.push(String(ct.source?.name || ct.label || "Cannot be surprised"));
+        hasNoSurprise = true;
+        pushDistinctSource(ct);
       }
     }
   }
-  if (!sources.length && typeof collectCharacterEffects === "function") {
+  if (!hasNoSurprise && typeof collectCharacterEffects === "function") {
     for (const ef of (collectCharacterEffects(profile, sess) || [])) {
       if (ef && ef.type === "combatTrait" && ef.kind === "noSurprise") {
-        sources.push(String(ef.source?.name || "Cannot be surprised"));
+        hasNoSurprise = true;
+        pushDistinctSource(ef);
       }
     }
   }
-  const deduped = [...new Set(sources.filter(Boolean))];
-  return { noSurprise: deduped.length > 0, sources: deduped };
+  const seen = new Set();
+  const deduped = [];
+  for (const src of sources) {
+    const key = src.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      deduped.push(src);
+    }
+  }
+  return { noSurprise: hasNoSurprise, sources: deduped };
 }
 
 function _teSignedUnicode(n) {
@@ -1361,6 +1379,189 @@ function _teFmtEqTerm(val, isFirst) {
   const v = Number.isFinite(Number(val)) ? Math.trunc(Number(val)) : 0;
   if (isFirst) return v < 0 ? ("\u2212" + Math.abs(v)) : ("+" + v);
   return v < 0 ? (" \u2212 " + Math.abs(v)) : (" + " + v);
+}
+
+const _TE_D20_REROLL_DOMAINS = new Set(["initiative", "check", "save", "attack", "castattack", "deathsave"]);
+
+function _tePoolRerollMatchesDomain(ef, domain) {
+  const dom = String(domain || "").trim().toLowerCase();
+  const scope = String(ef?.scope || "").trim().toLowerCase();
+  if (!dom) return true;
+  if (scope === "d20") return _TE_D20_REROLL_DOMAINS.has(dom);
+  if (scope === dom) return true;
+  return false;
+}
+
+function _tePoolBlockedByActiveEffect(allEffects, session, poolId, isLuck) {
+  const list = Array.isArray(session?.effects) ? session.effects : [];
+  if (!list.length) return false;
+  const wantId = String(poolId || "").trim().toLowerCase();
+  const activeNames = new Set();
+  for (const ef of list) {
+    if (!ef) continue;
+    if (Array.isArray(ef.blocksPoolIds) && ef.blocksPoolIds.some(id => {
+      const bid = String(id || "").trim().toLowerCase();
+      return bid && (bid === wantId || (isLuck && bid === "luck"));
+    })) {
+      return true;
+    }
+    const nm = _teNormName(ef.name || "");
+    if (nm) activeNames.add(nm);
+  }
+  if (Array.isArray(allEffects)) {
+    for (const ef of allEffects) {
+      const ae = ef?.activeEffect;
+      if (!ae || !Array.isArray(ae.blocksPoolIds)) continue;
+      if (!ae.blocksPoolIds.some(id => {
+        const bid = String(id || "").trim().toLowerCase();
+        return bid && (bid === wantId || (isLuck && bid === "luck"));
+      })) continue;
+      if (activeNames.has(_teNormName(ae.name || ""))) return true;
+    }
+  }
+  if (isLuck) {
+    for (const ef of list) {
+      if (!ef) continue;
+      if (String(ef.name || "").trim().toLowerCase().includes("no luck")) return true;
+    }
+  }
+  return false;
+}
+
+function _teSingularPoolUnit(poolName) {
+  const clean = String(poolName || "Use").trim();
+  if (/s$/i.test(clean) && !/ss$/i.test(clean)) return clean.slice(0, -1);
+  return clean || "Use";
+}
+
+function resolveActorPoolRerollRules(profile, session, domain = "") {
+  if (!profile || typeof profile !== "object") return [];
+  const sess = session && typeof session === "object" ? session : {};
+  const allEffects = typeof collectCharacterEffects === "function"
+    ? (collectCharacterEffects(profile, sess) || [])
+    : [];
+  if (!allEffects.length) return [];
+
+  const resList = typeof characterResources === "function"
+    ? (characterResources(profile, sess) || [])
+    : [];
+
+  // Build map of paired actionGrants by (resourceId / normalized name) to read cost.amount if present
+  const grantByRes = new Map();
+  const grantByName = new Map();
+  for (const ef of allEffects) {
+    if (!ef || ef.type !== "actionGrant") continue;
+    const rId = String(ef.resourceId || ef.cost?.resourceId || "").trim().toLowerCase();
+    if (rId && !grantByRes.has(rId)) grantByRes.set(rId, ef);
+    const nm = _teNormName(ef.name || ef.source?.name || "");
+    if (nm && !grantByName.has(nm)) grantByName.set(nm, ef);
+  }
+
+  const out = [];
+  const seen = new Set();
+  for (const ef of allEffects) {
+    if (!ef || ef.type !== "rerollRule" || ef.rerollKind !== "poolReroll") continue;
+    if (!_tePoolRerollMatchesDomain(ef, domain)) continue;
+
+    const srcObj = ef.source && typeof ef.source === "object" ? ef.source : null;
+    const ruleName = String(ef.name || srcObj?.name || "Pool Reroll").trim();
+    const rawResId = String(ef.resourceId || ef.cost?.resourceId || "").trim();
+    const pairedGrant = (rawResId && grantByRes.get(rawResId.toLowerCase()))
+      || grantByName.get(_teNormName(ruleName))
+      || null;
+    const pool = _teFindInitiativeResourcePool(resList, rawResId, ruleName);
+    const poolId = String(pool?.id || rawResId || "").trim();
+    if (!poolId && !pool) continue;
+
+    const dedupeKey = `${poolId.toLowerCase()}|${_teNormName(ruleName)}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const poolName = String(pool?.label || pool?.name || (poolId === "luck" ? "Luck Points" : ruleName)).trim();
+    const max = Number.isFinite(Number(pool?.max)) ? Math.max(0, Math.trunc(Number(pool.max))) : 0;
+    const spentVal = Math.max(0, Number(sess.spent?.[poolId]) || 0);
+    const remaining = Number.isFinite(Number(pool?.value))
+      ? Math.max(0, Math.trunc(Number(pool.value)))
+      : Math.max(0, max - spentVal);
+    const costAmount = Math.max(1, Math.trunc(Number(ef.cost?.amount ?? pairedGrant?.cost?.amount ?? 1) || 1));
+    const isLuck = poolId.toLowerCase() === "luck" || _teCanonResourceKey(poolName).includes("luck");
+    const displayPoolName = (isLuck && /^lucky$/i.test(poolName)) ? "Luck Points" : poolName;
+    const unitLabel = _teSingularPoolUnit(displayPoolName);
+    const pillLabel = String(ef.pillLabel || `Extra d20 (${costAmount} ${costAmount === 1 ? unitLabel : displayPoolName})`).trim();
+    let shortActionLabel = pillLabel
+      .replace(/^\d+\/day\s+/i, "")
+      .replace(/\s+on\s+.*$/i, "")
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .trim();
+    if (/^extra d20$/i.test(shortActionLabel)) shortActionLabel = "Extra d20";
+    if (!shortActionLabel) shortActionLabel = "Extra d20";
+    const buttonLabel = `Spend ${costAmount} ${costAmount === 1 ? unitLabel : displayPoolName} — ${shortActionLabel}`;
+
+    let blocked = false;
+    let blockedReason = "";
+    if (_tePoolBlockedByActiveEffect(allEffects, sess, poolId, isLuck)) {
+      blocked = true;
+      blockedReason = "No Luck active (cannot use Luck Points until end of your next turn)";
+    } else if (remaining < costAmount) {
+      blocked = true;
+      blockedReason = isLuck ? "No Luck Points remaining" : `No ${poolName} remaining`;
+    }
+
+    const source = srcObj
+      ? { ...srcObj }
+      : { kind: "feat", name: ruleName };
+
+    out.push({
+      id: `${poolId || _teNormName(ruleName)}:${_teNormName(ruleName)}`,
+      name: ruleName,
+      resourceId: rawResId || poolId,
+      poolId,
+      poolName: displayPoolName,
+      remaining,
+      max,
+      costAmount,
+      available: !blocked,
+      blocked,
+      blockedReason,
+      buttonLabel,
+      pillLabel,
+      condition: String(ef.condition || "").trim(),
+      mustUseNew: Boolean(ef.mustUseNew),
+      scope: String(ef.scope || "").trim(),
+      source,
+      sourceObj: source,
+      isLuck
+    });
+  }
+  return out;
+}
+
+function spendActorPoolRerollPure(profile, session, ruleOrId, opts = {}) {
+  const nextSession = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const domain = String(opts.domain || "initiative").trim();
+  const rules = resolveActorPoolRerollRules(profile, nextSession, domain);
+  const wantId = typeof ruleOrId === "string" ? ruleOrId.trim() : String(ruleOrId?.id || ruleOrId?.poolId || ruleOrId?.resourceId || "").trim();
+  const rule = rules.find(r =>
+    r && (r.id === wantId || r.poolId === wantId || r.resourceId === wantId || (typeof ruleOrId === "object" && ruleOrId && r.poolId === ruleOrId.poolId))
+  ) || null;
+  if (!rule) {
+    return { ok: false, blockedReason: "Pool reroll rule not found", nextSession };
+  }
+  if (rule.blocked || !rule.available) {
+    return { ok: false, blockedReason: rule.blockedReason || "Unavailable", rule, nextSession };
+  }
+  nextSession.spent = (nextSession.spent && typeof nextSession.spent === "object") ? nextSession.spent : {};
+  nextSession.spent[rule.poolId] = Math.max(0, Number(nextSession.spent[rule.poolId]) || 0) + rule.costAmount;
+  const remainingAfter = Math.max(0, rule.remaining - rule.costAmount);
+  return {
+    ok: true,
+    rule,
+    poolId: rule.poolId,
+    costAmount: rule.costAmount,
+    remainingAfter,
+    nextSession,
+    message: `Spent ${rule.costAmount} ${rule.costAmount === 1 ? _teSingularPoolUnit(rule.poolName) : rule.poolName} — roll an extra d20 and choose which to use.`
+  };
 }
 
 function projectInitiativeRollMath(profile, session, opts = {}) {
@@ -1384,9 +1585,10 @@ function projectInitiativeRollMath(profile, session, opts = {}) {
   const effMods = (profile && typeof activeEffectModifiers === "function") ? activeEffectModifiers(profile, sess) : {};
   const noSurpInfo = _teActorHasNoSurprise(profile, sess);
   const noSurprise = Boolean(noSurpInfo.noSurprise || traits?.alert);
-  const noSurpriseSources = noSurpInfo.sources.length
-    ? noSurpInfo.sources
-    : (traits?.alert ? ["Alert"] : []);
+  const noSurpriseSources = noSurpInfo.sources.slice();
+  if (traits?.alert && !noSurpriseSources.some(src => src.toLowerCase() === "alert")) {
+    noSurpriseSources.push("Alert");
+  }
 
   const dexMod = modOf("Dexterity");
   let initAbility = "Dexterity";
@@ -1625,6 +1827,7 @@ function projectInitiativeRollMath(profile, session, opts = {}) {
     surpriseRuleMode,
     consumableRollBonuses: crbEligible,
     selectedConsumableBonuses: selectedCrb,
+    poolRerollRules: resolveActorPoolRerollRules(profile, sess, "initiative"),
     notes: Array.isArray(initEff.notes) ? [...initEff.notes] : [],
     sources: Array.isArray(initEff.sources) ? [...initEff.sources] : []
   };
@@ -4465,6 +4668,148 @@ function spendPlayerCombatTurnSlotPure(profile, nextSession, slot, opts = {}) {
   return res;
 }
 
+function resolveLegacyReactionGatePure(profile, session, rawTurnEconomy = null, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  if (o.bypassState === true) {
+    return { exhausted: false, available: true, usedSpecialPool: false, specialPool: null, disabledTitle: "", reason: "", econ: null };
+  }
+  const sess = session && typeof session === "object" ? session : {};
+  const gmTe = _teIsPlainObj(rawTurnEconomy) ? rawTurnEconomy : null;
+  const pcActive = Boolean(sess.playerCombat?.active === true);
+  const effectiveTe = gmTe || (pcActive && _teIsPlainObj(sess.playerCombat?.turnEconomy) ? sess.playerCombat.turnEconomy : null);
+  if (!pcActive && !gmTe) {
+    const spentFlag = Boolean(sess.reactionUsed);
+    return {
+      exhausted: spentFlag,
+      available: !spentFlag,
+      usedSpecialPool: false,
+      specialPool: null,
+      disabledTitle: spentFlag ? "Reaction already spent" : "",
+      reason: spentFlag ? "Reaction already spent" : "",
+      econ: null
+    };
+  }
+  const resolvedTurnStamp = String(
+    o.turnStamp ||
+    (typeof o.getTurnStamp === "function" ? o.getTurnStamp() : "") ||
+    (pcActive ? ("pc:" + (Number(sess.playerCombat?.turnSeq) || 1)) : "")
+  ).trim();
+  const econOpts = resolvedTurnStamp ? { ...o, turnStamp: resolvedTurnStamp } : o;
+  const econ = resolveActorTurnEconomy(profile, sess, effectiveTe || {}, econOpts);
+  if (econ?.reactionAvailable) {
+    return { exhausted: false, available: true, usedSpecialPool: false, specialPool: null, disabledTitle: "", reason: "", econ };
+  }
+  const isSpecial = Boolean(o.isSpecialReaction || o.reactionKind === "special");
+  if ((o.actionName || o.scope || isSpecial) && typeof econ?.canUseSpecialReaction === "function") {
+    const sp = econ.canUseSpecialReaction({
+      name: o.actionName || "",
+      scope: o.scope || "specificAction",
+      triggerEvent: o.triggerEvent || "",
+      isOpportunityAttack: Boolean(o.isOpportunityAttack)
+    });
+    if (sp?.allowed) {
+      return { exhausted: false, available: true, usedSpecialPool: true, specialPool: sp.pool || null, disabledTitle: "", reason: "", econ };
+    }
+  }
+  if (isSpecial && econ?.anySpecialReactionAvailable) {
+    return { exhausted: false, available: true, usedSpecialPool: true, specialPool: null, disabledTitle: "", reason: "", econ };
+  }
+  if (econ?.lockedOut || econ?.noReactions) {
+    return { exhausted: false, available: false, usedSpecialPool: false, specialPool: null, disabledTitle: "", reason: econ.lockReason || "Reactions unavailable", econ };
+  }
+  const perTurnBlocked = Boolean(
+    econ?.reactionBlockedThisTurn &&
+    !effectiveTe?.reactionUsed &&
+    !sess.reactionUsed &&
+    (econ.reactionsRemainingThisRound === undefined || Number(econ.reactionsRemainingThisRound) > 0)
+  );
+  const spentExhausted = Boolean(
+    !econ?.reactionAvailable ||
+    sess.reactionUsed ||
+    effectiveTe?.reactionUsed
+  );
+  return {
+    exhausted: spentExhausted,
+    available: !spentExhausted,
+    usedSpecialPool: false,
+    specialPool: null,
+    disabledTitle: spentExhausted ? (perTurnBlocked ? "1 reaction/turn" : "Reaction already spent") : "",
+    reason: spentExhausted ? (perTurnBlocked ? (econ?.reactionTurnBlockReason || "1 reaction/turn") : "Reaction already spent") : "",
+    econ
+  };
+}
+
+function spendLegacyReactionIfActivePure(profile, nextSession, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const sess = nextSession && typeof nextSession === "object" ? nextSession : null;
+  if (!sess) return null;
+  if (sess.playerCombat?.active === true) {
+    return spendPlayerCombatTurnSlotPure(profile, sess, "reaction", o);
+  }
+  const gmTe = _teIsPlainObj(o.gmTurnEconomy) ? o.gmTurnEconomy : null;
+  if (gmTe) {
+    const turnStamp = String(o.turnStamp || (typeof o.getTurnStamp === "function" ? o.getTurnStamp() : "") || "").trim();
+    const r = resolveActorTurnEconomy(profile, sess, gmTe, turnStamp ? { ...o, turnStamp } : o);
+    const res = spendActorTurnSlotPure(gmTe, "reaction", {
+      reactionsPerRound: r?.reactionsPerRound || 1,
+      turnStamp,
+      mutateInPlace: Boolean(o.mutateInPlace)
+    });
+    if (res?.turnEconomy) sess.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
+    return { ...res, mode: "gm" };
+  }
+  return null;
+}
+
+
+function resolveLegacyBonusGatePure(profile, session, rawTurnEconomy = null, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  if (o.bypassState === true) {
+    return { exhausted: false, available: true, disabledTitle: "", reason: "", econ: null };
+  }
+  const sess = session && typeof session === "object" ? session : {};
+  const gmTe = _teIsPlainObj(rawTurnEconomy) ? rawTurnEconomy : null;
+  const pcActive = Boolean(sess.playerCombat?.active === true);
+  const effectiveTe = gmTe || (pcActive && _teIsPlainObj(sess.playerCombat?.turnEconomy) ? sess.playerCombat.turnEconomy : null);
+  if (!pcActive && !gmTe) {
+    return { exhausted: false, available: true, disabledTitle: "", reason: "", econ: null };
+  }
+  const econ = resolveActorTurnEconomy(profile, sess, effectiveTe || {}, o);
+  if (o.allowContinuation && econ?.canBonusAttack) {
+    return { exhausted: false, available: true, disabledTitle: "", reason: "", econ };
+  }
+  if (econ?.lockedOut) {
+    return { exhausted: false, available: false, disabledTitle: "", reason: econ.lockReason || "Actions unavailable", econ };
+  }
+  const remaining = typeof econ?.bonusActionsRemaining === "number"
+    ? econ.bonusActionsRemaining
+    : (effectiveTe?.bonusActionUsed ? 0 : 1);
+  const spentExhausted = remaining <= 0 || econ?.canBonus === false || effectiveTe?.bonusActionUsed === true;
+  return {
+    exhausted: spentExhausted,
+    available: !spentExhausted,
+    disabledTitle: spentExhausted ? "Bonus Action already spent" : "",
+    reason: spentExhausted ? "Bonus Action already spent" : "",
+    econ
+  };
+}
+
+function spendLegacyBonusIfActivePure(profile, nextSession, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const sess = nextSession && typeof nextSession === "object" ? nextSession : null;
+  if (!sess) return null;
+  if (sess.playerCombat?.active === true) {
+    return spendPlayerCombatTurnSlotPure(profile, sess, "bonus", o);
+  }
+  const gmTe = _teIsPlainObj(o.gmTurnEconomy) ? o.gmTurnEconomy : null;
+  if (gmTe) {
+    const res = spendActorTurnSlotPure(gmTe, "bonus", {
+      mutateInPlace: Boolean(o.mutateInPlace)
+    });
+    return { ...res, mode: "gm" };
+  }
+  return null;
+}
 
 function _teBoolMeta(val) {
   if (val === true || val === 1) return true;
@@ -4894,47 +5239,6 @@ function _normalizeCheckTarget(target) {
  }
  return null;
 }
-function actorCreatureTypes(profile, session = null) {
- const types = new Set();
- const defEff = resolveDefenseEffects(profile, session);
- for (const br of (defEff?.biologyRules || [])) {
-  const k = String(br?.kind || "").trim().toLowerCase();
-  if (k === "droid" || k === "construct") types.add(k);
- }
- const sp = speciesRecord(profile?.species);
- for (const e of (sp?.effects || [])) {
-  if (e && e.type === "biologyRule") {
-   const k = String(e.kind || "").trim().toLowerCase();
-   if (k === "droid" || k === "construct") types.add(k);
-  }
- }
- const rawTypeStr = [
-  profile?.statblock?.creatureType,
-  profile?.statblock?.type,
-  profile?.creatureType
- ].filter(Boolean).join(" ").toLowerCase();
- if (rawTypeStr) {
-  for (const tok of rawTypeStr.split(/[^a-z]+/).filter(Boolean)) {
-   types.add(tok);
-  }
- }
- if (!types.size && !profile?.isStatblock) types.add("humanoid");
- return [...types];
-}
-function powerBiologyEligibleForSelf(power, profile, session = null) {
- if (!power || typeof power !== "object") return false;
- const targetTypes = Array.isArray(power.targetCreatureTypes)
-  ? power.targetCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
-  : [];
- const excludeTypes = Array.isArray(power.excludeCreatureTypes)
-  ? power.excludeCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
-  : [];
- if (!targetTypes.length && !excludeTypes.length) return true;
- const actorTypes = new Set(actorCreatureTypes(profile, session));
- if (targetTypes.length && !targetTypes.some(t => actorTypes.has(t))) return false;
- if (excludeTypes.length && excludeTypes.some(t => actorTypes.has(t))) return false;
- return true;
-}
 function powerConcentrationStatus(power, profile, session = null) {
  const requiresConcentration = Boolean(power && (typeof power === "object" ? (power.concentration || power.requiresConcentration) : false));
  const sess = (session && typeof session === "object") ? session : {};
@@ -5115,7 +5419,7 @@ function _resolveCheckCastablePowers(profile, sess, ctxInfo, allEff) {
   const castOptsAll = powerCastOptions(profile, sess, power) || [];
   const legalOpts = castOptsAll.filter(o => o && !o.disabled);
   if (!legalOpts.length) continue;
-  const isInnateOnly = legalOpts.every(o => Boolean(o.isInnateAtWill || o.freeCastId));
+  const isInnateOnly = areCastOptionsInnateOnly(legalOpts);
   const focusStatus = castingFocusStatus(profile, sess, power, { isInnateOnly });
   if (focusStatus?.blocked) continue;
   const defaultOpt = legalOpts[0];
@@ -6431,6 +6735,134 @@ function buildWeaponAttackPowerFlowModel(profile, session, power, weaponCandidat
         effectsToApply: onHitEffects.slice()
       };
 
+  const wfsForPipeline = (fs.weaponFlowState && typeof fs.weaponFlowState === "object") ? fs.weaponFlowState : {};
+  const loadedAmmoPlan = weaponFlow?.resourcePlan || null;
+  const loadedAmmoSummary = (loadedAmmoPlan && (loadedAmmoPlan.reloadCap > 0 || loadedAmmoPlan.perShotAmmoName || loadedAmmoPlan.manualAmmoCost))
+    ? {
+        reloadCap: loadedAmmoPlan.reloadCap || 0,
+        loadedShots: loadedAmmoPlan.loadedShots ?? null,
+        loadedAmmoSpend: loadedAmmoPlan.loadedAmmoSpend || 0,
+        perShotAmmoName: loadedAmmoPlan.perShotAmmoName || "",
+        perShotCarried: loadedAmmoPlan.perShotCarried ?? null,
+        manualAmmoCost: Boolean(loadedAmmoPlan.manualAmmoCost)
+      }
+    : null;
+  const preAttackRiders = Array.isArray(weaponFlow?.riderBuckets?.preAttack) ? weaponFlow.riderBuckets.preAttack : [];
+  const onHitRiders = Array.isArray(weaponFlow?.riderBuckets?.onHit) ? weaponFlow.riderBuckets.onHit : [];
+  const followUpRiders = Array.isArray(weaponFlow?.followUpRiders) ? weaponFlow.followUpRiders : [];
+  const effectiveOutcome = isMiss ? "miss" : (isCrit ? "crit" : (isHit ? "hit" : ""));
+  const pipelineFlowState = {
+    ...wfsForPipeline,
+    step: wfsForPipeline.step || fs.step || "prepare",
+    outcome: effectiveOutcome,
+    selectedDiceTradeoffs: (fs.selectedDiceTradeoffs && typeof fs.selectedDiceTradeoffs === "object")
+      ? fs.selectedDiceTradeoffs
+      : ((wfsForPipeline.selectedDiceTradeoffs && typeof wfsForPipeline.selectedDiceTradeoffs === "object") ? wfsForPipeline.selectedDiceTradeoffs : {}),
+    selectedSaveAbilities: (fs.selectedSaveAbilities && typeof fs.selectedSaveAbilities === "object")
+      ? fs.selectedSaveAbilities
+      : ((wfsForPipeline.selectedSaveAbilities && typeof wfsForPipeline.selectedSaveAbilities === "object") ? wfsForPipeline.selectedSaveAbilities : {}),
+    selectedDcFormulas: (fs.selectedDcFormulas && typeof fs.selectedDcFormulas === "object")
+      ? fs.selectedDcFormulas
+      : ((wfsForPipeline.selectedDcFormulas && typeof wfsForPipeline.selectedDcFormulas === "object") ? wfsForPipeline.selectedDcFormulas : {}),
+    riderSaveOutcomes: (fs.riderSaveOutcomes && typeof fs.riderSaveOutcomes === "object")
+      ? fs.riderSaveOutcomes
+      : ((wfsForPipeline.riderSaveOutcomes && typeof wfsForPipeline.riderSaveOutcomes === "object") ? wfsForPipeline.riderSaveOutcomes : {}),
+    contestOutcomes: (fs.contestOutcomes && typeof fs.contestOutcomes === "object")
+      ? fs.contestOutcomes
+      : ((wfsForPipeline.contestOutcomes && typeof wfsForPipeline.contestOutcomes === "object") ? wfsForPipeline.contestOutcomes : {}),
+    activeDamageGrantKeys: Array.isArray(wfsForPipeline.activeDamageGrantKeys) ? wfsForPipeline.activeDamageGrantKeys : (Array.isArray(fs.activeDamageGrantKeys) ? fs.activeDamageGrantKeys : [])
+  };
+  const dynamicPipeline = planDynamicAttackPipeline(
+    profile,
+    sess,
+    {
+      item: selectedWeapon?.item || null,
+      stats: selectedWeapon?.stats || null,
+      riderBuckets: weaponFlow?.riderBuckets || { preAttack: preAttackRiders, onHit: onHitRiders },
+      followUpRiders,
+      prepareChoiceCount: 1,
+      skipPrepareStep: false,
+      skipOutcomeStep: false,
+      skipResultStep: false,
+      activeStep: pipelineFlowState.step,
+      resultStep: {
+        outcomeKind: "attack",
+        selectedOutcome: effectiveOutcome,
+        legalPostRollRiders: Array.isArray(weaponFlow?.resultStep?.legalPostRollRiders) ? weaponFlow.resultStep.legalPostRollRiders : [],
+        hasPropertyOutcomes: Boolean(weaponFlow?.resultStep?.hasPropertyOutcomes),
+        hasActivePoisons: Boolean(weaponFlow?.resultStep?.hasActivePoisons)
+      },
+      damageChange: weaponFlow?.damageChange,
+      loadedAmmoSummary
+    },
+    pipelineFlowState,
+    {
+      item: selectedWeapon?.item || null,
+      stats: selectedWeapon?.stats || null,
+      selectedOutcome: effectiveOutcome,
+      isCrit,
+      damageRiders: fs.damageRiders || wfsForPipeline.damageRiders,
+      selectedDiceTradeoffs: pipelineFlowState.selectedDiceTradeoffs,
+      activeDamageGrantKeys: pipelineFlowState.activeDamageGrantKeys,
+      loadedAmmoSummary
+    }
+  );
+  const diceTradeoffOptions = Array.isArray(dynamicPipeline.diceTradeoffOptions) ? dynamicPipeline.diceTradeoffOptions : [];
+  const activeDiceTradeoffs = Array.isArray(dynamicPipeline.activeDiceTradeoffs) ? dynamicPipeline.activeDiceTradeoffs : [];
+  const variableSpendRiders = Array.isArray(dynamicPipeline.variableSpendRiders) ? dynamicPipeline.variableSpendRiders : [];
+  const riderSaveItems = Array.isArray(dynamicPipeline.riderSaveItems) ? dynamicPipeline.riderSaveItems : [];
+  const contestedPreRiders = Array.isArray(dynamicPipeline.contestedPreAttackRiders) ? dynamicPipeline.contestedPreAttackRiders : [];
+  const contestedKeySet = new Set(contestedPreRiders.map(r => String(r?.key || r?.canonicalKey || r?.id || r?.name || "").trim()).filter(Boolean));
+  const hasPreAttackContest = contestedPreRiders.length > 0;
+  const hasPostHitDamageStep = Boolean(!isMiss && (diceTradeoffOptions.some(d => d.enabled) || variableSpendRiders.length > 0));
+  const hasRiderSavesStep = Boolean(!isMiss && riderSaveItems.length > 0);
+  const stepIds = [];
+  if (hasPreAttackContest) stepIds.push("preAttackContest");
+  stepIds.push("prepare");
+  stepIds.push("outcome");
+  if (hasPostHitDamageStep) stepIds.push("postHitDamage");
+  if (hasRiderSavesStep) stepIds.push("riderSaves");
+  stepIds.push("result");
+  dynamicPipeline.stepIds = stepIds;
+  const activeStepResolved = stepIds.includes(pipelineFlowState.step)
+    ? pipelineFlowState.step
+    : stepIds[0];
+  dynamicPipeline.activeStep = activeStepResolved;
+  const activeStepIdx = Math.max(0, stepIds.indexOf(activeStepResolved));
+  const stepLabelMap = {
+    preAttackContest: "Pre-Attack Contest",
+    prepare: weaponFlow?.verbs?.step1Heading || "Prepare & Cast",
+    outcome: "Roll & Outcome",
+    postHitDamage: "Post-Hit Damage",
+    riderSaves: "Rider Saves",
+    result: "Resolve Result"
+  };
+  const outLabelMap = { hit: "Hit", crit: "Critical Hit", miss: "Miss" };
+  const normBreadcrumbs = stepIds.map((id, idx) => ({
+    id,
+    index: idx + 1,
+    label: stepLabelMap[id] || id,
+    summary: id === "outcome" && effectiveOutcome
+      ? (outLabelMap[effectiveOutcome] || effectiveOutcome)
+      : (id === "postHitDamage" && activeDiceTradeoffs.length ? activeDiceTradeoffs.map(a => a.optionLabel).join(", ") : ""),
+    status: idx < activeStepIdx ? "completed" : (idx === activeStepIdx ? "active" : "upcoming"),
+    clickable: idx < activeStepIdx
+  }));
+  dynamicPipeline.breadcrumbs = normBreadcrumbs;
+  dynamicPipeline.hasPostHitDamageChoices = hasPostHitDamageStep;
+  dynamicPipeline.hasRiderSavesStep = hasRiderSavesStep;
+  const backTarget = activeStepIdx > 0 ? stepIds[activeStepIdx - 1] : "";
+  const activePipeline = {
+    ...dynamicPipeline,
+    stepIds,
+    activeStep: activeStepResolved,
+    contestedPreRiders,
+    contestedKeySet,
+    hasPreAttackContest,
+    hasPostHitDamageStep,
+    hasRiderSavesStep
+  };
+
   return {
     valid: Boolean(selectedWeapon),
     isWeaponAttackPower: true,
@@ -6464,7 +6896,17 @@ function buildWeaponAttackPowerFlowModel(profile, session, power, weaponCandidat
     secondaryTriggerEffects,
     onHitConditions,
     outcome,
-    outcomeGate
+    outcomeGate,
+    dynamicPipeline,
+    activePipeline,
+    stepIds: dynamicPipeline.stepIds.slice(),
+    activeStep: activeStepResolved,
+    breadcrumbs: normBreadcrumbs,
+    backTarget,
+    diceTradeoffOptions: dynamicPipeline.diceTradeoffOptions || [],
+    activeDiceTradeoffs,
+    riderSaveItems: dynamicPipeline.riderSaveItems || [],
+    loadedAmmoSummary
   };
 }
 
@@ -6554,11 +6996,54 @@ function _teRestoreWeaponAttackSessionSlice(session, slice, opts = {}) {
   return next;
 }
 
+const DYNAMIC_ATTACK_STEP_ORDER = Object.freeze([
+  "preAttackContest",
+  "prepare",
+  "outcome",
+  "postHitDamage",
+  "riderSaves",
+  "result"
+]);
+
+const _WA_LEGACY_STEP_MIRRORS = Object.freeze({
+  prepare: { snap: "step1Snapshot", mut: "step1Mutations" },
+  outcome: { snap: "step2Snapshot", mut: "step2Mutations" },
+  result: { snap: "step3Snapshot", mut: "step3Mutations" }
+});
+
+function _teNormalizeTxStepOrder(rawOrder) {
+  if (!Array.isArray(rawOrder) || !rawOrder.length) return [...DYNAMIC_ATTACK_STEP_ORDER];
+  const seen = new Set();
+  const out = [];
+  for (const s of rawOrder) {
+    const id = String(s || "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.length ? out : [...DYNAMIC_ATTACK_STEP_ORDER];
+}
+
+function _teSyncLegacyTxMirrors(tx) {
+  for (const [stepId, keys] of Object.entries(_WA_LEGACY_STEP_MIRRORS)) {
+    tx[keys.snap] = Object.prototype.hasOwnProperty.call(tx.stepSnapshots, stepId) ? tx.stepSnapshots[stepId] : null;
+    tx[keys.mut] = Math.max(0, _teInt(tx.stepMutations[stepId], 0, 0));
+  }
+  let total = 0;
+  for (const k of Object.keys(tx.stepMutations)) {
+    total += Math.max(0, _teInt(tx.stepMutations[k], 0, 0));
+  }
+  tx.undoCount = total;
+}
+
 function createWeaponAttackTransactionState(opts = {}) {
   const o = _teIsPlainObj(opts) ? opts : {};
   return {
     committed: false,
     activeStep: String(o.activeStep || "prepare"),
+    stepOrder: _teNormalizeTxStepOrder(o.stepOrder),
+    stepSnapshots: {},
+    stepMutations: {},
     step1Snapshot: null,
     step2Snapshot: null,
     step3Snapshot: null,
@@ -6573,120 +7058,158 @@ function createWeaponAttackTransactionState(opts = {}) {
 function _teCloneWeaponAttackTxState(txState) {
   const base = createWeaponAttackTransactionState();
   if (!_teIsPlainObj(txState)) return base;
-  return {
+  const stepOrder = _teNormalizeTxStepOrder(txState.stepOrder);
+  const stepSnapshots = {};
+  if (_teIsPlainObj(txState.stepSnapshots)) {
+    for (const [k, v] of Object.entries(txState.stepSnapshots)) {
+      if (v) stepSnapshots[k] = _teClone(v);
+    }
+  }
+  const stepMutations = {};
+  if (_teIsPlainObj(txState.stepMutations)) {
+    for (const [k, v] of Object.entries(txState.stepMutations)) {
+      const n = Math.max(0, _teInt(v, 0, 0));
+      if (n > 0) stepMutations[k] = n;
+    }
+  }
+  for (const [stepId, keys] of Object.entries(_WA_LEGACY_STEP_MIRRORS)) {
+    if (!Object.prototype.hasOwnProperty.call(stepSnapshots, stepId) && txState[keys.snap]) {
+      stepSnapshots[stepId] = _teClone(txState[keys.snap]);
+    }
+    if (!Object.prototype.hasOwnProperty.call(stepMutations, stepId)) {
+      const legacyN = Math.max(0, _teInt(txState[keys.mut], 0, 0));
+      if (legacyN > 0) stepMutations[stepId] = legacyN;
+    }
+  }
+  const cloned = {
     committed: Boolean(txState.committed),
     activeStep: String(txState.activeStep || "prepare"),
-    step1Snapshot: txState.step1Snapshot ? _teClone(txState.step1Snapshot) : null,
-    step2Snapshot: txState.step2Snapshot ? _teClone(txState.step2Snapshot) : null,
-    step3Snapshot: txState.step3Snapshot ? _teClone(txState.step3Snapshot) : null,
-    step1Mutations: Math.max(0, _teInt(txState.step1Mutations, 0, 0)),
-    step2Mutations: Math.max(0, _teInt(txState.step2Mutations, 0, 0)),
-    step3Mutations: Math.max(0, _teInt(txState.step3Mutations, 0, 0)),
-    undoCount: Math.max(0, _teInt(txState.undoCount, 0, 0)),
+    stepOrder,
+    stepSnapshots,
+    stepMutations,
+    step1Snapshot: null,
+    step2Snapshot: null,
+    step3Snapshot: null,
+    step1Mutations: 0,
+    step2Mutations: 0,
+    step3Mutations: 0,
+    undoCount: 0,
     committedAttackCount: Math.max(0, _teInt(txState.committedAttackCount, 0, 0))
   };
+  _teSyncLegacyTxMirrors(cloned);
+  return cloned;
 }
 
 function beginWeaponAttackStepCommitPure(session, txState, step = "prepare", opts = {}) {
   const o = _teIsPlainObj(opts) ? opts : {};
   const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  if (!_teIsPlainObj(tx.stepSnapshots)) tx.stepSnapshots = {};
+  if (!_teIsPlainObj(tx.stepMutations)) tx.stepMutations = {};
+  if (Array.isArray(o.stepOrder) && o.stepOrder.length) tx.stepOrder = _teNormalizeTxStepOrder(o.stepOrder);
+  const order = _teNormalizeTxStepOrder(tx.stepOrder);
   const normStep = String(step || "prepare").trim();
+  const stepIdx = order.indexOf(normStep);
+  if (stepIdx < 0) {
+    return { ok: false, reason: "invalid-step", step: normStep, snapshot: null, txState: tx };
+  }
   const snap = _teCaptureWeaponAttackSessionSlice(session);
   if (normStep === "prepare") {
-    tx.step1Snapshot = snap;
-    tx.step2Snapshot = null;
-    tx.step3Snapshot = null;
-    tx.step1Mutations = 0;
-    tx.step2Mutations = 0;
-    tx.step3Mutations = 0;
-    tx.undoCount = 0;
+    for (let i = stepIdx; i < order.length; i++) {
+      const id = order[i];
+      delete tx.stepSnapshots[id];
+      delete tx.stepMutations[id];
+    }
+    tx.stepSnapshots[normStep] = snap;
     tx.committed = true;
     tx.activeStep = String(o.nextStep || "outcome");
-    return { ok: true, step: "prepare", snapshot: snap, txState: tx };
+    _teSyncLegacyTxMirrors(tx);
+    return { ok: true, step: normStep, snapshot: snap, txState: tx };
   }
-  if (normStep === "outcome") {
-    if (!tx.step2Snapshot) tx.step2Snapshot = snap;
-    tx.activeStep = "outcome";
-    return { ok: true, step: "outcome", snapshot: tx.step2Snapshot, txState: tx };
+  if (!tx.stepSnapshots[normStep] || o.forceReplace === true) {
+    tx.stepSnapshots[normStep] = snap;
   }
-  if (normStep === "result") {
-    if (!tx.step3Snapshot) tx.step3Snapshot = snap;
-    tx.activeStep = "result";
-    return { ok: true, step: "result", snapshot: tx.step3Snapshot, txState: tx };
-  }
-  return { ok: false, reason: "invalid-step", step: normStep, snapshot: null, txState: tx };
+  if (o.markCommitted !== false) tx.committed = true;
+  tx.activeStep = String(o.nextStep || normStep);
+  _teSyncLegacyTxMirrors(tx);
+  return { ok: true, step: normStep, snapshot: tx.stepSnapshots[normStep], txState: tx };
 }
 
 function recordWeaponAttackStepMutationPure(txState, step = "prepare", opts = {}) {
   const o = _teIsPlainObj(opts) ? opts : {};
   const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
-  const delta = Math.max(1, _teInt(o.count, 1, 1));
+  if (!_teIsPlainObj(tx.stepSnapshots)) tx.stepSnapshots = {};
+  if (!_teIsPlainObj(tx.stepMutations)) tx.stepMutations = {};
+  const order = _teNormalizeTxStepOrder(tx.stepOrder);
   const normStep = String(step || "prepare").trim();
-  if (normStep === "prepare") tx.step1Mutations += delta;
-  else if (normStep === "outcome") tx.step2Mutations += delta;
-  else if (normStep === "result") tx.step3Mutations += delta;
-  else return { ok: false, reason: "invalid-step", txState: tx };
-  tx.undoCount = tx.step1Mutations + tx.step2Mutations + tx.step3Mutations;
+  if (!order.includes(normStep)) {
+    return { ok: false, reason: "invalid-step", txState: tx };
+  }
+  const delta = Math.max(1, _teInt(o.count, 1, 1));
+  tx.stepMutations[normStep] = Math.max(0, _teInt(tx.stepMutations[normStep], 0, 0)) + delta;
+  _teSyncLegacyTxMirrors(tx);
   return { ok: true, step: normStep, undoCount: tx.undoCount, txState: tx };
 }
 
 function rollbackWeaponAttackToStepPure(session, txState, targetStep = "prepare", opts = {}) {
   const o = _teIsPlainObj(opts) ? opts : {};
   const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  if (!_teIsPlainObj(tx.stepSnapshots)) tx.stepSnapshots = {};
+  if (!_teIsPlainObj(tx.stepMutations)) tx.stepMutations = {};
+  const order = _teNormalizeTxStepOrder(tx.stepOrder);
   const target = String(targetStep || "prepare").trim();
+  const targetIdx = order.indexOf(target);
 
-  if (target === "outcome") {
-    const hasStep3Snap = Boolean(tx.step3Snapshot);
-    const nextSession = hasStep3Snap
-      ? _teRestoreWeaponAttackSessionSlice(session, tx.step3Snapshot, { mutateInPlace: Boolean(o.mutateInPlace) })
-      : (o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}));
-    const undoPopCount = tx.step3Mutations;
-    tx.step3Snapshot = null;
-    tx.step3Mutations = 0;
-    tx.undoCount = tx.step1Mutations + tx.step2Mutations;
-    tx.activeStep = "outcome";
+  if (targetIdx < 0) {
     return {
-      ok: true,
-      rolledBack: hasStep3Snap || undoPopCount > 0,
-      targetStep: "outcome",
-      undoPopCount,
-      session: nextSession,
+      ok: false,
+      reason: "invalid-target-step",
+      rolledBack: false,
+      targetStep: target,
+      exitedSteps: [],
+      undoPopCount: 0,
+      session: o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}),
       txState: tx
     };
   }
 
-  if (target === "prepare") {
-    const hasStep1Snap = Boolean(tx.step1Snapshot);
-    const nextSession = hasStep1Snap
-      ? _teRestoreWeaponAttackSessionSlice(session, tx.step1Snapshot, { mutateInPlace: Boolean(o.mutateInPlace) })
-      : (o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}));
-    const undoPopCount = tx.step1Mutations + tx.step2Mutations + tx.step3Mutations;
-    tx.step1Snapshot = null;
-    tx.step2Snapshot = null;
-    tx.step3Snapshot = null;
-    tx.step1Mutations = 0;
-    tx.step2Mutations = 0;
-    tx.step3Mutations = 0;
-    tx.undoCount = 0;
-    tx.committed = false;
-    tx.activeStep = "prepare";
-    return {
-      ok: true,
-      rolledBack: hasStep1Snap || undoPopCount > 0,
-      targetStep: "prepare",
-      undoPopCount,
-      session: nextSession,
-      txState: tx
-    };
+  const inclusiveRollback = o.inclusive === true || target === "prepare" || targetIdx === 0;
+  const startExitIdx = inclusiveRollback ? targetIdx : targetIdx + 1;
+  let restoreSnap = null;
+  const exitedSteps = [];
+  let undoPopCount = 0;
+
+  for (let i = startExitIdx; i < order.length; i++) {
+    const id = order[i];
+    const hasSnap = Boolean(tx.stepSnapshots[id]);
+    const mutCount = Math.max(0, _teInt(tx.stepMutations[id], 0, 0));
+    if (!restoreSnap && hasSnap) restoreSnap = tx.stepSnapshots[id];
+    if (hasSnap || mutCount > 0) exitedSteps.push(id);
+    undoPopCount += mutCount;
+    delete tx.stepSnapshots[id];
+    delete tx.stepMutations[id];
   }
 
+  const nextSession = restoreSnap
+    ? _teRestoreWeaponAttackSessionSlice(session, restoreSnap, { mutateInPlace: Boolean(o.mutateInPlace) })
+    : (o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}));
+
+  let hasRemainingSnap = false;
+  for (let i = 0; i < startExitIdx; i++) {
+    if (tx.stepSnapshots[order[i]]) {
+      hasRemainingSnap = true;
+      break;
+    }
+  }
+  tx.committed = hasRemainingSnap;
+  tx.activeStep = target;
+  _teSyncLegacyTxMirrors(tx);
   return {
-    ok: false,
-    reason: "invalid-target-step",
-    rolledBack: false,
+    ok: true,
+    rolledBack: Boolean(restoreSnap) || undoPopCount > 0,
     targetStep: target,
-    undoPopCount: 0,
-    session: o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}),
+    exitedSteps,
+    undoPopCount,
+    session: nextSession,
     txState: tx
   };
 }
@@ -6696,14 +7219,10 @@ function resetWeaponAttackTransactionForRepeatPure(txState, opts = {}) {
   const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
   if (tx.committed) tx.committedAttackCount += 1;
   tx.committed = false;
-  tx.activeStep = "prepare";
-  tx.step1Snapshot = null;
-  tx.step2Snapshot = null;
-  tx.step3Snapshot = null;
-  tx.step1Mutations = 0;
-  tx.step2Mutations = 0;
-  tx.step3Mutations = 0;
-  tx.undoCount = 0;
+  tx.activeStep = String(o.activeStep || "prepare");
+  tx.stepSnapshots = {};
+  tx.stepMutations = {};
+  _teSyncLegacyTxMirrors(tx);
   return { ok: true, txState: tx };
 }
 
@@ -6717,18 +7236,28 @@ function resolveWeaponAttackDismissPure(session, txState, opts = {}) {
       committed: false,
       mutated: false,
       refunded: false,
+      exitedSteps: [],
       undoPopCount: 0,
       session: outSession,
       txState: tx
     };
   }
   if (o.refundIfCommitted === true) {
-    const rb = rollbackWeaponAttackToStepPure(session, tx, "prepare", o);
+    const order = _teNormalizeTxStepOrder(tx.stepOrder);
+    let firstCommittedStep = "prepare";
+    for (const id of order) {
+      if (tx.stepSnapshots && tx.stepSnapshots[id]) {
+        firstCommittedStep = id;
+        break;
+      }
+    }
+    const rb = rollbackWeaponAttackToStepPure(session, tx, firstCommittedStep, { ...o, inclusive: true });
     return {
       ok: rb.ok,
       committed: false,
       mutated: rb.rolledBack,
       refunded: rb.rolledBack,
+      exitedSteps: rb.exitedSteps || [],
       undoPopCount: rb.undoPopCount,
       session: rb.session,
       txState: rb.txState
@@ -6740,6 +7269,7 @@ function resolveWeaponAttackDismissPure(session, txState, opts = {}) {
     committed: true,
     mutated: false,
     refunded: false,
+    exitedSteps: [],
     undoPopCount: 0,
     session: outSession,
     txState: tx
@@ -6881,6 +7411,7 @@ function resolveItemUseRule(profile, session = null, item = null, opts = null) {
     cost: { consumeItem: cIt, consumeQty: cQty, charges: chg, pool: pid, poolAmount: pAmt, turnSlot: ts },
     outcome: { successNote: ip(ro.successNote || ""), failNote: ip(ro.failNote || ""), applyEffect: ro.applyEffect ? { ...ro.applyEffect } : null, toggleEffect: ro.toggleEffect ? { ...ro.toggleEffect } : null, condition: String(ro.condition || "").trim(), healFormula: pH ? formatDiceFormula(pH) : "", healParsed: pH, delegateTo: String(ro.delegateTo || "").trim() },
     requiresEquipped: Boolean(a.requiresEquipped), requiresProficiency: Boolean(a.requiresProficiency), restSpecialUse: Boolean(a.restSpecialUse),
+    ...(a.outOfCombatOnly === true ? { outOfCombatOnly: true } : {}),
     canUse: !blk.length, blockedReasons: blk, warnings: wrn
    };
   });
@@ -8293,4 +8824,1157 @@ function undoStandaloneContestedCheckPure(session = null, receipt = null) {
     }
   }
   return { undone: true, restoredResource, removedAddedEffects, restoredEffects };
+}
+
+function matchesDelegateWeaponScope(weaponStatsOrInfo, scope) {
+  const normScope = normalizeDelegateWeaponScope(scope);
+  if (normScope === "any") return true;
+  if (!weaponStatsOrInfo || typeof weaponStatsOrInfo !== "object") return false;
+  const info = (weaponStatsOrInfo.stats && typeof weaponStatsOrInfo.stats === "object")
+    ? weaponStatsOrInfo.stats
+    : weaponStatsOrInfo;
+  const isUnarmed = Boolean(weaponStatsOrInfo.isUnarmed || info.isUnarmed || info.unarmed);
+  if (normScope === "unarmed") return isUnarmed;
+  if (normScope === "melee") return Boolean(info.melee || String(info.attackType || info.mode || "").toLowerCase() === "melee");
+  if (normScope === "ranged") return Boolean(info.ranged || String(info.attackType || info.mode || "").toLowerCase() === "ranged");
+  return true;
+}
+
+function resolveDelegatedWeaponCandidates(profile, session, scope, opts = {}) {
+  const normScope = normalizeDelegateWeaponScope(scope);
+  const o = (opts && typeof opts === "object") ? opts : {};
+  if (Array.isArray(o.candidates)) {
+    const filtered = o.candidates.filter(c => matchesDelegateWeaponScope(c, normScope));
+    if (!filtered.length && (normScope === "melee" || normScope === "any") && o.unarmedCandidate) {
+      return [o.unarmedCandidate];
+    }
+    return filtered;
+  }
+  if (!profile || !session) return [];
+  const raging = o.raging !== undefined ? Boolean(o.raging) : Boolean(session.rage);
+  const armor = o.armor || armorStats(profile, session);
+  const makeUnarmedCandidate = () => {
+    const uStats = o.unarmed || weaponStats(profile, "unarmed", raging, session) || unarmedWeaponStats(profile, raging, session);
+    if (uStats && armor && uStats.armorPenalty === undefined) uStats.armorPenalty = armor.nonproficient;
+    return { item: null, name: "Unarmed strike", stats: uStats, isUnarmed: true, usable: true };
+  };
+  if (normScope === "unarmed") return [makeUnarmedCandidate()];
+  const equippedList = Array.isArray(o.weapons)
+    ? o.weapons
+    : (Array.isArray(session.equipped) ? session.equipped : [])
+      .filter(item => item && item.equipped && weaponStats(profile, item, raging, session) && canUseWeapon(session, item, profile));
+  const conjuredList = Array.isArray(o.conjuredWeapons)
+    ? o.conjuredWeapons
+    : resolveConjuredWeapons(profile, session, raging);
+  const allWeapons = [...equippedList, ...conjuredList.map(cw => cw?.item).filter(Boolean)];
+  const candidates = [];
+  for (const item of allWeapons) {
+    const stats = weaponStats(profile, item, raging, session);
+    if (!stats) continue;
+    stats.armorPenalty = armor?.nonproficient;
+    if (!matchesDelegateWeaponScope(stats, normScope)) continue;
+    candidates.push({ item, name: item.name, stats, isUnarmed: false, usable: true });
+  }
+  if (!candidates.length && (normScope === "melee" || normScope === "any")) {
+    return [makeUnarmedCandidate()];
+  }
+  return candidates;
+}
+
+function _dwaExtractGrant(grantOrManeuver) {
+  if (!grantOrManeuver || typeof grantOrManeuver !== "object") return { ag: null, parent: null };
+  if (grantOrManeuver.grant && typeof grantOrManeuver.grant === "object" && grantOrManeuver.grant.delegateTo === "weaponAttack") {
+    return { ag: grantOrManeuver.grant, parent: grantOrManeuver };
+  }
+  if (grantOrManeuver.delegateTo === "weaponAttack") {
+    return { ag: grantOrManeuver, parent: grantOrManeuver.grant || null };
+  }
+  if (Array.isArray(grantOrManeuver.effects)) {
+    const found = grantOrManeuver.effects.find(e => e && e.type === "actionGrant" && e.delegateTo === "weaponAttack");
+    if (found) return { ag: found, parent: grantOrManeuver };
+  }
+  return { ag: grantOrManeuver, parent: null };
+}
+
+function _dwaActorBlockedReason(actor) {
+  if (actor === "ally") return "Executed by an ally's reaction (not your weapon attack)";
+  if (actor === "companion") return "Executed by your companion's reaction (not your weapon attack)";
+  if (actor === "other") return "Executed by the triggering creature (not your weapon attack)";
+  if (actor === "spirit") return "Executed by your spirit's reaction (not your weapon attack)";
+  return "";
+}
+
+function isSelfExecutedDelegatedWeaponAttack(grant) {
+  const { ag, parent } = _dwaExtractGrant(grant);
+  const isDelegated = Boolean(ag && ag.delegateTo === "weaponAttack");
+  const rawActor = (ag && ag.delegateActor) || (parent && parent.delegateActor) || "";
+  const delegateActor = isDelegated ? normalizeDelegateActor(rawActor) : null;
+  const isSelfExecuted = Boolean(isDelegated && (delegateActor === "self" || delegateActor === "self+companion"));
+  const isAllyOrOtherDelegated = Boolean(isDelegated && !isSelfExecuted);
+  const blockedReason = isAllyOrOtherDelegated ? _dwaActorBlockedReason(delegateActor) : "";
+  return { isDelegated, delegateActor, isSelfExecuted, isAllyOrOtherDelegated, blockedReason };
+}
+
+function _dwaInterpolateFormula(raw, profile, session, effectiveSupDie, freeD4Fallback) {
+  const rawStr = String(raw ?? "").trim();
+  if (!rawStr) return "";
+  let expr = rawStr;
+  if (freeD4Fallback && effectiveSupDie) {
+    const dieTok = String(effectiveSupDie).trim();
+    expr = expr.replace(/\{(?:supDie|superiorityDie)\}/gi, dieTok);
+  }
+  if (profile && expr.includes("{")) {
+    expr = interpolateRuleTokens(expr, profile, session);
+  }
+  expr = String(expr || "").trim();
+  if (!expr) return "";
+  try {
+    const parsed = parseDiceFormula(expr, { allowSuffix: true });
+    if (parsed && ((parsed.count > 0 && parsed.die > 0) || parsed.flat !== 0)) {
+      return formatDiceFormula(parsed);
+    }
+  } catch {}
+  return expr;
+}
+
+function _dwaBuildBonusDamage(ag, profile, session, effectiveSupDie, freeD4Fallback) {
+  const dmg = ag && ag.damage && typeof ag.damage === "object" ? ag.damage : null;
+  if (!dmg) return null;
+  let rawFormula = "";
+  if (typeof dmg.formula === "string" && dmg.formula.trim()) {
+    rawFormula = dmg.formula.trim();
+  } else if (dmg.diceCount || dmg.dieSize || dmg.flat) {
+    const parts = [];
+    const cnt = Number(dmg.diceCount) || 0;
+    const size = String(dmg.dieSize || "").trim();
+    if (cnt > 0 && size) {
+      parts.push(size.startsWith("{") || size.toLowerCase().startsWith("d") ? `${cnt}${size}` : `${cnt}d${size}`);
+    }
+    const flat = Number(dmg.flat) || 0;
+    if (flat !== 0) parts.push(flat > 0 ? `+ ${flat}` : `- ${Math.abs(flat)}`);
+    rawFormula = parts.join(" ");
+  }
+  const formula = _dwaInterpolateFormula(rawFormula, profile, session, effectiveSupDie, freeD4Fallback);
+  if (!formula) return null;
+  return {
+    formula,
+    rawFormula,
+    damageType: String(dmg.damageType || "weapon").trim() || "weapon",
+    doublesOnCrit: Boolean(dmg.doublesOnCrit)
+  };
+}
+
+function _dwaNormalizeCostSpec(profile, session, ag, baseName, opts = {}) {
+  const rawCost = (ag && ag.cost && typeof ag.cost === "object") ? ag.cost : null;
+  const legacyResId = String((ag && (ag.resourceId || ag.linkedRes)) || "").trim();
+  let pool = rawCost && rawCost.pool ? String(rawCost.pool).trim() : "";
+  let resourceId = String((rawCost && rawCost.resourceId) || legacyResId || "").trim() || null;
+  let amount = 0;
+  if (pool) {
+    amount = rawCost.amount !== undefined && rawCost.amount !== null ? Math.max(0, Math.trunc(Number(rawCost.amount) || 0)) : 1;
+  } else if (resourceId) {
+    pool = "resource";
+    amount = 1;
+  }
+  const base = {
+    pool: pool || null,
+    amount,
+    maxAmount: (rawCost && rawCost.maxAmount !== undefined) ? rawCost.maxAmount : null,
+    resourceId,
+    storage: "none",
+    key: null,
+    remaining: null,
+    max: null,
+    affordable: true,
+    disabledReason: "",
+    freeD4Fallback: false,
+    freeD4Source: "",
+    freeD4Label: "",
+    hasAnyFreeD4: false,
+    effectiveSupDie: null,
+    freeD4State: null
+  };
+  if (!pool || amount <= 0) return base;
+
+  const pLow = pool.toLowerCase();
+  if (pLow === "superiority" || pLow === "superioritydice") {
+    const freeState = resolveManeuverFreeD4State(profile, session, baseName);
+    const supRem = Math.max(0, Number(freeState.sup?.remaining) || 0);
+    const supMax = Math.max(0, Number(freeState.sup?.max) || 0);
+    const normalDie = freeState.sup?.size ? String(freeState.sup.size) : "d4";
+    const prefFree = Boolean(opts.freeD4Preference && freeState.hasAnyFreeD4);
+    const useFree = prefFree || Boolean(freeState.freeD4Fallback && supRem < amount);
+    base.freeD4State = freeState;
+    base.hasAnyFreeD4 = Boolean(freeState.hasAnyFreeD4);
+    if (useFree) {
+      base.freeD4Fallback = true;
+      base.freeD4Source = freeState.freeD4Source;
+      base.freeD4Label = freeState.freeD4Label;
+      base.effectiveSupDie = "d4";
+      if (freeState.freeD4Source === "knowledgeUnbound") {
+        base.storage = "none";
+        base.key = null;
+        base.remaining = null;
+        base.max = null;
+        base.affordable = true;
+      } else if (freeState.freeD4Source === "superiorityMastery") {
+        base.storage = "spent";
+        base.key = "superiority_mastery_d4";
+        base.remaining = freeState.masteryFreeLeft;
+        base.max = freeState.masteryFreeMax;
+        base.affordable = freeState.masteryFreeLeft >= 1;
+        if (!base.affordable) base.disabledReason = "No free d4 (Superiority Mastery) uses remaining";
+      } else if (freeState.freeD4Source === "splashFighter") {
+        base.storage = "spent";
+        base.key = "splash_fighter_superiority";
+        base.remaining = freeState.splashFighterLeft;
+        base.max = freeState.splashMax;
+        base.affordable = freeState.splashFighterLeft >= 1;
+        if (!base.affordable) base.disabledReason = "No free d4 (Splashclass) uses remaining";
+      }
+      return base;
+    }
+    base.storage = "field";
+    base.key = "superiorityUsed";
+    base.remaining = supRem;
+    base.max = supMax;
+    base.effectiveSupDie = normalDie;
+    base.affordable = supRem >= amount;
+    if (!base.affordable) base.disabledReason = "No superiority dice remaining";
+    return base;
+  }
+
+  if (pLow === "force" || pLow === "forcepoints" || pLow === "tech" || pLow === "techpoints" || pLow === "focus" || pLow === "focuspoints" || pLow === "resource") {
+    const info = _drGetPoolRemaining(profile, session, pLow, resourceId);
+    if (info) {
+      base.storage = info.storage;
+      base.key = info.key;
+      base.remaining = info.remaining;
+      base.max = info.max;
+      base.affordable = info.remaining === null ? true : info.remaining >= amount;
+      if (!base.affordable) base.disabledReason = `Insufficient ${pool}${resourceId ? ` (${resourceId})` : ""}`;
+    } else if (pLow === "resource" && resourceId) {
+      const spent = Math.max(0, Number(session?.spent?.[resourceId]) || 0);
+      base.storage = "spent";
+      base.key = resourceId;
+      base.remaining = null;
+      base.max = null;
+      base.spent = spent;
+      base.affordable = true;
+    }
+    return base;
+  }
+
+  if (pLow === "hitdice" || pLow === "legendary") {
+    base.storage = "custom";
+    base.key = pLow;
+    if (pLow === "legendary" && Number.isFinite(Number(opts.legendaryRemaining))) {
+      base.remaining = Math.max(0, Number(opts.legendaryRemaining));
+      base.affordable = base.remaining >= amount;
+      if (!base.affordable) base.disabledReason = "Insufficient legendary actions";
+    }
+    return base;
+  }
+
+  return base;
+}
+
+function resolveDelegatedWeaponAttackSpec(profile, session, grantOrManeuver, opts = {}) {
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const { ag, parent } = _dwaExtractGrant(grantOrManeuver);
+  if (!ag || typeof ag !== "object") {
+    return {
+      isDelegated: false,
+      delegateActor: null,
+      isSelfExecuted: false,
+      isAllyOrOtherDelegated: false,
+      launchable: false,
+      blockedReason: "Missing delegated weapon-attack grant",
+      delegateWeaponScope: "any",
+      candidates: [],
+      costSpec: _dwaNormalizeCostSpec(profile, session, null, "", o),
+      modifiers: { bonusDamage: null, attackBonus: 0, attackBonusDie: null, attackBonusDisplay: null, rollModeMod: null, onHit: [], weaponRider: null, turnCondition: null, triggerEvent: null, triggerScope: null }
+    };
+  }
+  const baseName = String(o.baseName || ag.name || parent?.name || ag.title || "").trim();
+  const displayName = String(o.displayName || ag.title || ag.name || parent?.name || baseName).trim();
+  const cKey = ag.canonicalKey || parent?.canonicalKey || canonicalActionKey(baseName || displayName);
+  const zone = String(o.zone || ag.zone || parent?.zone || "special").trim().toLowerCase() || "special";
+  const actorInfo = isSelfExecutedDelegatedWeaponAttack(ag);
+  const delegateWeaponScope = normalizeDelegateWeaponScope(ag.delegateWeaponScope || parent?.delegateWeaponScope || o.delegateWeaponScope);
+  const candidates = resolveDelegatedWeaponCandidates(profile, session, delegateWeaponScope, o);
+  const costSpec = _dwaNormalizeCostSpec(profile, session, ag, baseName, o);
+
+  const bonusDamage = _dwaBuildBonusDamage(ag, profile, session, costSpec.effectiveSupDie, costSpec.freeD4Fallback);
+  const attackBonus = Number.isFinite(Number(ag.attackBonus)) ? Math.trunc(Number(ag.attackBonus)) : 0;
+  const rawAttackBonusDie = ag.attackBonusDie ? String(ag.attackBonusDie).trim() : "";
+  const attackBonusDie = rawAttackBonusDie
+    ? (_dwaInterpolateFormula(rawAttackBonusDie, profile, session, costSpec.effectiveSupDie, costSpec.freeD4Fallback) || null)
+    : null;
+  const attackBonusDisplay = (attackBonus !== 0 || attackBonusDie)
+    ? formatToHitDisplay(attackBonus, attackBonusDie ? [attackBonusDie] : [])
+    : null;
+
+  let rollModeMod = null;
+  const rawMode = String(ag.rollModeMod || ag.rollMode || "").trim().toLowerCase();
+  if (rawMode === "advantage" || rawMode === "disadvantage") rollModeMod = rawMode;
+  else if (ag.grantAdvantage) rollModeMod = "advantage";
+  else if (ag.grantDisadvantage) rollModeMod = "disadvantage";
+
+  const onHit = [];
+  if (Array.isArray(ag.riders)) {
+    for (const r of ag.riders) {
+      if (!r || typeof r !== "object") continue;
+      const timing = String(r.timing || "onHit").trim().toLowerCase();
+      if (timing !== "onhit") continue;
+      const note = r.note || r.summary || r.description || "";
+      onHit.push({
+        ...r,
+        note: note ? _dwaInterpolateFormula(note, profile, session, costSpec.effectiveSupDie, costSpec.freeD4Fallback) : ""
+      });
+    }
+  }
+  if (ag.onHit) {
+    if (Array.isArray(ag.onHit)) {
+      for (const item of ag.onHit) onHit.push(item);
+    } else {
+      onHit.push(ag.onHit);
+    }
+  }
+  if (ag.save && typeof ag.save === "object") onHit.push({ kind: "save", save: ag.save });
+  if (ag.condition) onHit.push({ kind: "condition", condition: ag.condition });
+
+  const cadence = String(ag.cadence || "unlimited").trim();
+  let blockedReason = "";
+  if (!actorInfo.isDelegated) blockedReason = "Not a delegated weapon attack";
+  else if (!actorInfo.isSelfExecuted) blockedReason = actorInfo.blockedReason;
+  else if (!costSpec.affordable) blockedReason = costSpec.disabledReason || "Insufficient resource";
+  else if (!candidates.length) blockedReason = `No eligible ${delegateWeaponScope} weapon equipped`;
+
+  const launchable = Boolean(actorInfo.isDelegated && actorInfo.isSelfExecuted && costSpec.affordable && candidates.length > 0);
+  return {
+    name: displayName,
+    baseName,
+    canonicalKey: cKey,
+    zone,
+    cadence,
+    isDelegated: actorInfo.isDelegated,
+    delegateActor: actorInfo.delegateActor,
+    isSelfExecuted: actorInfo.isSelfExecuted,
+    isAllyOrOtherDelegated: actorInfo.isAllyOrOtherDelegated,
+    launchable,
+    blockedReason,
+    delegateWeaponScope,
+    candidates,
+    costSpec,
+    modifiers: {
+      bonusDamage,
+      attackBonus,
+      attackBonusDie,
+      attackBonusDisplay,
+      rollModeMod,
+      onHit,
+      weaponRider: ag.weaponRider || null,
+      turnCondition: ag.turnCondition || null,
+      triggerEvent: ag.triggerEvent || null,
+      triggerScope: ag.triggerScope || null
+    },
+    source: ag.source || parent?.source || null,
+    summary: ag.summary || parent?.summary || ""
+  };
+}
+
+function applyDelegatedWeaponAttackSpendPure(profile, session, resolvedSpec, opts = {}) {
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const nextSession = o.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const fail = reason => ({ ok: false, reason, session: nextSession, receipt: null });
+  if (!resolvedSpec || typeof resolvedSpec !== "object") return fail("Missing delegated weapon-attack spec");
+  if (!resolvedSpec.isDelegated) return fail("Not a delegated weapon attack");
+  if (!resolvedSpec.isSelfExecuted && !o.allowNonSelf) {
+    return fail(resolvedSpec.blockedReason || "Delegated weapon attack is not self-executed");
+  }
+  const cKey = resolvedSpec.canonicalKey || canonicalActionKey(resolvedSpec.baseName || resolvedSpec.name || "");
+  const cs = resolvedSpec.costSpec || {};
+  if (cs.pool && cs.amount > 0 && cs.affordable === false) {
+    return fail(cs.disabledReason || `Insufficient ${cs.pool}`);
+  }
+
+  const hasExternalTe = Boolean(o.turnEconomy && typeof o.turnEconomy === "object");
+  const teTarget = hasExternalTe
+    ? (o.mutateInPlace ? o.turnEconomy : _teClone(o.turnEconomy))
+    : ((nextSession.playerCombat && nextSession.playerCombat.turnEconomy && typeof nextSession.playerCombat.turnEconomy === "object")
+      ? nextSession.playerCombat.turnEconomy
+      : ((nextSession.turnEconomy && typeof nextSession.turnEconomy === "object") ? nextSession.turnEconomy : null));
+  const tePath = hasExternalTe
+    ? "external"
+    : ((nextSession.playerCombat && nextSession.playerCombat.turnEconomy === teTarget) ? "playerCombat" : "root");
+  const cadence = String(resolvedSpec.cadence || "unlimited").trim();
+  if (teTarget && cKey) {
+    if (cadence === "oncePerTurn" && Number(teTarget.freeInterruptsUsedTurn?.[cKey] || 0) >= 1) {
+      return fail("Already used this turn (1/turn)");
+    }
+    if (cadence === "oncePerRound" && Number(teTarget.freeInterruptsUsedRound?.[cKey] || 0) >= 1) {
+      return fail("Already used this round (1/round)");
+    }
+  }
+
+  const spentEntries = [];
+  if (cs.pool && cs.amount > 0 && cs.storage !== "none" && cs.storage !== "custom" && cs.key) {
+    const delta = cs.freeD4Fallback ? 1 : Math.max(1, Math.trunc(Number(cs.amount) || 1));
+    if (cs.storage === "spent") {
+      if (!_teIsPlainObj(nextSession.spent)) nextSession.spent = {};
+      const hadKey = Object.prototype.hasOwnProperty.call(nextSession.spent, cs.key);
+      const prevValue = Math.max(0, Number(nextSession.spent[cs.key]) || 0);
+      nextSession.spent[cs.key] = prevValue + delta;
+      spentEntries.push({ storage: "spent", key: cs.key, prevValue, hadKey, delta });
+    } else if (cs.storage === "field") {
+      const hadKey = Object.prototype.hasOwnProperty.call(nextSession, cs.key);
+      const prevValue = Math.max(0, Number(nextSession[cs.key]) || 0);
+      nextSession[cs.key] = prevValue + delta;
+      spentEntries.push({ storage: "field", key: cs.key, prevValue, hadKey, delta });
+    }
+  }
+
+  let turnSlotDelta = null;
+  if (o.spendTurnSlot && teTarget && resolvedSpec.zone && resolvedSpec.zone !== "special") {
+    const prevTurnEconomy = _teClone(teTarget);
+    const slotRes = spendActorTurnSlotPure(teTarget, resolvedSpec.zone, { ...o, mutateInPlace: true });
+    if (slotRes && slotRes.ok === false) {
+      for (const e of spentEntries) {
+        if (e.storage === "spent") {
+          if (e.hadKey) nextSession.spent[e.key] = e.prevValue;
+          else delete nextSession.spent[e.key];
+        } else if (e.storage === "field") {
+          if (e.hadKey) nextSession[e.key] = e.prevValue;
+          else delete nextSession[e.key];
+        }
+      }
+      return fail(slotRes.reason || `Cannot spend ${resolvedSpec.zone} slot`);
+    }
+    turnSlotDelta = { tePath, slot: resolvedSpec.zone, prevTurnEconomy };
+  }
+
+  let teDelta = null;
+  if (teTarget && cKey && (cadence === "oncePerTurn" || cadence === "oncePerRound")) {
+    const prevTurn = Number(teTarget.freeInterruptsUsedTurn?.[cKey] || 0);
+    const prevRound = Number(teTarget.freeInterruptsUsedRound?.[cKey] || 0);
+    if (cadence === "oncePerTurn") {
+      if (!_teIsPlainObj(teTarget.freeInterruptsUsedTurn)) teTarget.freeInterruptsUsedTurn = {};
+      teTarget.freeInterruptsUsedTurn[cKey] = prevTurn + 1;
+    }
+    if (cadence === "oncePerRound") {
+      if (!_teIsPlainObj(teTarget.freeInterruptsUsedRound)) teTarget.freeInterruptsUsedRound = {};
+      teTarget.freeInterruptsUsedRound[cKey] = prevRound + 1;
+    }
+    teDelta = { tePath, key: cKey, cadence, prevTurn, prevRound };
+  }
+
+  return {
+    ok: true,
+    session: nextSession,
+    turnEconomy: teTarget,
+    receipt: {
+      applied: true,
+      refunded: false,
+      key: cKey,
+      name: resolvedSpec.name || "",
+      freeD4Fallback: Boolean(cs.freeD4Fallback),
+      freeD4Source: cs.freeD4Source || "",
+      spentEntries,
+      teDelta,
+      turnSlotDelta
+    }
+  };
+}
+
+function refundDelegatedWeaponAttackSpendPure(session, receipt, opts = {}) {
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const nextSession = o.mutateInPlace ? (session || {}) : _teClone(session || {});
+  if (!session || !receipt || typeof receipt !== "object" || !receipt.applied) {
+    return { ok: false, reason: "Missing or unapplied receipt", session: nextSession, refunded: false };
+  }
+  if (receipt.refunded) {
+    return { ok: false, reason: "Receipt already refunded", session: nextSession, refunded: false };
+  }
+  const entries = Array.isArray(receipt.spentEntries) ? receipt.spentEntries : [];
+  for (const e of entries) {
+    if (!e || !e.key) continue;
+    if (e.storage === "spent") {
+      if (!_teIsPlainObj(nextSession.spent)) nextSession.spent = {};
+      if (e.hadKey) nextSession.spent[e.key] = e.prevValue;
+      else delete nextSession.spent[e.key];
+    } else if (e.storage === "field") {
+      if (e.hadKey) nextSession[e.key] = e.prevValue;
+      else delete nextSession[e.key];
+    }
+  }
+  const extTeTarget = (o.turnEconomy && typeof o.turnEconomy === "object")
+    ? (o.mutateInPlace ? o.turnEconomy : _teClone(o.turnEconomy))
+    : null;
+  const resolveTe = path => {
+    if (path === "external") return extTeTarget;
+    if (path === "playerCombat") return nextSession.playerCombat?.turnEconomy || null;
+    return nextSession.turnEconomy || null;
+  };
+  if (receipt.turnSlotDelta && receipt.turnSlotDelta.prevTurnEconomy) {
+    const teTarget = resolveTe(receipt.turnSlotDelta.tePath);
+    if (teTarget && typeof teTarget === "object") {
+      for (const k of Object.keys(teTarget)) delete teTarget[k];
+      Object.assign(teTarget, _teClone(receipt.turnSlotDelta.prevTurnEconomy));
+    }
+  }
+  if (receipt.teDelta && receipt.teDelta.key) {
+    const teTarget = resolveTe(receipt.teDelta.tePath);
+    if (teTarget && typeof teTarget === "object") {
+      const k = receipt.teDelta.key;
+      if (receipt.teDelta.cadence === "oncePerTurn" && _teIsPlainObj(teTarget.freeInterruptsUsedTurn)) {
+        if (receipt.teDelta.prevTurn > 0) teTarget.freeInterruptsUsedTurn[k] = receipt.teDelta.prevTurn;
+        else delete teTarget.freeInterruptsUsedTurn[k];
+      }
+      if (receipt.teDelta.cadence === "oncePerRound" && _teIsPlainObj(teTarget.freeInterruptsUsedRound)) {
+        if (receipt.teDelta.prevRound > 0) teTarget.freeInterruptsUsedRound[k] = receipt.teDelta.prevRound;
+        else delete teTarget.freeInterruptsUsedRound[k];
+      }
+    }
+  }
+  const outTe = extTeTarget || resolveTe(receipt.turnSlotDelta?.tePath || receipt.teDelta?.tePath || "playerCombat");
+  return { ok: true, session: nextSession, turnEconomy: outTe, refunded: true, receipt: { ...receipt, refunded: true } };
+}
+
+
+/* ---------- 13. Shared Dynamic N-Step Attack Pipeline Engine (M8p.52c) ---------- */
+
+const _DAP_STEP_LABELS = Object.freeze({
+  preAttackContest: "Contest",
+  prepare: "Prepare",
+  outcome: "Outcome",
+  postHitDamage: "Damage",
+  riderSaves: "Saves",
+  result: "Result"
+});
+
+const _DAP_DAMAGING_OUTCOMES = new Set(["hit", "crit", "failedSave", "failedSaveMax"]);
+const _DAP_NON_DAMAGING_OUTCOMES = new Set(["miss", "saved", "failed"]);
+
+const _DAP_TARGET_REQ_LABELS = Object.freeze({
+  grappledBySelf: "Target grappled by you",
+  appropriatePhysiology: "Appropriate physiology",
+  within15ft: "Target within 15 ft"
+});
+
+function _dapToPoolKey(raw) {
+  return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function _dapResolveDcToken(formula, profile, session) {
+  const raw = String(formula || "").trim();
+  if (!raw) return null;
+  const interpolated = raw.includes("{") && profile && typeof profile === "object"
+    ? interpolateRuleTokens(raw, profile, session)
+    : raw;
+  const match = String(interpolated || "").match(/-?\d+/);
+  const num = match ? Number(match[0]) : NaN;
+  const value = Number.isFinite(num) ? Math.trunc(num) : null;
+  const abilityMatch = raw.match(/\{dc([A-Za-z]{3})\}/i);
+  const abilityCode = abilityMatch ? abilityMatch[1].toUpperCase() : "";
+  return {
+    formula: raw,
+    value,
+    abilityCode,
+    label: value !== null ? ("DC " + value + (abilityCode ? (" (" + abilityCode + ")") : "")) : raw
+  };
+}
+
+function _dapExtractWeaponProperties(item, stats) {
+  const out = new Set();
+  const addProp = p => {
+    const raw = (p && typeof p === "object") ? (p.name || p.id || p.key || "") : p;
+    const norm = String(raw || "").trim().toLowerCase();
+    if (norm) out.add(norm);
+  };
+  for (const src of [item?.properties, stats?.properties, item?.weaponProperties, stats?.weaponProperties]) {
+    if (Array.isArray(src)) src.forEach(addProp);
+  }
+  if (stats?.finesse || item?.finesse) out.add("finesse");
+  if (stats?.light || item?.light) out.add("light");
+  if (stats?.heavy || item?.heavy) out.add("heavy");
+  if (stats?.ranged || item?.ranged) out.add("ranged");
+  return out;
+}
+
+function _dapEvaluateArmorGate(profile, session, requiredClear) {
+  if (!requiredClear) return { ok: true, reason: "" };
+  if (!profile || typeof profile !== "object" || !profile.scores) return { ok: true, reason: "" };
+  const arm = armorStats(profile, session || {});
+  if (!arm || typeof arm !== "object") return { ok: true, reason: "" };
+  const armorTier = String(arm.armor?.armor || "").trim().toLowerCase();
+  const hasMediumOrHeavyArmor = Boolean(arm.heavy || armorTier === "medium" || armorTier === "heavy");
+  let shieldTier = "";
+  if (arm.shield && typeof arm.shield === "object") {
+    shieldTier = (typeof shieldTierOf === "function")
+      ? String(shieldTierOf(arm.shield) || "").trim().toLowerCase()
+      : ((Number(arm.shield.ac) >= 3 || /heavy/i.test(arm.shield.name || "")) ? "heavy" : ((Number(arm.shield.ac) === 2 || /medium/i.test(arm.shield.name || "")) ? "medium" : "light"));
+  }
+  const hasMediumOrHeavyShield = shieldTier === "medium" || shieldTier === "heavy";
+  if (hasMediumOrHeavyArmor) return { ok: false, reason: "Requires no medium or heavy armor" };
+  if (hasMediumOrHeavyShield) return { ok: false, reason: "Requires no medium or heavy shield" };
+  return { ok: true, reason: "" };
+}
+
+function _dapExtractFormulaFromDamageSpec(damageSpec, profile, session) {
+  if (!damageSpec || typeof damageSpec !== "object") return "";
+  if (damageSpec.formula) {
+    const raw = String(damageSpec.formula).trim();
+    return raw.includes("{") && profile && typeof profile === "object"
+      ? interpolateRuleTokens(raw, profile, session)
+      : raw;
+  }
+  if (Array.isArray(damageSpec.scaling) && damageSpec.scaling.length && profile && typeof profile === "object") {
+    const lvl = Math.max(1, Math.trunc(Number(profile.level) || 1));
+    let best = null;
+    for (const row of damageSpec.scaling) {
+      if (!row || typeof row !== "object") continue;
+      const minLvl = Math.trunc(Number(row.level ?? row.minLevel ?? 1) || 1);
+      if (minLvl <= lvl && (!best || minLvl >= Math.trunc(Number(best.level ?? best.minLevel ?? 1) || 1))) {
+        best = row;
+      }
+    }
+    if (best) {
+      if (best.formula) {
+        const raw = String(best.formula).trim();
+        return raw.includes("{") ? interpolateRuleTokens(raw, profile, session) : raw;
+      }
+      const c = Math.max(0, Math.trunc(Number(best.diceCount ?? best.count) || 0));
+      const d = Math.max(0, Math.trunc(Number(best.dieSize ?? best.die) || 0));
+      if (c > 0 && d > 0) return formatDiceFormula({ count: c, die: d, bonus: Number(best.bonus) || 0 });
+    }
+  }
+  const count = Math.max(0, Math.trunc(Number(damageSpec.diceCount ?? damageSpec.count) || 0));
+  const die = Math.max(0, Math.trunc(Number(damageSpec.dieSize ?? damageSpec.die) || 0));
+  if (count > 0 && die > 0) {
+    return formatDiceFormula({ count, die, bonus: Number(damageSpec.bonus) || 0 });
+  }
+  return "";
+}
+
+function _dapMatchSourcePoolEntry(entry, poolKey) {
+  if (!entry || !poolKey) return false;
+  const candidates = [
+    entry.canonicalKey,
+    entry.id,
+    entry.name,
+    entry.title,
+    entry.actionFamily,
+    entry.actionGroup?.id,
+    entry.grant?.actionFamily,
+    entry.grant?.sourcePool
+  ];
+  for (const c of candidates) {
+    const ck = _dapToPoolKey(c);
+    if (!ck) continue;
+    if (ck === poolKey || (poolKey.length >= 4 && ck.startsWith(poolKey)) || (ck.length >= 4 && poolKey.startsWith(ck))) return true;
+  }
+  return false;
+}
+
+function _dapResolveSourcePoolInfo(profile, session, sourcePool, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const poolKey = _dapToPoolKey(sourcePool);
+  if (!poolKey) return { poolKey: "", diceCount: 0, dieSize: 0, bonus: 0, formula: "", damageType: "", doublesOnCrit: true, active: false, sourceName: "" };
+
+  const activeKeys = o.activeDamageGrantKeys instanceof Set
+    ? o.activeDamageGrantKeys
+    : new Set(Array.isArray(o.activeDamageGrantKeys) ? o.activeDamageGrantKeys.map(k => String(k || "").trim()).filter(Boolean) : []);
+
+  const poolCandidates = [];
+  const pushList = list => { if (Array.isArray(list)) for (const x of list) if (x) poolCandidates.push(x); };
+  pushList(o.sourcePoolCandidates);
+  pushList(o.onHitRiders);
+  pushList(o.damageRiders);
+  if (!poolCandidates.length && profile && typeof profile === "object") {
+    const granted = resolveGrantedActions(profile, session || {}, { hideUnavailable: false });
+    pushList(granted);
+  }
+
+  let matched = null;
+  for (const entry of poolCandidates) {
+    if (_dapMatchSourcePoolEntry(entry, poolKey)) {
+      matched = entry;
+      break;
+    }
+  }
+  if (!matched && o.sourcePoolDiceOverride && Number.isFinite(Number(o.sourcePoolDiceOverride[sourcePool]))) {
+    const c = Math.max(0, Math.trunc(Number(o.sourcePoolDiceOverride[sourcePool])));
+    const die = Math.max(0, Math.trunc(Number(o.sourcePoolDieOverride?.[sourcePool]) || 6));
+    return {
+      poolKey,
+      diceCount: c,
+      dieSize: die,
+      bonus: 0,
+      formula: c > 0 ? formatDiceFormula({ count: c, die, bonus: 0 }) : "",
+      damageType: String(o.defaultDamageType || "").trim().toLowerCase(),
+      doublesOnCrit: true,
+      active: activeKeys.size === 0 ? c > 0 : activeKeys.has(sourcePool),
+      sourceName: String(sourcePool)
+    };
+  }
+  if (!matched) {
+    return { poolKey, diceCount: 0, dieSize: 0, bonus: 0, formula: "", damageType: "", doublesOnCrit: true, active: false, sourceName: "" };
+  }
+
+  const dmgSpec = matched.damage || matched.grant?.damage || null;
+  const formula = _dapExtractFormulaFromDamageSpec(dmgSpec, profile, session);
+  const parsed = formula ? parseDiceFormula(formula) : null;
+  const firstTerm = parsed?.terms?.[0] || null;
+  const diceCount = Math.max(0, Math.trunc(Number(firstTerm?.count ?? dmgSpec?.diceCount ?? dmgSpec?.count) || 0));
+  const dieSize = Math.max(0, Math.trunc(Number(firstTerm?.die ?? dmgSpec?.dieSize ?? dmgSpec?.die) || 0));
+  const bonus = Math.trunc(Number(parsed?.bonus ?? dmgSpec?.bonus) || 0);
+  const entryKey = String(matched.canonicalKey || matched.key || matched.id || "").trim();
+  const isActive = activeKeys.size > 0
+    ? (activeKeys.has(entryKey) || activeKeys.has(String(matched.id || "")) || activeKeys.has(sourcePool))
+    : Boolean(matched.active || matched.available !== false);
+
+  return {
+    poolKey,
+    diceCount,
+    dieSize,
+    bonus,
+    formula: diceCount > 0 && dieSize > 0 ? formatDiceFormula({ count: diceCount, die: dieSize, bonus }) : "",
+    damageType: String(dmgSpec?.damageType || dmgSpec?.type || "").trim().toLowerCase(),
+    doublesOnCrit: dmgSpec?.doublesOnCrit !== false,
+    active: isActive,
+    sourceName: String(matched.name || matched.sourceName || sourcePool)
+  };
+}
+
+function projectDiceTradeoffDamage(poolInfo, diceTradeoff, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const pool = _teIsPlainObj(poolInfo) ? poolInfo : { diceCount: 0, dieSize: 0, bonus: 0, damageType: "", doublesOnCrit: true };
+  const dt = _teIsPlainObj(diceTradeoff) ? diceTradeoff : null;
+  const isCrit = Boolean(o.isCrit);
+  const selectedOption = _teIsPlainObj(o.selectedOption) ? o.selectedOption : null;
+  const baseDice = Math.max(0, Math.trunc(Number(pool.diceCount) || 0));
+  const dieSize = Math.max(0, Math.trunc(Number(pool.dieSize) || 0));
+  const bonus = Math.trunc(Number(pool.bonus) || 0);
+  const doublesOnCrit = pool.doublesOnCrit !== false;
+
+  let deductedDice = 0;
+  if (dt) {
+    if (dt.mode === "all") deductedDice = baseDice;
+    else if (dt.mode === "variable") deductedDice = Math.min(baseDice, Math.max(0, Math.trunc(Number(o.variableDiceCount) || 0)));
+    else deductedDice = Math.min(baseDice, Math.max(0, Math.trunc(Number(dt.forgoDiceCount) || 0)));
+  }
+
+  const remainingBaseDice = Math.max(0, baseDice - deductedDice);
+  const effectiveBaseDice = (isCrit && doublesOnCrit) ? baseDice * 2 : baseDice;
+  const effectiveRemainingDice = (isCrit && doublesOnCrit) ? remainingBaseDice * 2 : remainingBaseDice;
+  const remainingFormula = (effectiveRemainingDice > 0 && dieSize > 0)
+    ? formatDiceFormula({ count: effectiveRemainingDice, die: dieSize, bonus })
+    : (bonus !== 0 ? formatDiceFormula({ count: 0, die: 0, bonus }) : "0");
+  const rollsEffect = Boolean(selectedOption?.rollsForgoneDice || dt?.rollForgoneDiceForEffect);
+  const effectRollFormula = (rollsEffect && deductedDice > 0 && dieSize > 0)
+    ? formatDiceFormula({ count: deductedDice, die: dieSize, bonus: 0 })
+    : "";
+
+  let projectedDamageText = remainingFormula;
+  if (o.weaponStats && typeof o.weaponStats === "object") {
+    const extraDamageTerms = [];
+    if (effectiveRemainingDice > 0 && dieSize > 0) {
+      extraDamageTerms.push({
+        terms: [{ count: remainingBaseDice, die: dieSize }],
+        bonus,
+        damageType: String(pool.damageType || o.weaponStats.type || "").trim().toLowerCase(),
+        doublesOnCrit
+      });
+    }
+    projectedDamageText = formatWeaponRiderAdjustedDamage(
+      o.weaponStats,
+      { extraDamageTerms },
+      {
+        isCrit,
+        diceMultiplier: o.diceMultiplier,
+        damageChange: o.damageChange,
+        hasSpecialNoDice: o.hasSpecialNoDice
+      }
+    );
+  }
+
+  return {
+    baseDice,
+    effectiveBaseDice,
+    deductedDice,
+    remainingBaseDice,
+    remainingDice: effectiveRemainingDice,
+    dieSize,
+    remainingFormula,
+    rollsForgoneDice: rollsEffect,
+    effectRollFormula,
+    projectedDamageText
+  };
+}
+
+function resolveDiceTradeoffOptions(profile, session = null, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const sess = _teIsPlainObj(session) ? session : {};
+  const entries = [];
+  const seenKeys = new Set();
+
+  const collect = list => {
+    if (!Array.isArray(list)) return;
+    for (const entry of list) {
+      if (!entry || typeof entry !== "object") continue;
+      const grant = (entry.grant && typeof entry.grant === "object") ? entry.grant : entry;
+      const dt = (grant.diceTradeoff && typeof grant.diceTradeoff === "object") ? grant.diceTradeoff : null;
+      if (!dt || !Array.isArray(dt.options) || !dt.options.length) continue;
+      const key = String(entry.key || entry.canonicalKey || entry.id || grant.name || entry.name || "").trim();
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      entries.push({ entry, grant, dt, key });
+    }
+  };
+
+  collect(o.onHitRiders);
+  collect(o.preAttackRiders);
+  collect(o.damageRiders);
+  if (!entries.length && profile && typeof profile === "object") {
+    collect(resolveGrantedActions(profile, sess, { hideUnavailable: false }));
+  }
+
+  const weaponProps = _dapExtractWeaponProperties(o.item, o.stats);
+  const armorGateCache = {};
+  const te = _teIsPlainObj(sess.playerCombat?.turnEconomy)
+    ? sess.playerCombat.turnEconomy
+    : (_teIsPlainObj(sess.turnEconomy) ? sess.turnEconomy : null);
+  const bonusRemaining = te && Number.isFinite(Number(te.bonusActionsRemaining))
+    ? Math.max(0, Math.trunc(Number(te.bonusActionsRemaining)))
+    : null;
+
+  const results = [];
+  for (const { entry, grant, dt, key } of entries) {
+    const sourcePool = String(dt.sourcePool || "").trim();
+    const poolInfo = _dapResolveSourcePoolInfo(profile, sess, sourcePool, o);
+    const mode = dt.mode === "all" ? "all" : (dt.mode === "variable" ? "variable" : "fixed");
+    const minSourceDice = Math.max(0, Math.trunc(Number(dt.minSourceDice) || (mode === "fixed" ? (Number(dt.forgoDiceCount) || 1) : 1)));
+    const forgoDiceCount = mode === "all" ? poolInfo.diceCount : Math.max(0, Math.trunc(Number(dt.forgoDiceCount) || 0));
+
+    // Structural gate: mode==="all" grants on bonus/non-active pool hits bypass active-pool requirement
+    const isNonActivePoolBypass = mode === "all" && (grant.zone === "bonus" || Boolean(entry.consumesBonusAction || grant.weaponRider?.consumesBonusAction));
+    const poolActiveOk = isNonActivePoolBypass ? true : poolInfo.active;
+
+    let enabled = entry.available !== false;
+    let disabledReason = String(entry.disabledReason || "");
+    if (enabled && poolInfo.diceCount < minSourceDice) {
+      enabled = false;
+      disabledReason = `Requires ${minSourceDice}+ ${sourcePool || "source"} dice (have ${poolInfo.diceCount})`;
+    }
+    if (enabled && !poolActiveOk) {
+      enabled = false;
+      disabledReason = `Requires active ${poolInfo.sourceName || sourcePool}`;
+    }
+    if (enabled && Array.isArray(dt.weaponPropertyGate) && dt.weaponPropertyGate.length) {
+      const hasProp = dt.weaponPropertyGate.some(p => weaponProps.has(String(p || "").trim().toLowerCase()));
+      if (!hasProp) {
+        enabled = false;
+        disabledReason = "Requires weapon property: " + dt.weaponPropertyGate.join(" or ");
+      }
+    }
+    if (enabled && dt.noMediumOrHeavyArmorOrShield) {
+      if (!armorGateCache.res) armorGateCache.res = _dapEvaluateArmorGate(profile, sess, true);
+      if (!armorGateCache.res.ok) {
+        enabled = false;
+        disabledReason = armorGateCache.res.reason;
+      }
+    }
+    const consumesBonus = Boolean(entry.consumesBonusAction || grant.weaponRider?.consumesBonusAction);
+    if (enabled && consumesBonus && bonusRemaining !== null && bonusRemaining <= 0 && !o.ignoreTurnEconomy) {
+      enabled = false;
+      disabledReason = "Bonus Action already spent";
+    }
+
+    const dcResolved = dt.dcFormula ? _dapResolveDcToken(dt.dcFormula, profile, sess) : null;
+    const dcChoicesResolved = Array.isArray(dt.dcFormulaChoices)
+      ? dt.dcFormulaChoices.map(f => _dapResolveDcToken(f, profile, sess)).filter(Boolean)
+      : [];
+    const ridersArr = Array.isArray(grant.riders) ? grant.riders : (Array.isArray(entry.riders) ? entry.riders : []);
+    const targetReqCue = dt.targetRequirement ? (_DAP_TARGET_REQ_LABELS[dt.targetRequirement] || String(dt.targetRequirement)) : "";
+
+    const options = dt.options.map(opt => {
+      const rIdx = Number.isInteger(opt.riderIndex) ? opt.riderIndex : -1;
+      const riderSpec = rIdx >= 0 && rIdx < ridersArr.length ? ridersArr[rIdx] : null;
+      const saveSpec = (riderSpec && riderSpec.save && typeof riderSpec.save === "object") ? riderSpec.save : null;
+      const saveAbilityChoices = Array.isArray(opt.saveAbilityChoices) ? [...opt.saveAbilityChoices] : [];
+      const requiresSave = Boolean(saveSpec || saveAbilityChoices.length > 0 || dcChoicesResolved.length > 0);
+      const rollsForgone = Boolean(opt.rollsForgoneDice || dt.rollForgoneDiceForEffect);
+      const effectRollFormula = (rollsForgone && forgoDiceCount > 0 && poolInfo.dieSize > 0)
+        ? formatDiceFormula({ count: forgoDiceCount, die: poolInfo.dieSize, bonus: 0 })
+        : "";
+      return {
+        id: String(opt.id || ""),
+        label: String(opt.label || opt.id || ""),
+        riderIndex: rIdx,
+        requiresSave,
+        saveAbility: saveSpec?.ability || (saveAbilityChoices[0] || ""),
+        saveAbilityChoices,
+        saveSpec,
+        dcFormula: saveSpec?.dcFormula || dt.dcFormula || (dcChoicesResolved[0]?.formula || ""),
+        dcValue: saveSpec?.dcFormula
+          ? (_dapResolveDcToken(saveSpec.dcFormula, profile, sess)?.value ?? dcResolved?.value ?? null)
+          : (dcResolved?.value ?? null),
+        dcChoices: dcChoicesResolved,
+        rollsForgoneDice: rollsForgone,
+        effectRollFormula,
+        secondaryTarget: opt.secondaryTarget ? _teClone(opt.secondaryTarget) : null,
+        allyEffect: Boolean(opt.allyEffect),
+        note: String(riderSpec?.note || riderSpec?.effect || "")
+      };
+    });
+
+    results.push({
+      key,
+      name: String(grant.name || entry.name || key),
+      zone: String(grant.zone || entry.zone || "free"),
+      sourcePool,
+      sourcePoolInfo: poolInfo,
+      mode,
+      forgoDiceCount,
+      minSourceDice,
+      consumesBonusAction: consumesBonus,
+      targetRequirement: dt.targetRequirement || null,
+      targetRequirementLabel: targetReqCue,
+      weaponPropertyGate: Array.isArray(dt.weaponPropertyGate) ? [...dt.weaponPropertyGate] : [],
+      noMediumOrHeavyArmorOrShield: Boolean(dt.noMediumOrHeavyArmorOrShield),
+      dc: dcResolved,
+      dcChoices: dcChoicesResolved,
+      rollForgoneDiceForEffect: Boolean(dt.rollForgoneDiceForEffect),
+      enabled,
+      disabledReason,
+      options
+    });
+  }
+  return results;
+}
+
+function planDynamicAttackPipeline(profile, session = null, flowModel = null, flowState = null, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const fm = _teIsPlainObj(flowModel) ? flowModel : {};
+  const fs = _teIsPlainObj(flowState) ? flowState : {};
+  const buckets = _teIsPlainObj(fm.riderBuckets) ? fm.riderBuckets : (_teIsPlainObj(o.riderBuckets) ? o.riderBuckets : {});
+
+  const preAttackRiders = Array.isArray(buckets.preAttack) ? buckets.preAttack : (Array.isArray(o.preAttackRiders) ? o.preAttackRiders : []);
+  const onHitRiders = Array.isArray(buckets.onHit) ? buckets.onHit : (Array.isArray(o.onHitRiders) ? o.onHitRiders : []);
+  const followUpRiders = Array.isArray(fm.followUpRiders) ? fm.followUpRiders : (Array.isArray(o.followUpRiders) ? o.followUpRiders : []);
+
+  const contestedPreAttackRiders = preAttackRiders.filter(r => r && r.contestedCheck && typeof r.contestedCheck === "object");
+  const hasPreAttackContest = contestedPreAttackRiders.length > 0;
+
+  const selectedOutcome = String(o.selectedOutcome ?? fs.outcome ?? fm.resultStep?.selectedOutcome ?? "").trim();
+  const isCrit = selectedOutcome === "crit" || Boolean(o.isCrit);
+  const isDamagingOutcome = selectedOutcome === "" || _DAP_DAMAGING_OUTCOMES.has(selectedOutcome);
+  const isExplicitNonDamaging = selectedOutcome !== "" && _DAP_NON_DAMAGING_OUTCOMES.has(selectedOutcome);
+
+  const selectedTradeoffsMap = _teIsPlainObj(fs.selectedDiceTradeoffs) ? fs.selectedDiceTradeoffs : (_teIsPlainObj(o.selectedDiceTradeoffs) ? o.selectedDiceTradeoffs : {});
+  const diceTradeoffOptions = resolveDiceTradeoffOptions(profile, session, {
+    ...o,
+    item: o.item || fm.item,
+    stats: o.stats || fm.stats,
+    preAttackRiders,
+    onHitRiders,
+    damageRiders: o.damageRiders,
+    activeDamageGrantKeys: fs.activeDamageGrantKeys || o.activeDamageGrantKeys
+  });
+
+  const activeDiceTradeoffs = [];
+  let primaryDamageProjection = null;
+  for (const dtEntry of diceTradeoffOptions) {
+    const selOptId = String(selectedTradeoffsMap[dtEntry.key] || "").trim();
+    if (!selOptId || !dtEntry.enabled) continue;
+    const selOpt = dtEntry.options.find(opt => opt.id === selOptId);
+    if (!selOpt) continue;
+    const proj = projectDiceTradeoffDamage(dtEntry.sourcePoolInfo, dtEntry, {
+      isCrit,
+      selectedOption: selOpt,
+      weaponStats: o.stats || fm.stats,
+      diceMultiplier: o.diceMultiplier,
+      damageChange: fm.damageChange ?? o.damageChange,
+      hasSpecialNoDice: o.hasSpecialNoDice
+    });
+    activeDiceTradeoffs.push({
+      key: dtEntry.key,
+      name: dtEntry.name,
+      optionId: selOpt.id,
+      optionLabel: selOpt.label,
+      option: selOpt,
+      dc: dtEntry.dc,
+      dcChoices: dtEntry.dcChoices,
+      projection: proj
+    });
+    if (!primaryDamageProjection) primaryDamageProjection = proj;
+  }
+
+  const variableSpendRiders = onHitRiders.filter(r => {
+    const c = r?.cost || r?.grant?.cost;
+    return Boolean(c && (c.perPointSpent || Number(c.dicePerPoint) > 0));
+  });
+  const hasPostHitDamageChoices = !isExplicitNonDamaging && (
+    (Array.isArray(fm.resultStep?.legalPostRollRiders) && fm.resultStep.legalPostRollRiders.length > 0) ||
+    onHitRiders.length > 0 ||
+    diceTradeoffOptions.some(d => d.enabled) ||
+    variableSpendRiders.length > 0
+  );
+
+  // Rider saves & follow-ups
+  const riderSaveItems = [];
+  for (const act of activeDiceTradeoffs) {
+    if (act.option.requiresSave) {
+      riderSaveItems.push({
+        key: act.key + ":" + act.optionId,
+        sourceName: act.name + " — " + act.optionLabel,
+        saveAbility: act.option.saveAbility,
+        saveAbilityChoices: act.option.saveAbilityChoices,
+        dcValue: act.option.dcValue,
+        dcFormula: act.option.dcFormula,
+        dcChoices: act.option.dcChoices,
+        secondaryTarget: act.option.secondaryTarget,
+        note: act.option.note
+      });
+    }
+  }
+  const hasPropertySave = Boolean(fm.resultStep?.hasPropertyOutcomes || fm.resultStep?.hasActivePoisons);
+  const eligibleFollowUps = followUpRiders.filter(r => r && r.available !== false);
+  const hasRiderSavesStep = !isExplicitNonDamaging && (
+    riderSaveItems.length > 0 ||
+    eligibleFollowUps.length > 0 ||
+    (hasPropertySave && Boolean(selectedOutcome && isDamagingOutcome))
+  );
+
+  const nonContestedPreCount = preAttackRiders.length - contestedPreAttackRiders.length;
+  const hasPrepareChoices = Boolean(
+    !fm.skipPrepareStep && (
+      (Number(fm.prepareChoiceCount) || 0) > 0 ||
+      nonContestedPreCount > 0 ||
+      (Array.isArray(fm.modeChoices) && fm.modeChoices.length > 1) ||
+      Boolean(fm.hasTradeoffs) ||
+      Boolean(fm.canSpendInspiration) ||
+      Boolean(fm.skipPrepareStep === false && (fm.prepareChoiceCount !== undefined || fm.modeChoices !== undefined))
+    )
+  );
+  const skipPrepareStep = Boolean(fm.skipPrepareStep) || (!hasPrepareChoices && !fm.prepareWarnings?.length && !fm.prepareBlocks?.length);
+  const skipOutcomeStep = Boolean(fm.skipOutcomeStep || fm.resultStep?.outcomeKind === "auto");
+  const skipResultStep = Boolean(fm.skipResultStep);
+
+  const stepIds = [];
+  if (hasPreAttackContest) stepIds.push("preAttackContest");
+  if (!skipPrepareStep) stepIds.push("prepare");
+  if (!skipOutcomeStep) stepIds.push("outcome");
+  if (hasPostHitDamageChoices) stepIds.push("postHitDamage");
+  if (hasRiderSavesStep) stepIds.push("riderSaves");
+  if (!skipResultStep) stepIds.push("result");
+  if (!stepIds.length) stepIds.push("result");
+
+  const activeStep = String(fs.step || fm.activeStep || stepIds[0]).trim();
+  const activeIdx = Math.max(0, stepIds.indexOf(activeStep));
+  const breadcrumbs = stepIds.map((id, idx) => ({
+    id,
+    index: idx,
+    label: _DAP_STEP_LABELS[id] || id,
+    summary: id === "postHitDamage" && activeDiceTradeoffs.length
+      ? activeDiceTradeoffs.map(a => a.optionLabel).join(", ")
+      : (id === "outcome" && selectedOutcome ? selectedOutcome : ""),
+    status: idx < activeIdx ? "done" : (idx === activeIdx ? "active" : "upcoming"),
+    clickable: idx < activeIdx
+  }));
+
+  const phaseIsolation = {};
+  for (const id of DYNAMIC_ATTACK_STEP_ORDER) {
+    phaseIsolation[id] = stepIds.includes(id) && activeStep === id;
+  }
+
+  return {
+    stepIds,
+    activeStep: stepIds.includes(activeStep) ? activeStep : stepIds[0],
+    breadcrumbs,
+    phaseIsolation,
+    skippedSteps: DYNAMIC_ATTACK_STEP_ORDER.filter(id => !stepIds.includes(id)),
+    skipPrepareStep,
+    skipOutcomeStep,
+    skipResultStep,
+    hasPreAttackContest,
+    contestedPreAttackRiders,
+    hasPostHitDamageChoices,
+    hasRiderSavesStep,
+    diceTradeoffOptions,
+    activeDiceTradeoffs,
+    variableSpendRiders,
+    riderSaveItems,
+    followUpItems: eligibleFollowUps,
+    damageProjection: primaryDamageProjection,
+    loadedAmmoSummary: o.loadedAmmoSummary || fm.loadedAmmoSummary || null
+  };
+}
+
+function resolveDynamicAttackNextStep(pipeline, currentStep = "") {
+  const steps = Array.isArray(pipeline?.stepIds) ? pipeline.stepIds : [];
+  if (!steps.length) return "done";
+  const cur = String(currentStep || pipeline?.activeStep || steps[0]).trim();
+  const idx = steps.indexOf(cur);
+  if (idx < 0) return steps[0];
+  return idx + 1 < steps.length ? steps[idx + 1] : "done";
+}
+
+function resolveDynamicAttackBackTarget(pipeline, currentStep = "") {
+  const steps = Array.isArray(pipeline?.stepIds) ? pipeline.stepIds : [];
+  if (!steps.length) return "";
+  const cur = String(currentStep || pipeline?.activeStep || steps[0]).trim();
+  const idx = steps.indexOf(cur);
+  return idx > 0 ? steps[idx - 1] : "";
+}
+
+function transitionDynamicAttackStepPure(flowState, pipeline, targetStep, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const src = _teIsPlainObj(flowState) ? flowState : {};
+  const st = o.mutateInPlace ? src : _teClone(src);
+  const steps = Array.isArray(pipeline?.stepIds) ? pipeline.stepIds : [...DYNAMIC_ATTACK_STEP_ORDER];
+  const target = String(targetStep || "").trim();
+  if (!steps.includes(target)) {
+    return { ok: false, reason: "invalid-step", step: String(st.step || steps[0] || "prepare"), flowState: st };
+  }
+  const prevStep = String(st.step || steps[0] || "prepare").trim();
+  const prevIdx = steps.indexOf(prevStep);
+  const targetIdx = steps.indexOf(target);
+  const direction = targetIdx < prevIdx ? "back" : (targetIdx > prevIdx ? "forward" : "stay");
+
+  if (target === "result" && o.outcome !== undefined) {
+    st.outcome = String(o.outcome || "");
+  }
+  if (direction === "back") {
+    if (target === "preAttackContest") {
+      st.committed = false;
+      st.outcome = "";
+      st.selectedDiceTradeoffs = {};
+      st.selectedSaveAbilities = {};
+      st.selectedDcFormulas = {};
+      st.riderSaveOutcomes = {};
+      st.contestOutcomes = {};
+    } else if (target === "prepare") {
+      st.committed = false;
+      st.outcome = "";
+      st.selectedDiceTradeoffs = {};
+      st.selectedSaveAbilities = {};
+      st.selectedDcFormulas = {};
+      st.riderSaveOutcomes = {};
+    } else if (target === "outcome") {
+      st.outcome = "";
+      st.selectedDiceTradeoffs = {};
+      st.selectedSaveAbilities = {};
+      st.selectedDcFormulas = {};
+      st.riderSaveOutcomes = {};
+    } else if (target === "postHitDamage") {
+      st.riderSaveOutcomes = {};
+    }
+  }
+  st.step = target;
+  if (direction === "forward" && target !== "preAttackContest" && target !== "prepare") {
+    st.committed = true;
+  }
+  return { ok: true, step: target, prevStep, direction, flowState: st };
 }

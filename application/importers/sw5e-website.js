@@ -604,21 +604,29 @@ function readWebsiteExport(raw, filename) {
     (Array.isArray(pc.raw.abilityScoreImprovements) ? pc.raw.abilityScoreImprovements : [])
       .map(entry => ({ entry, className: pc.name }))
   );
+  const featAsi = {};
   const selectedFeats = [
     [raw.background?.feat, raw.background?.name || "Background"],
     ...(allAsiEntries.filter(x => x.entry?.type === "Feat").map(x => [x.entry, x.className + " advancement"])),
     ...((raw.customFeats || []).map(entry => [entry, "Custom feat"]))
   ].filter(([entry]) => typeof entry?.name === "string" && entry.name.trim()).map(([entry, source], idx) => {
     const rule = featRule(entry.name);
-    const explicitAb = entry.abilityChoice
+    const choiceStr = entry.choice || entry.choiceName || entry.selectedOption || "";
+    const abEff = Array.isArray(rule?.effects) ? rule.effects.find(e => e && e.type === "abilityBonus") : null;
+    const effAb = abEff ? (abEff.ability === "$choice" ? (abilities.includes(choiceStr) ? choiceStr : "") : (abilities.includes(abEff.ability) ? abEff.ability : "")) : "";
+    const explicitAb = (abilities.includes(entry.abilityChoice) ? entry.abilityChoice : "")
       || (Array.isArray(entry.abilitiesIncreased) && abilities.includes(entry.abilitiesIncreased[0]?.name) ? entry.abilitiesIncreased[0].name : "");
+    const abilityChoice = explicitAb || (rule?.attributes?.length === 1 ? rule.attributes[0] : effAb);
+    if (abilityChoice && abilities.includes(abilityChoice)) {
+      featAsi[abilityChoice] = (featAsi[abilityChoice] || 0) + (Number(abEff?.value) || 1);
+    }
     return {
       instanceId: "feat-" + idx,
       name: entry.name.trim(),
       source,
-      rules: entry.content || "",
-      abilityChoice: explicitAb || (rule?.attributes?.length === 1 ? rule.attributes[0] : ""),
-      choice: entry.choice || entry.choiceName || entry.selectedOption || ""
+      rules: entry.content || rule?.rules || rule?.description || rule?.summary || "",
+      abilityChoice,
+      choice: choiceStr
     };
   });
 
@@ -818,6 +826,7 @@ function readWebsiteExport(raw, filename) {
       isStarting: pc.isStarting
     })),
     archetypeFlavor: cls.archetypeFlavorName || "Archetype",
+    ...(Object.keys(featAsi).length ? { featAsi } : {}),
     baseScores,
     scoreOverrides,
     asiPicksCount,

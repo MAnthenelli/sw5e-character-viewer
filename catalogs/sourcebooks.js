@@ -2577,7 +2577,7 @@ const SW5E_SOURCEBOOK_SECTIONS = [
             "Sith"
           ],
           [
-            "Catherese",
+            "Catharese",
             "Huttese",
             "Sriluurian"
           ],
@@ -2633,7 +2633,7 @@ const SW5E_SOURCEBOOK_SECTIONS = [
         ]
       }
     ],
-    "text": "Your species grants default languages and your background may grant one or more additional languages of your choice. Choose languages matching the species you interact with (e.g., understanding Shyriiwook with a Wookiee sidekick or speaking Jawaese when trading with Jawas). Common Languages (27): Binary, Bith, Bothese, Catherese, Cerean, Cheunh, Devaronese, Dosh, Durese, Ewokese, Galactic Basic, Gamorrese, Gungan, Huttese, Ithorese, Jawaese, Kel Dor, Mon Cal, Nautila, Rodese, Shyriiwook, Sith, Sriluurian, Togruti, Tusken, Twi'leki, Zabraki."
+    "text": "Your species grants default languages and your background may grant one or more additional languages of your choice. Choose languages matching the species you interact with (e.g., understanding Shyriiwook with a Wookiee sidekick or speaking Jawaese when trading with Jawas). Common Languages (27): Binary, Bith, Bothese, Catharese, Cerean, Cheunh, Devaronese, Dosh, Durese, Ewokese, Galactic Basic, Gamorrese, Gungan, Huttese, Ithorese, Jawaese, Kel Dor, Mon Cal, Nautila, Rodese, Shyriiwook, Sith, Sriluurian, Togruti, Tusken, Twi'leki, Zabraki."
   },
   {
     "id": "phb:4:personality-and-backgrounds:inspiration",

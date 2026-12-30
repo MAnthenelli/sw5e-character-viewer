@@ -49,9 +49,9 @@ const _SW5E_GM_DEMO_HERO_SPECS = Object.freeze({
       portrait: Object.freeze({
         artworkUrl: "assets/artwork/monsters/galactic-senator.webp",
         alt: "Padmé Amidala portrait",
-        focalX: 52,
-        focalY: 16,
-        zoom: 1.45
+        focalX: 98,
+        focalY: 10,
+        zoom: 2.4
       }),
       classes: Object.freeze([
         Object.freeze({
@@ -94,7 +94,7 @@ const _SW5E_GM_DEMO_HERO_SPECS = Object.freeze({
         "Galactic Basic",
         "Bothese",
         "Durese",
-        "Mon Calamarian",
+        "Mon Cal",
         "Shyriiwook"
       ]),
       toolProficiencies: Object.freeze([
@@ -148,7 +148,7 @@ const _SW5E_GM_DEMO_HERO_SPECS = Object.freeze({
       isBuildLocked: true,
       isDemoEphemeral: true,
       archetypeFeatureChoices: Object.freeze({
-        "Silver Tongue (Languages)": Object.freeze(["Mon Calamarian", "Shyriiwook"]),
+        "Silver Tongue (Languages)": Object.freeze(["Mon Cal", "Shyriiwook"]),
         "Silver Tongue (Skill)": Object.freeze(["Performance"])
       }),
       speciesTraitChoices: Object.freeze({

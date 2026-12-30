@@ -184,7 +184,7 @@ const isEquippableItem = rule => {
  if (rule.category === "Ammunition" || rule.category === "Explosive" || rule.category === "Medical" || rule.category === "Spice" || rule.category === "AlcoholicBeverage" || rule.category === "Kit" || rule.category === "Tool") return false;
  if (rule.category === "Weapon" || rule.category === "Armor" || rule.armor === "Shield") return true;
  if (rule.category === "WeaponOrArmorAccessory" || rule.category === "Clothing") return true;
- if (Array.isArray(rule.effects) && rule.effects.some(e => e && e.when?.carried !== true)) return true;
+ if (Array.isArray(rule.effects) && rule.effects.some(e => e && e.when?.carried !== true && !(e.type === "containerRule" && e.requiresEquipped !== true))) return true;
  return false;
 };
 const itemSummary = (rule, priceMultiplier = 1, opts = {}) => {
@@ -201,9 +201,10 @@ const itemSummary = (rule, priceMultiplier = 1, opts = {}) => {
  return [omitCategory ? "" : formatCategory(rule.category), cleanClassification(rule.classification) || armorTierLabel(rule), priceText, rule.weight && rule.weight !== "0" && rule.weight + " lb"].filter(Boolean).join(" · ");
 };
 const featSummary = rule => rule ? [categoryOf("feat", rule), rule.prerequisite].filter(Boolean).join(" · ") : "Custom feat";
-function buildPropertyChips(properties, category, detailHost, illuminationOverride = null) {
+function buildPropertyChips(properties, category, detailHost, propertyOverrides = null) {
  const list = (properties || []).filter(p => p && p !== "—");
  if (!list.length) return "";
+ const { illumination: illuminationOverride, strengthReq: strengthReqOverride } = _normalizePropertyOverrides(propertyOverrides);
  const wrap = document.createElement("div");
  wrap.className = "swPropChips";
  let activeProp = "";
@@ -218,9 +219,11 @@ function buildPropertyChips(properties, category, detailHost, illuminationOverri
    span.className = "swPropTag";
    continue;
   }
-  const btn = appendText(wrap, "button", displayProp);
+  const strOvInfo = _resolveStrengthPropertyOverride(pRule, strengthReqOverride);
+  const chipLabel = strOvInfo ? strOvInfo.effectiveLabel : displayProp;
+  const btn = appendText(wrap, "button", chipLabel);
   btn.type = "button";
-  btn.className = "swPropChip";
+  btn.className = strOvInfo ? "swPropChip is-adjusted" : "swPropChip";
   btn.setAttribute("aria-pressed", "false");
   btn.addEventListener("click", () => {
    const same = activeProp === prop;
@@ -229,10 +232,15 @@ function buildPropertyChips(properties, category, detailHost, illuminationOverri
    detailHost.replaceChildren();
    detailHost.hidden = same;
    if (!same) {
-    const heading = displayProp.toLowerCase().startsWith(pRule.name.toLowerCase())
-     ? displayProp
-     : pRule.name + " (" + displayProp + ")";
+    const heading = strOvInfo
+     ? strOvInfo.effectiveLabel
+     : (displayProp.toLowerCase().startsWith(pRule.name.toLowerCase())
+       ? displayProp
+       : pRule.name + " (" + displayProp + ")");
     appendText(detailHost, "b", heading);
+    if (strOvInfo) {
+     appendText(detailHost, "p", strOvInfo.mathLine + (strOvInfo.sourcesText ? " \u00B7 " + strOvInfo.sourcesText : ""));
+    }
     const luminousText = luminousOverride
      ? "While activated, sheds bright light in a " + illuminationOverride.bright + "-foot radius and dim light for an additional " +
       illuminationOverride.dim + " feet. Dexterity (Stealth) checks made while the weapon is activated have disadvantage."
@@ -256,13 +264,16 @@ function showItem(name, item, opts = {}) {
   : null;
  const rawDisplayProps = (stats?.effectiveProperties?.length ? stats.effectiveProperties : rule?.properties) || [];
  const displayProps = rawDisplayProps.filter(p => !removedOnDetach || !removedOnDetach.has(normalizeName(parsePropertySpec(p).name)));
+ const itemPropOverrides = stats
+  ? { ...(stats.propertyOverrides || {}), ...(stats.weaponProperties?.light ? { illumination: stats.weaponProperties.light } : {}) }
+  : null;
  const propValue = typeof document !== "undefined" && displayProps.length
   ? renderEquipmentPropertyLinks(displayProps, {
       category: propCategory,
       rec: rule,
       itemName: name,
       itemId: item?.id || "",
-      illuminationOverride: stats?.weaponProperties?.light || null,
+      propertyOverrides: itemPropOverrides,
       profile: actorProfile,
       session: actorSession,
       push: true
@@ -331,7 +342,7 @@ function showFeat(name, selection, opts = {}) {
  showInfo(name, [
   ["Kind", "Feat"],
   ["Category", rule ? categoryOf("feat", rule) : ""],
-  ["Selected via", selection?.source],
+  ["Selected via", formatSelectionProvenanceLabel(selection?.source)],
   ["Ability choice", selection?.abilityChoice],
   ["Selection", selVal],
   ["Chosen powers", pwrVal],
@@ -360,6 +371,20 @@ function ownedControl(root, text, name, handle, pressed, cls = "") {
  if (pressed !== undefined) button.setAttribute("aria-pressed", String(pressed));
  button.addEventListener("click", handle);
  return button;
+}
+function setInventoryItemStored(item, stored) {
+ if (!item) return;
+ const nextStored = Boolean(stored);
+ update((nextStored ? "Stored " + item.name + " off-person" : "Carried " + item.name + " on-person"), next => {
+  const found = next.equipped.find(entry => entry.id === item.id);
+  if (found) {
+   found.stored = nextStored;
+   if (found.stored) {
+    found.equipped = false;
+    unassignItemFromContainer(next, found.id);
+   }
+  }
+ });
 }
 function featAbilityOptions(rule) {
  const attrs = rule?.attributes || [];
@@ -830,6 +855,7 @@ function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone
    next.feats.push({
     name: prRule?.name || prName,
     source,
+    rules: prRule ? (prRule.rules || prRule.description || prRule.summary || "") : "",
     abilityChoice: prAbOpts.length === 1 ? prAbOpts[0] : "",
     choice: "",
     powersChoice: [],
@@ -840,6 +866,7 @@ function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone
   next.feats.push({
    name: rule.name,
    source,
+   rules: rule.rules || rule.description || rule.summary || "",
    abilityChoice: picked.abilityChoice,
    choice: picked.choice,
    powersChoice: picked.powersChoice || [],
@@ -871,6 +898,7 @@ function addFeatWithChoices(rule, picked, source = "Added in viewer", onDone = n
   next.feats.push({
    name: rule.name,
    source,
+   rules: rule.rules || rule.description || rule.summary || "",
    abilityChoice: picked.abilityChoice,
    choice: picked.choice,
    powersChoice: picked.powersChoice || [],
@@ -974,7 +1002,181 @@ function closeInventoryOverflowMenu(opts = null) {
   else if (typeof prevTrigger.focus === "function") prevTrigger.focus();
  }
 }
-function buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, triggerBtn) {
+function _invContainerCompLabel(comp, totalComps) {
+ if (!comp || totalComps <= 1) return "";
+ if (comp.kind === "hiddenPocket") return "Hidden pocket";
+ if (comp.kind === "bulkStorage") return "Main";
+ if (comp.kind === "ammoSlot") return "Ammo slots";
+ if (comp.kind === "weaponHolster") return "Holster";
+ return "Pocket " + (comp.pocketIndex + 1);
+}
+function _invFormatCompOccupancy(comp, occ) {
+ if (!comp || !occ) return "";
+ if (occ.maxPockets !== null && comp.kind !== "ammoSlot") {
+  const base = occ.usedPockets + " / " + occ.maxPockets + (occ.maxPockets === 1 ? " pocket" : " pockets");
+  return occ.maxWeightLb !== null ? (base + " (" + occ.usedWeightLb + " / " + occ.maxWeightLb + " lb)") : base;
+ }
+ if (occ.maxAmmoSlots !== null) {
+  return occ.usedAmmoSlots + " / " + occ.maxAmmoSlots + " ammo slots";
+ }
+ if (occ.maxWeightLb !== null) {
+  return occ.usedWeightLb + " / " + occ.maxWeightLb + " lb";
+ }
+ return occ.children.length + (occ.children.length === 1 ? " item" : " items");
+}
+function _invFormatCompConstraints(comp) {
+ if (!comp) return "";
+ const parts = [];
+ if (comp.maxItemWeightLb !== null) {
+  parts.push((comp.maxItemWeightExclusive ? "< " : "≤ ") + comp.maxItemWeightLb + " lb/item");
+ }
+ if (comp.ammoFamily) {
+  const fams = [comp.ammoFamily, ...(comp.alternateAmmo || []).map(a => a.ammoFamily)].filter(Boolean);
+  parts.push(fams.join(" / "));
+ } else if (comp.allowedCategories?.length) {
+  parts.push(comp.allowedCategories.join(", ") + " only");
+ }
+ if (comp.hiddenInvestigationDc !== null) {
+  parts.push("DC " + comp.hiddenInvestigationDc + " Investigation");
+ }
+ return parts.join(" · ");
+}
+function formatInventoryContainerSummary(item, session) {
+ if (!item || typeof item !== "object" || item.stored === true) return "";
+ const comps = containerCompartments(item);
+ if (!comps.length) return "";
+ const activeList = activeContainers(session);
+ const active = activeList.find(c => c.containerId && c.containerId === item.id);
+ if (!active) return "Equip to use pockets";
+ const occ = containerOccupancy(item, session);
+ if (comps.length === 1) {
+  return _invFormatCompOccupancy(comps[0], occ.compartments[0]);
+ }
+ return occ.compartments.map((co, i) => {
+  const lbl = _invContainerCompLabel(comps[i], comps.length);
+  return (lbl ? (lbl + ": ") : "") + _invFormatCompOccupancy(comps[i], co);
+ }).join(" · ");
+}
+function formatInventoryItemContainerLabel(item, session) {
+ if (!item || typeof item !== "object" || item.stored === true || !item.containerId) return "";
+ const list = session?.equipped || [];
+ const parent = list.find(e => e && e.id === item.containerId);
+ if (!parent) return "";
+ const comps = containerCompartments(parent);
+ const pIdx = Number.isInteger(item.pocketIndex) && item.pocketIndex >= 0 && item.pocketIndex < comps.length ? item.pocketIndex : 0;
+ const comp = comps[pIdx] || comps[0] || null;
+ const parts = [];
+ if (comps.length > 1) {
+  const lbl = _invContainerCompLabel(comp, comps.length);
+  if (lbl) parts.push(lbl);
+ }
+ const byId = new Map(list.filter(e => e && e.id).map(e => [e.id, e]));
+ let ancestorStored = parent.stored === true;
+ const seen = new Set([item.id, parent.id].filter(Boolean));
+ for (let cur = parent.containerId; cur && !ancestorStored;) {
+  if (seen.has(cur)) break;
+  seen.add(cur);
+  const anc = byId.get(cur);
+  if (!anc) break;
+  if (anc.stored === true) { ancestorStored = true; break; }
+  cur = anc.containerId;
+ }
+ if (ancestorStored) parts.push("stored off-person");
+ else if (comp?.requiresEquipped && !(parent.equipped === true && !(parent.equippedQty != null && Number(parent.equippedQty) <= 0))) parts.push("unequipped");
+ return "In " + parent.name + (parts.length ? (" (" + parts.join(", ") + ")") : "");
+}
+function openContainerPickerModal(itemId, trigger) {
+ if (!app.character) return;
+ const { session } = app.character;
+ const item = (session?.equipped || []).find(i => i && i.id === itemId);
+ if (!item || item.stored === true) return;
+ const containers = (session.equipped || []).filter(c => c && c.id && c.id !== item.id && c.stored !== true && containerCompartments(c).length > 0);
+ if (!containers.length && !item.containerId) return;
+ const { dialog, form, body, confirm } = createModalFrame("Container placement · " + item.name, trigger, { size: "reading" });
+ confirm.textContent = "Save placement";
+ const intro = appendText(body, "p", "Place " + item.name + " in an on-person container pocket or carry it loose. On-person containers still count toward carried weight unless exempted by the container — use Store off-person to drop carried weight.");
+ intro.className = "muted";
+ const statusEl = appendText(body, "p", "");
+ statusEl.className = "muted";
+ const listEl = appendText(body, "div", "");
+ listEl.className = "directChips has-summaries";
+ let selected = item.containerId ? { containerId: item.containerId, pocketIndex: Number.isInteger(item.pocketIndex) && item.pocketIndex >= 0 ? item.pocketIndex : 0 } : null;
+ const describeSelected = () => {
+  if (!selected) return "Selected: On person (loose)";
+  const par = containers.find(c => c.id === selected.containerId);
+  if (!par) return "Selected: On person (loose)";
+  const comps = containerCompartments(par);
+  const comp = comps[selected.pocketIndex] || comps[0];
+  const lbl = _invContainerCompLabel(comp, comps.length);
+  return "Selected: " + par.name + (lbl ? (" · " + lbl) : "");
+ };
+ const renderOptions = () => {
+  statusEl.textContent = describeSelected();
+  listEl.replaceChildren();
+  const looseBtn = document.createElement("button");
+  looseBtn.type = "button";
+  looseBtn.dataset.containerTarget = "loose";
+  looseBtn.setAttribute("aria-pressed", String(selected === null));
+  appendText(looseBtn, "span", "On person (loose)").className = "pickerChipLabel";
+  appendText(looseBtn, "span", "Carried on your character outside any container").className = "pickerRowSub";
+  looseBtn.addEventListener("click", () => {
+   selected = null;
+   renderOptions();
+  });
+  listEl.append(looseBtn);
+  for (const cItem of containers) {
+   const comps = containerCompartments(cItem);
+   for (const comp of comps) {
+    const fit = canPlaceItemInContainer(item, cItem, session, comp.pocketIndex);
+    const occ = containerOccupancy(cItem, session, comp.pocketIndex).compartments[0];
+    const occText = _invFormatCompOccupancy(comp, occ);
+    const constraintText = _invFormatCompConstraints(comp);
+    const isCurrent = Boolean(selected && selected.containerId === cItem.id && selected.pocketIndex === comp.pocketIndex);
+    const compLbl = _invContainerCompLabel(comp, comps.length);
+    const title = cItem.name + (compLbl ? (" · " + compLbl) : "");
+    const subParts = [occText, constraintText].filter(Boolean);
+    if (!fit.ok) subParts.push("Unavailable: " + fit.reason);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.containerId = String(cItem.id);
+    btn.dataset.pocketIndex = String(comp.pocketIndex);
+    btn.setAttribute("aria-pressed", String(isCurrent));
+    if (!fit.ok && !isCurrent) btn.disabled = true;
+    appendText(btn, "span", title).className = "pickerChipLabel";
+    appendText(btn, "span", subParts.join(" · ")).className = "pickerRowSub";
+    btn.addEventListener("click", () => {
+     if (!fit.ok) return;
+     selected = { containerId: cItem.id, pocketIndex: comp.pocketIndex };
+     renderOptions();
+    });
+    listEl.append(btn);
+   }
+  }
+ };
+ renderOptions();
+ form.addEventListener("submit", ev => {
+  ev.preventDefault();
+  dialog.close();
+  const prevId = item.containerId || "";
+  const prevIdx = Number.isInteger(item.pocketIndex) && item.pocketIndex >= 0 ? item.pocketIndex : 0;
+  if (!selected) {
+   if (!prevId) return;
+   const prevParent = (session.equipped || []).find(e => e && e.id === prevId);
+   update("Removed " + item.name + (prevParent ? (" from " + prevParent.name) : " from container"), next => {
+    unassignItemFromContainer(next, item.id);
+   });
+   return;
+  }
+  if (selected.containerId === prevId && selected.pocketIndex === prevIdx) return;
+  const par = containers.find(c => c.id === selected.containerId);
+  const parName = par ? par.name : "container";
+  update("Placed " + item.name + " in " + parName, next => {
+   assignItemToContainer(next, item.id, selected.containerId, selected.pocketIndex);
+  });
+ });
+ dialog.showModal();
+}
+function buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, triggerBtn, session = null) {
  const buildLocked = isActorBuildLocked();
  const actions = [];
  if (!buildLocked && !profile?.isStatblock && typeof openElementOverrideDialog === "function") {
@@ -1019,20 +1221,41 @@ function buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, tri
    })
   });
  }
- const storeLabel = item.stored ? "Carry" : "Store";
+ if (!item.stored && session && Array.isArray(session.equipped)) {
+  const hasOtherContainers = session.equipped.some(c => c && c.id && c.id !== item.id && c.stored !== true && containerCompartments(c).length > 0);
+  const parentContainer = item.containerId ? session.equipped.find(e => e && e.id === item.containerId) : null;
+  if (hasOtherContainers || parentContainer) {
+   const placeLabel = parentContainer ? "Move container" : "Place in container";
+   actions.push({
+    id: "container",
+    label: placeLabel,
+    ariaLabel: placeLabel + " for " + item.name,
+    className: "invOverflowItem",
+    onSelect: () => openContainerPickerModal(item.id, triggerBtn)
+   });
+  }
+  if (parentContainer) {
+   const removeLabel = "Remove from " + parentContainer.name;
+   actions.push({
+    id: "unassignContainer",
+    label: removeLabel,
+    ariaLabel: "Remove " + item.name + " from " + parentContainer.name,
+    className: "invOverflowItem",
+    restoreFocusAfter: true,
+    onSelect: () => update("Removed " + item.name + " from " + parentContainer.name, next => {
+     unassignItemFromContainer(next, item.id);
+    })
+   });
+  }
+ }
+ const storeLabel = item.stored ? "Carry on-person" : "Store off-person";
  actions.push({
   id: "store",
   label: storeLabel,
-  ariaLabel: storeLabel + " " + item.name,
+  ariaLabel: item.stored ? ("Carry " + item.name + " on-person (adds to carried weight)") : ("Store " + item.name + " off-person (drops carried weight)"),
   className: "invOverflowItem",
   restoreFocusAfter: true,
-  onSelect: () => update((item.stored ? "Carried " : "Stored ") + item.name, next => {
-   const found = next.equipped.find(entry => entry.id === item.id);
-   if (found) {
-    found.stored = !found.stored;
-    if (found.stored) found.equipped = false;
-   }
-  })
+  onSelect: () => setInventoryItemStored(item, !item.stored)
  });
  if (!buildLocked) {
   actions.push({ separator: true });
@@ -1390,23 +1613,38 @@ if (handsChip && hnd.overridden) {
  handsChip.dataset.handOverride = hnd.bypassed ? "bypassed" : "capacity";
 }
 const foc = sum.focus;
+let techFocusExemptReason = foc.techFocusExemptReason || "";
+let missingTechFocus = Boolean(foc.missingTechFocus);
+if (missingTechFocus && !foc.equipped) {
+const knownTech = knownPowerRecords(profile, "Tech", session);
+if (knownTech.length > 0 && knownTech.every(p => {
+const isInnateOnly = Boolean(p.isInnateAtWill || p.innateOnly || areCastOptionsInnateOnly(powerCastOptions(profile, session, p)));
+const st = castingFocusStatus(profile, session, p, isInnateOnly ? { isInnateOnly: true } : {});
+return Boolean(st && !st.blocked);
+})) {
+missingTechFocus = false;
+techFocusExemptReason = "innate";
+}
+}
 const focLabel = foc.equipped
 ? ("Focus: " + foc.name)
-: (foc.missingTechFocus ? "Focus: None (Tech needed)" : (foc.techFocusExemptReason ? "Focus: None (Exempt)" : "Focus: None"));
-const focTone = foc.equipped ? "active" : (foc.missingTechFocus ? "attention" : "neutral");
+: (missingTechFocus ? "Focus: None (Tech needed)" : (techFocusExemptReason ? "Focus: None (Exempt)" : "Focus: None"));
+const focTone = foc.equipped ? "active" : (missingTechFocus ? "attention" : "neutral");
 addChip("focus", focLabel, focTone, trigger => {
 const domLabel = foc.domain ? (foc.domain[0].toUpperCase() + foc.domain.slice(1) + "casting") : "";
 const mountLabel = foc.mount === "forearm" ? "Forearm-mounted (0 hands)" : (foc.mount === "hand" ? "Handheld (1 hand)" : "");
-const techFocusNote = foc.missingTechFocus
+const techFocusNote = missingTechFocus
 ? "No tech focus equipped (a wristpad is required for tech powers)"
 : (foc.hasTech
 ? (foc.equipped && foc.domain === "tech"
 ? "Tech focus ready"
-: (foc.techFocusExemptReason === "droid"
+: (techFocusExemptReason === "droid"
 ? "Not required — droid biology exempts techcasting from needing a wristpad"
-: (foc.techFocusExemptReason === "no-focus-required"
-? "Not required — active feature or trait waives the tech focus requirement"
-: "Tech focus ready")))
+: (techFocusExemptReason === "no-focus-required"
+? "Not required — active feature, trait, or innate power waives the tech focus requirement"
+: (techFocusExemptReason === "innate"
+? "Not required — innate tech powers do not require a wristpad"
+: "Tech focus ready"))))
 : "");
 showMathPopover(trigger, "Casting Focus", [
 ["Equipped", foc.equipped ? linkEquip(foc.name, foc.item) : "None"],
@@ -1650,7 +1888,7 @@ countSpan.className = "invGroupCount";
 countSpan.setAttribute("aria-label", group.items.length + (group.items.length === 1 ? " item" : " items"));
 inventory.append(heading);
 for (const { item, rule } of group.items) {
-const spec = consumableSpec(rule);
+const spec = typeof consumableSpec === "function" ? consumableSpec(rule) : null;
 const usesInfo = typeof consumableUsesRemaining === "function" ? consumableUsesRemaining(item, spec) : null;
 const impSpec = typeof impermeableSuitChoiceSpec === "function" ? impermeableSuitChoiceSpec(item, rule) : null;
 const itemTw = resolveItemMathTweaks(item, session, rule);
@@ -1667,12 +1905,16 @@ const handCapReason = (!handBypassed && handsPerUnit > 0 && eqQty >= maxEq && eq
 const hold1HState = resolveWeaponHoldingOneHandState(item, profile, session);
 const is2HHeldElig = hold1HState.eligible;
 const holding1H = hold1HState.holdingOneHand;
+const containerOccSummary = formatInventoryContainerSummary(item, session);
+const inContainerSummary = formatInventoryItemContainerLabel(item, session);
 const summary = [
 itemSummary(rule), tweakSummary && (tweakSummary + " *"), qtyValNum > 1 && "×" + qtyValNum,
 usesInfo && (usesInfo.current + "/" + usesInfo.max + " " + usesInfo.label),
 impSpec && (impSpec.selected.length ? ("Suits: " + impSpec.selected.join(", ")) : ("Choose " + impSpec.count + " environmental suit" + (impSpec.count === 1 ? "" : "s"))),
+containerOccSummary,
+inContainerSummary,
 item.attuned && "Attuned",
-item.stored ? "Stored" : (eqQty > 0 ? (holding1H ? "Held in 1 hand" : (qtyValNum > 1 ? ("Equipped " + eqQty + "/" + qtyValNum) : "Equipped")) : "")
+item.stored ? "Stored off-person" : (eqQty > 0 ? (holding1H ? "Held in 1 hand" : (qtyValNum > 1 ? ("Equipped " + eqQty + "/" + qtyValNum) : "Equipped")) : "")
 ].filter(Boolean).join(" · ");
 const controls = collectionRow(inventory, item.name, summary, () => showItem(item.name, item, { fromInventory: true }));
 const rowEl = typeof controls.closest === "function" ? controls.closest(".inventoryItem") : null;
@@ -1683,7 +1925,11 @@ rowEl.classList.add("is-adjusted");
 const titleB = rowEl.querySelector?.(".rowTrigger b");
 if (titleB) { const mark = appendText(titleB, "span", " *"); mark.className = "adjustedMark"; mark.setAttribute("aria-hidden", "true"); }
 }
-if (spec) ownedControl(controls, spec.verb, item.name, event => openConsumableDialog(item.id, event.currentTarget), undefined, "invPrimaryBtn");
+const hasPrimaryUseAction = Boolean(spec || itemHasUseRule(rule, item));
+if (hasPrimaryUseAction && item.stored === true) {
+const carryBtn = ownedControl(controls, "Carry", item.name, () => setInventoryItemStored(item, false), undefined, "invPrimaryBtn");
+carryBtn.setAttribute("aria-label", "Carry " + item.name + " on-person");
+} else if (spec) ownedControl(controls, spec.verb, item.name, event => openConsumableDialog(item.id, event.currentTarget), undefined, "invPrimaryBtn");
 else if (itemHasUseRule(rule, item)) {
 const iuBtn = ownedControl(controls, "Use", item.name, event => { const trig = event.currentTarget; ensureItemUsageLoaded().then(() => { if (typeof openItemUsageModal === "function") openItemUsageModal(item.id || item, { trigger: trig }); }); }, undefined, "invPrimaryBtn");
 iuBtn.dataset.itemUseTrigger = "true";
@@ -1764,7 +2010,7 @@ controls.append(qtyGroup);
 const overflowBtn = document.createElement("button"); overflowBtn.type = "button"; overflowBtn.className = "invOverflowBtn";
 overflowBtn.setAttribute("aria-haspopup", "menu"); overflowBtn.setAttribute("aria-expanded", "false"); overflowBtn.setAttribute("aria-controls", "invOverflowMenu"); overflowBtn.setAttribute("aria-label", "More actions for " + item.name); overflowBtn.dataset.itemId = String(item.id || item.name);
 const dots = appendText(overflowBtn, "span", "⋯"); dots.setAttribute("aria-hidden", "true");
-const secondaryActions = buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, overflowBtn);
+const secondaryActions = buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, overflowBtn, session);
 if (secondaryActions.length > 0) {
 overflowBtn.addEventListener("click", ev => { ev.stopPropagation(); openInventoryOverflowMenu(overflowBtn, item, secondaryActions, "first"); });
 overflowBtn.addEventListener("keydown", ev => { if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); openInventoryOverflowMenu(overflowBtn, item, secondaryActions, ev.key === "ArrowUp" ? "last" : "first"); } });
@@ -1820,7 +2066,7 @@ const hay = (feat.name + " " + (feat.choice || "") + " " + featPicks.join(" ") +
 if (!hay.includes(ownedFeatQuery)) return;
 }
 const sub = [
-feat.source || featSummary(rule),
+formatSelectionProvenanceLabel(feat.source) || featSummary(rule),
 feat.abilityChoice && "+1 " + feat.abilityChoice,
 featPicks.length && featPicks.join(", ")
 ].filter(Boolean).join(" · ");

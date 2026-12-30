@@ -82,6 +82,9 @@ function _sbEntryEffectsMeta(item, profile, session) {
   const cadence = actionGrant?.cadence || item?.cadence || "";
   const reactionKind = actionGrant?.reactionKind || item?.reactionKind || "";
   const rechargeMin = Number(actionGrant?.rechargeMin || item?.rechargeMin) || 0;
+  const contestedCheck = (actionGrant && actionGrant.contestedCheck && !actionGrant.weaponRider)
+    ? actionGrant.contestedCheck
+    : (!actionGrant?.weaponRider && item?.contestedCheck ? item.contestedCheck : null);
 
   return {
     activeEffs,
@@ -98,8 +101,33 @@ function _sbEntryEffectsMeta(item, profile, session) {
     turnTriggers,
     cadence,
     reactionKind,
-    rechargeMin
+    rechargeMin,
+    contestedCheck
   };
+}
+
+function _sbFormatContestedCheckCue(cc) {
+  if (!cc || typeof cc !== "object") return "";
+  const actorParts = [];
+  if (Array.isArray(cc.actorSkillChoices) && cc.actorSkillChoices.length) {
+    actorParts.push(cc.actorSkillChoices.filter(Boolean).join(" or "));
+  } else if (cc.actorSkill) {
+    actorParts.push(String(cc.actorSkill).trim());
+  } else if (cc.actorAbility) {
+    actorParts.push(String(cc.actorAbility).trim());
+  }
+  const oppParts = [];
+  if (Array.isArray(cc.opponentSkills) && cc.opponentSkills.length) {
+    oppParts.push(cc.opponentSkills.filter(Boolean).join(" or "));
+  } else if (cc.opponentAbility) {
+    oppParts.push(String(cc.opponentAbility).trim());
+  }
+  const actorTxt = actorParts.filter(Boolean).join(" / ");
+  const oppTxt = oppParts.filter(Boolean).join(" / ");
+  if (actorTxt && oppTxt) return `Contest: ${actorTxt} vs ${oppTxt}`;
+  if (actorTxt) return `Contest: ${actorTxt}`;
+  if (oppTxt) return `Contest: vs ${oppTxt}`;
+  return "Contested check";
 }
 
 function _sbFormatConditionRuleTag(cr, profile, session) {
@@ -177,6 +205,10 @@ function _sbFormatAttackSummary(item, profile = null, session = null) {
     if (crTag && !alreadyCovered && !joinedLow.includes(crTag.toLowerCase())) {
       parts.push(crTag);
     }
+  }
+  if (meta.contestedCheck && !parts.some(p => /contest\s*:/i.test(p))) {
+    const ccCue = _sbFormatContestedCheckCue(meta.contestedCheck);
+    if (ccCue) parts.push(ccCue);
   }
   let summary = parts.join(" · ");
   if (meta.rechargeMin) {
@@ -529,6 +561,60 @@ function _sbBuildEffectControls(right, opts) {
     if (typeof spendFn === "function") spendFn(next);
   };
 
+  // 0. Standalone contestedCheck (MUST NOT fall into toggleEffect auto-apply; mirrors combat.js:6150-6151,6193)
+  const isStandaloneContested = Boolean(meta.contestedCheck && !meta.actionGrant?.weaponRider);
+  if (isStandaloneContested) {
+    const teForCC = meta.toggleEffect || null;
+    const tNamesCC = teForCC ? [teForCC.name, ...(teForCC.aliases || [])].map(normalizeName) : [];
+    const activeEntryCC = teForCC ? ((session.effects || []).find(e => tNamesCC.includes(normalizeName(e.name))) || null) : null;
+    const isActiveCC = Boolean(activeEntryCC);
+    if (!teForCC || !isActiveCC) {
+      const noUses = (hasLinkedRes && linkedRem <= 0) || (!hasLinkedRes && limMax > 0 && limRem <= 0) || (isRech && rechSpent);
+      const legCost = Math.max(1, Number(meta.actionGrant?.cost?.amount ?? item?.cost) || 1);
+      const isMultiCostLeg = String(meta.actionGrant?.cost?.pool || meta.reactionKind || "").toLowerCase() === "legendary" && legCost > 1;
+      const ccBtn = appendText(right, "button", isMultiCostLeg ? `Contest (${legCost})` : "Contest");
+      ccBtn.type = "button";
+      ccBtn.className = "swActionUseBtn";
+      ccBtn.dataset.sbContestBtn = item.name || meta.actionGrant?.name || "";
+      const dis = Boolean(zoneBlocked || noUses);
+      ccBtn.disabled = dis;
+      if (dis) _sbAppendDisabledReasonPill(right, ccBtn, zoneBlocked ? blockReason : "No uses remaining");
+      ccBtn.addEventListener("click", ev => {
+        if (typeof openCheckRollModal !== "function") return;
+        const contestedGrant = meta.actionGrant
+          ? {
+              ...meta.actionGrant,
+              contestedCheck: meta.contestedCheck,
+              name: meta.actionGrant.name || item.name || "",
+              ...(teForCC && !meta.actionGrant.toggleEffect ? { toggleEffect: teForCC } : {})
+            }
+          : {
+              type: "actionGrant",
+              name: item.name || "",
+              summary: item.text || "",
+              contestedCheck: meta.contestedCheck,
+              ...(teForCC ? { toggleEffect: teForCC } : {})
+            };
+        const actorProf = _sbSurf?.profile || profile;
+        const actorSess = _sbSurf?.session || session;
+        const ccZone = String(contestedGrant.zone || opts.zone || "").trim().toLowerCase();
+        openCheckRollModal(null, {
+          contestedGrant,
+          name: item.name || contestedGrant.name || "Contested Check",
+          source: { kind: "statblock", name: sb?.name || actorProf?.name || "Statblock" },
+          linkedRes: hasLinkedRes ? linkedRes : null,
+          cost: contestedGrant.cost || null,
+          spendFn: spendCost,
+          trigger: ev.currentTarget || null,
+          profile: actorProf,
+          session: actorSess,
+          zone: ccZone
+        });
+      });
+      return;
+    }
+  }
+
   // 1. Executable toggleEffect (standard Activate/End or Self/Allies for targetScope: "selfOrAllies")
   if (meta.toggleEffect) {
     const te = meta.toggleEffect;
@@ -870,6 +956,61 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
   }
 }
 
+/**
+ * Pure helper (Pass M8p.37d): resolves all bonus actions surfaced on Standalone Statblock
+ * and Companion play sheets — combining explicit `sb.bonusActions[]`, bonus-routed `sb.traits[]`,
+ * and any additional `zone: "bonus"` grants from `resolveGrantedActions(profile, session)`
+ * (matching GM Solo/Squad parity in `gm-detail.js`), deduplicated by canonical name.
+ */
+function resolveStatblockSurfacedBonusActions(profile, session) {
+  const sb = profile?.statblock;
+  if (!sb) return [];
+  const sess = (session && typeof session === "object") ? session : {};
+  const out = [];
+  const seen = new Set();
+  const markSeen = name => {
+    const n = normalizeName(name);
+    if (n) seen.add(n);
+  };
+
+  for (const ba of (sb.bonusActions || [])) {
+    if (!ba || !ba.name) continue;
+    const norm = normalizeName(ba.name);
+    if (seen.has(norm)) continue;
+    markSeen(ba.name);
+    const meta = _sbEntryEffectsMeta(ba, profile, sess);
+    if (meta.actionGrant?.name) markSeen(meta.actionGrant.name);
+    out.push({ name: ba.name, canonicalKey: norm, sourceKind: "bonusActions", item: ba, grant: meta.actionGrant || null });
+  }
+
+  for (const tr of (sb.traits || [])) {
+    if (!tr || !tr.name) continue;
+    const route = classifyStatblockTrait(tr, profile, sess);
+    if (route.placement !== "bonus") continue;
+    const norm = normalizeName(tr.name);
+    if (seen.has(norm)) continue;
+    markSeen(tr.name);
+    const meta = _sbEntryEffectsMeta(tr, profile, sess);
+    if (meta.actionGrant?.name) markSeen(meta.actionGrant.name);
+    out.push({ name: tr.name, canonicalKey: norm, sourceKind: "trait", item: tr, grant: meta.actionGrant || route.actionGrant || null });
+  }
+
+  const showRoutedModalBonus = typeof getShowRoutedModalBonusActions === "function"
+    ? Boolean(getShowRoutedModalBonusActions())
+    : false;
+  const granted = resolveGrantedActions(profile, sess) || [];
+  for (const ga of granted) {
+    if (!ga || ga.zone !== "bonus" || !ga.name) continue;
+    if (ga.routedBonusToWeaponModal && !showRoutedModalBonus) continue;
+    const norm = normalizeName(ga.name);
+    if (!norm || seen.has(norm)) continue;
+    markSeen(ga.name);
+    out.push({ name: ga.name, canonicalKey: norm, sourceKind: "granted", item: null, grant: ga });
+  }
+
+  return out;
+}
+
 function renderStatblockActions(profile, session) {
   const _sbSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   const sb = profile?.statblock;
@@ -893,6 +1034,13 @@ function renderStatblockActions(profile, session) {
   const resList = characterResources(profile, session);
   const resById = new Map(resList.map(r => [r.id, r]));
   const renderedEntryNames = new Set();
+  const clearEmptyPlaceholder = col => {
+    if (!col) return;
+    const emptyP = col.querySelector(":scope > p.muted");
+    if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
+      emptyP.remove();
+    }
+  };
 
   const _prefixUsage = (summary, meta, limMax, limRem, isRech, rechSpent) => {
     const linkedRes = meta.resourceId ? resById.get(meta.resourceId) : null;
@@ -923,7 +1071,7 @@ function renderStatblockActions(profile, session) {
     const limRem = Math.max(0, limMax - limSpent);
     const isRech = Boolean(meta.rechargeMin);
     const rechSpent = Boolean(st.rechargeSpent[key]);
-    const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+    const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || (meta.contestedCheck && !meta.actionGrant?.weaponRider));
     const hasWeaponAttack = Boolean(
       act.attack &&
       !act.isMultiattack &&
@@ -977,12 +1125,13 @@ function renderStatblockActions(profile, session) {
     renderedEntryNames.add(normalizeName(ba.name));
     const key = _sbKey("bonus", ba.name, idx);
     const meta = _sbEntryEffectsMeta(ba, profile, session);
+    if (meta.actionGrant?.name) renderedEntryNames.add(normalizeName(meta.actionGrant.name));
     const limMax = meta.resourceId ? 0 : _sbLimitedMax(ba);
     const limSpent = Number(st.limitedSpent[key]) || 0;
     const limRem = Math.max(0, limMax - limSpent);
     const isRech = Boolean(meta.rechargeMin);
     const rechSpent = Boolean(st.rechargeSpent[key]);
-    const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+    const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || (meta.contestedCheck && !meta.actionGrant?.weaponRider));
     const hasWeaponAttack = Boolean(
       ba.attack &&
       (Number.isFinite(Number(ba.attack.toHit)) || (Array.isArray(ba.attack.hits) && ba.attack.hits.length)) &&
@@ -1113,7 +1262,7 @@ function renderStatblockActions(profile, session) {
           const legReason = !canDoReact
             ? "Cannot take legendary actions right now"
             : `Requires ${cost} legendary action${cost === 1 ? "" : "s"} (${legRem} remaining)`;
-          if (meta.toggleEffect) {
+          if (meta.toggleEffect || (meta.contestedCheck && !meta.actionGrant?.weaponRider)) {
             _sbBuildEffectControls(right, {
               item: la, meta, sb, profile, session, key: _sbKey("leg", la.name, idx),
               blocked, zoneBlocked: legBlocked, blockReason: legReason,
@@ -1172,7 +1321,7 @@ function renderStatblockActions(profile, session) {
       renderedEntryNames.add(normalizeName(baseName));
       const meta = _sbEntryEffectsMeta(la, profile, session);
       const rTag = typeof formatReactionKindTag === "function" ? formatReactionKindTag(meta.reactionKind || "lair") : "(Lair Action)";
-      const hasCtrl = Boolean(meta.toggleEffect || meta.activeEffect || meta.resourceId);
+      const hasCtrl = Boolean(meta.toggleEffect || meta.activeEffect || meta.resourceId || (meta.contestedCheck && !meta.actionGrant?.weaponRider));
       _sbRenderActionRow(lairWrap, {
         title: `${baseName} ${rTag}`,
         summary: _sbFormatAttackSummary(la, profile, session),
@@ -1227,13 +1376,6 @@ function renderStatblockActions(profile, session) {
       }
       return traitBox;
     };
-    const clearEmptyPlaceholder = col => {
-      if (!col) return;
-      const emptyP = col.querySelector(":scope > p.muted");
-      if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
-        emptyP.remove();
-      }
-    };
 
     sb.traits.forEach((tr, idx) => {
       const normTr = normalizeName(tr.name);
@@ -1260,7 +1402,7 @@ function renderStatblockActions(profile, session) {
       const isRech = Boolean(meta.rechargeMin);
       const rechSpent = Boolean(st.rechargeSpent[key]);
       const isRoutedReaction = route.placement === "reaction";
-      const hasInteractiveControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || isRoutedReaction || meta.actionGrant?.triggerChoices?.options?.length || meta.actionGrant?.secondaryTarget);
+      const hasInteractiveControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || isRoutedReaction || meta.actionGrant?.triggerChoices?.options?.length || meta.actionGrant?.secondaryTarget || (meta.contestedCheck && !meta.actionGrant?.weaponRider));
 
       let targetCol = null;
       let catLabel = "Trait";
@@ -1315,6 +1457,100 @@ function renderStatblockActions(profile, session) {
         }) : null
       });
       if (row) row.dataset.sbTraitZone = route.placement;
+    });
+  }
+
+  // Bonus-action parity (Pass M8p.37d): surface active zone: "bonus" actionGrants from
+  // non-trait entries (e.g., multi-zone follow-ups in actions[] / reactions[]) into #bonus,
+  // matching GM Solo/Squad parity via resolveGrantedActions(profile, session).
+  if (bonusCol) {
+    const showRoutedModalBonus = typeof getShowRoutedModalBonusActions === "function"
+      ? Boolean(getShowRoutedModalBonusActions())
+      : false;
+    const grantedBonus = (resolveGrantedActions(profile, session) || []).filter(ga => {
+      if (!ga || ga.zone !== "bonus" || !ga.name) return false;
+      if (ga.routedBonusToWeaponModal && !showRoutedModalBonus) return false;
+      return !renderedEntryNames.has(normalizeName(ga.name));
+    });
+    grantedBonus.forEach((ga, idx) => {
+      const gaNorm = normalizeName(ga.name);
+      if (renderedEntryNames.has(gaNorm)) return;
+      renderedEntryNames.add(gaNorm);
+      clearEmptyPlaceholder(bonusCol);
+
+      const _isValidSbAttack = a => Boolean(
+        a && !a.isMultiattack && a.attack &&
+        (Number.isFinite(Number(a.attack.toHit)) || (Array.isArray(a.attack.hits) && a.attack.hits.length))
+      );
+      let delegatedWeaponCandidates = [];
+      if (ga.delegateTo === "actionName" && ga.delegateActionName) {
+        const hit = (sb.actions || []).find(a => a && normalizeName(a.name) === normalizeName(ga.delegateActionName)) || null;
+        if (hit) delegatedWeaponCandidates = [hit];
+      } else if (ga.delegateTo === "weaponAttack") {
+        const scope = String(ga.delegateWeaponScope || "any").trim().toLowerCase();
+        delegatedWeaponCandidates = (sb.actions || []).filter(a => {
+          if (!_isValidSbAttack(a)) return false;
+          const kind = String(a.attack.kind || "").trim();
+          if (scope === "melee") return kind === "meleeWeapon" || kind === "meleeOrRangedWeapon" || a.attack.isMelee === true;
+          if (scope === "ranged") return kind === "rangedWeapon" || kind === "meleeOrRangedWeapon" || a.attack.isRanged === true;
+          return true;
+        });
+      }
+      const delegatedAction = delegatedWeaponCandidates[0] || null;
+      const grantItem = {
+        name: ga.name,
+        text: ga.text || ga.summary || "",
+        attack: (delegatedWeaponCandidates.length === 1 ? delegatedAction?.attack : null) || null,
+        effects: [ga]
+      };
+      const key = _sbKey("gbonus", ga.name, idx);
+      const meta = _sbEntryEffectsMeta(grantItem, profile, session);
+      const limMax = meta.resourceId ? 0 : _sbLimitedMax(grantItem);
+      const limSpent = Number(st.limitedSpent[key]) || 0;
+      const limRem = Math.max(0, limMax - limSpent);
+      const isRech = Boolean(meta.rechargeMin);
+      const rechSpent = Boolean(st.rechargeSpent[key]);
+      const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || (meta.contestedCheck && !meta.actionGrant?.weaponRider));
+      const validDelegatedAttacks = delegatedWeaponCandidates.filter(_isValidSbAttack);
+      const hasDelegatedAttack = validDelegatedAttacks.length > 0;
+      const needsControl = Boolean(hasEffectControl || hasDelegatedAttack);
+      const summary = _prefixUsage(ga.summary || _sbFormatAttackSummary(grantItem, profile, session), meta, limMax, limRem, isRech, rechSpent);
+      const row = _sbRenderActionRow(bonusCol, {
+        title: ga.name,
+        summary,
+        item: grantItem,
+        categoryLabel: "Bonus Action",
+        profile,
+        session,
+        controlBuilder: needsControl ? right => {
+          if (hasEffectControl) {
+            _sbBuildEffectControls(right, {
+              item: grantItem, meta, sb, profile, session, key,
+              blocked, zoneBlocked: blocked, blockReason: "Cannot take bonus actions right now",
+              resById, limMax, limRem, isRech, rechSpent,
+              spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+                const cur = _sbState(s);
+                cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+              } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+            });
+          } else if (hasDelegatedAttack) {
+            validDelegatedAttacks.forEach(cand => {
+              const label = validDelegatedAttacks.length === 1 ? "Attack" : cand.name;
+              const atkBtn = appendText(right, "button", label);
+              atkBtn.type = "button";
+              atkBtn.className = "swActionUseBtn";
+              atkBtn.dataset.sbAttackBtn = ga.name;
+              if (validDelegatedAttacks.length > 1) atkBtn.dataset.sbAttackWeapon = cand.name;
+              atkBtn.disabled = blocked;
+              if (blocked) _sbAppendDisabledReasonPill(right, atkBtn, "Cannot take bonus actions right now");
+              atkBtn.addEventListener("click", ev => {
+                openStatblockWeaponAttack(ev.currentTarget, cand, profile, session, { phase: "bonus" });
+              });
+            });
+          }
+        } : null
+      });
+      if (row) row.dataset.sbGrantedBonus = ga.id || ga.name;
     });
   }
 

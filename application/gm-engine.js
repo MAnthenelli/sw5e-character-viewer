@@ -9583,6 +9583,7 @@ const GM_ACTION_OUTCOMES = Object.freeze([
  "none",
  "miss",
  "save-fail",
+ "save-fail-nat1",
  "save-pass",
  "save-half",
  "save-none"
@@ -9974,6 +9975,8 @@ function _gmNormalizeActionDamageSpec(actionSpec = {}) {
  const critAmountRaw = dmgObj?.critAmount ?? actionSpec?.critAmount;
  const critAmount = _gmEngineFiniteOrNull(critAmountRaw) !== null ? Math.max(0, Math.trunc(Number(critAmountRaw))) : null;
  const critBonusAmount = Math.max(0, _gmEngineInt(dmgObj?.critBonusAmount ?? actionSpec?.critBonusAmount, 0));
+ const maxAmountRaw = dmgObj?.maxAmount ?? actionSpec?.maxAmount;
+ const maxAmount = _gmEngineFiniteOrNull(maxAmountRaw) !== null ? Math.max(0, Math.trunc(Number(maxAmountRaw))) : null;
  const ignoreTempHp = Boolean(dmgObj?.ignoreTempHp ?? actionSpec?.ignoreTempHp);
  const skipStoppers = Boolean(dmgObj?.skipStoppers ?? actionSpec?.skipStoppers);
  const markDefeatedAtZero = dmgObj?.markDefeatedAtZero !== undefined
@@ -10024,6 +10027,7 @@ function _gmNormalizeActionDamageSpec(actionSpec = {}) {
   saveSuccessDamage,
   critAmount,
   critBonusAmount,
+  maxAmount,
   ignoreTempHp,
   skipStoppers,
   markDefeatedAtZero,
@@ -10037,6 +10041,10 @@ function _gmResolveEffectiveDamageForOutcome(dmgSpec, rawOutcome) {
  }
  if (outcome === "half" || outcome === "save-half") {
   return { outcome, skipped: false, effectiveRawAmount: Math.floor(dmgSpec.amount / 2) };
+ }
+ if (outcome === "save-fail-nat1") {
+  const maxVal = dmgSpec.maxAmount !== null ? dmgSpec.maxAmount : dmgSpec.amount;
+  return { outcome, skipped: false, effectiveRawAmount: Math.max(0, maxVal) };
  }
  if (outcome === "save-pass") {
   if (dmgSpec.saveEffect === "none") {
@@ -12033,23 +12041,24 @@ function _gmGuidedResolveWeaponChoices(profile, session, item, ws, raging, weapo
    });
   }
  }
- // 3. Rage damage bonus (structured from effectiveRageStats() + session.rage; avoids double-counting)
+ // 3. Rage damage bonus (shared helper resolveRageDamageSynergies(); avoids double-counting)
  const rageStats = (profile && typeof effectiveRageStats === "function")
   ? effectiveRageStats(profile, session)
   : { rageMax: _gmEngineInt(profile?.rageMax, 0), rageDamage: _gmEngineInt(profile?.rageDamage, 0) };
  const cEff = (profile && typeof resolveCombatEffects === "function")
   ? resolveCombatEffects(profile, session)
   : null;
- const hasFocusedRage = Boolean(cEff?.weaponRules?.some(wr => wr.kind === "focusedRage"));
- const hasRangedStrRage = Boolean(cEff?.weaponRules?.some(wr => wr.kind === "rangedStrRage"));
- const hasFuriousThrow = Boolean(cEff?.weaponRules?.some(wr => wr.kind === "furiousThrow"));
- const rageWeaponEligible = (
-  (ws.melee && (ws.ability === "Strength" || (ws.ability === "Dexterity" && hasFocusedRage))) ||
-  (ws.ranged && ws.ability === "Strength" && hasRangedStrRage) ||
-  (ws.thrownMode && ws.proficient && (ws.ability === "Strength" || (ws.ability === "Dexterity" && hasFocusedRage)) && hasFuriousThrow)
- );
- if (rageWeaponEligible && (rageStats.rageMax > 0 || raging) && rageStats.rageDamage > 0) {
-  const rageBonusVal = session?.rage?.source === "Splashclass" ? 2 : _gmEngineInt(rageStats.rageDamage, 2);
+ const hasRagePool = rageStats.rageMax > 0 || raging;
+ const rageSyn = (profile && typeof resolveRageDamageSynergies === "function")
+  ? resolveRageDamageSynergies(profile, session, { combatEffects: cEff, assumeRaging: Boolean(!raging && hasRagePool), skipCasting: true })
+  : null;
+ const rageWeaponEligible = rageSyn
+  ? rageSyn.isWeaponEligible({ melee: ws.melee, ranged: ws.ranged, thrownMode: ws.thrownMode, proficient: ws.proficient, ability: ws.ability })
+  : Boolean(ws.melee && ws.ability === "Strength");
+ const rageBonusVal = rageSyn
+  ? rageSyn.rageDamage
+  : (session?.rage?.source === "Splashclass" ? 2 : _gmEngineInt(rageStats.rageDamage, 0));
+ if (rageWeaponEligible && hasRagePool && rageBonusVal > 0) {
   choices.push({
    id: "rider:rage",
    group: null,
@@ -12257,11 +12266,107 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    : null;
   item = meleeEq || meleeConj || "unarmed";
  }
- let ws = actionInput.weaponStats || null;
- if (!ws && item && profile) {
-  ws = weaponStats(profile, item, raging, session);
+ let baseWs = actionInput.weaponStats || null;
+ if (!baseWs && item && profile) {
+  baseWs = weaponStats(profile, item, raging, session);
  }
- if (!ws) return null;
+ if (!baseWs) return null;
+ const fireModeInfo = (item && typeof item === "object")
+  ? resolveGmWeaponFireModeInfo(combatant, item, baseWs, evalCtx)
+  : null;
+ let activeFireMode = String(opts.fireMode || actionInput.fireMode || "").trim();
+ if (fireModeInfo) {
+  const _fmLower = activeFireMode.toLowerCase();
+  const _matchedMode = _fmLower ? fireModeInfo.modes.find(m => String(m.key || "").toLowerCase() === _fmLower) : null;
+  if (_matchedMode) {
+   activeFireMode = _matchedMode.key;
+  } else if (fireModeInfo.isAuto) {
+   const firstEnabled = fireModeInfo.modes.find(m => !m.disabled) || fireModeInfo.modes[0];
+   activeFireMode = firstEnabled ? firstEnabled.key : "burst";
+  } else {
+   activeFireMode = "normal";
+  }
+ } else {
+  activeFireMode = "normal";
+ }
+ const activeModeObj = fireModeInfo ? (fireModeInfo.modes.find(m => m.key === activeFireMode) || null) : null;
+ const isImprovisedMeleeMode = Boolean(activeFireMode === "improvisedMelee" && baseWs.ranged && baseWs.improvisedMelee);
+ const _fsScores = profile ? effectiveScores(profile, session) : {};
+ const _fsStrMod = modifier(Number(_fsScores.Strength) || 10);
+ const _fsDexMod = modifier(Number(_fsScores.Dexterity) || 10);
+ const _fsProf = Number.isFinite(Number(profile?.proficiency)) ? Number(profile.proficiency) : (Number(profile?.level) > 0 ? Math.floor((Number(profile.level) - 1) / 4) + 2 : 2);
+ const _fsRageDmg = raging ? (session?.rage?.source === "Splashclass" ? 2 : effectiveRageStats(profile, session).rageDamage) : 0;
+ const firestormMaxRangeFt = baseWs.hasFirestorm ? (Number(baseWs.strDexRangeFt) || 30) : 0;
+ const _rawTargetRange = opts.targetRangeFt ?? actionInput.targetRangeFt;
+ const targetRangeFt = (_rawTargetRange !== undefined && _rawTargetRange !== null && _rawTargetRange !== "")
+  ? Number(_rawTargetRange)
+  : (opts.within30ft === false ? (firestormMaxRangeFt + 5) : (opts.within30ft === true ? firestormMaxRangeFt : null));
+ const firestormBeyondRange = Boolean(baseWs.hasFirestorm && !isImprovisedMeleeMode && Number.isFinite(targetRangeFt) && targetRangeFt > firestormMaxRangeFt);
+ const requestedAbilOv = String(opts.abilityOverride || actionInput.abilityOverride || "").trim();
+ const firestormEffectiveAbility = (baseWs.hasFirestorm && !isImprovisedMeleeMode)
+  ? (firestormBeyondRange ? "Dexterity" : ((requestedAbilOv === "Strength" || requestedAbilOv === "Dexterity") ? requestedAbilOv : (baseWs.ability || "Dexterity")))
+  : "";
+ const firestormRangeState = (baseWs.hasFirestorm && !isImprovisedMeleeMode) ? {
+  hasFirestorm: true,
+  maxRangeFt: firestormMaxRangeFt,
+  targetRangeFt,
+  beyondRange: firestormBeyondRange,
+  effectiveAbility: firestormEffectiveAbility,
+  forcedReason: firestormBeyondRange
+   ? ("Beyond " + firestormMaxRangeFt + " ft \u2014 Dexterity required (Strength unavailable beyond " + firestormMaxRangeFt + " ft)")
+   : ""
+ } : null;
+ let ws = baseWs;
+ if (isImprovisedMeleeMode) {
+  const imp = baseWs.improvisedMelee;
+  const impAbil = imp.ability || "Strength";
+  const impAbMod = impAbil === "Dexterity" ? _fsDexMod : _fsStrMod;
+  const impProf = imp.proficient !== false;
+  const impToHit = impAbMod + (impProf ? _fsProf : 0);
+  const impRage = (raging && impAbil === "Strength") ? _fsRageDmg : 0;
+  ws = Object.assign({}, baseWs, {
+   melee: true,
+   ranged: false,
+   isBlaster: false,
+   ability: impAbil,
+   abilityMod: impAbMod,
+   proficient: impProf,
+   toHit: impToHit,
+   attack: impToHit,
+   attackBonusDice: [],
+   toHitDisplay: formatToHitDisplay(impToHit, []),
+   override: "",
+   baseDice: Math.max(1, Number(imp.dice) || 1),
+   dice: Math.max(1, Number(imp.dice) || 1),
+   die: Math.max(1, Number(imp.die) || 4),
+   type: imp.damageType || "kinetic",
+   damageType: imp.damageType || "kinetic",
+   bonus: impAbMod + impRage,
+   rageBonus: impRage,
+   headlineExtraDice: [],
+   effectiveReload: 0,
+   weaponProperties: Object.assign({}, baseWs.weaponProperties || {}, { reload: 0 })
+  });
+ } else if (baseWs.hasFirestorm && firestormEffectiveAbility && firestormEffectiveAbility !== baseWs.ability) {
+  const newMod = firestormEffectiveAbility === "Strength" ? _fsStrMod : _fsDexMod;
+  const oldMod = Number(baseWs.abilityMod) || 0;
+  const abDelta = newMod - oldMod;
+  const oldRage = Number(baseWs.rageBonus) || 0;
+  const newRage = (raging && baseWs.hasRangedStrRage && firestormEffectiveAbility === "Strength") ? _fsRageDmg : 0;
+  const rageDelta = newRage - oldRage;
+  const oldToHit = Number(baseWs.toHit !== undefined ? baseWs.toHit : baseWs.attack) || 0;
+  const newToHit = oldToHit + abDelta;
+  const newBonus = (Number(baseWs.bonus) || 0) + abDelta + rageDelta;
+  ws = Object.assign({}, baseWs, {
+   ability: firestormEffectiveAbility,
+   abilityMod: newMod,
+   toHit: newToHit,
+   attack: newToHit,
+   toHitDisplay: formatToHitDisplay(newToHit, baseWs.attackBonusDice || []),
+   bonus: newBonus,
+   rageBonus: newRage
+  });
+ }
  let baseTerms = [];
  let baseBonus = _gmEngineInt(ws.bonus, 0);
  if (ws.override && String(ws.override).trim() && String(ws.override).trim().toLowerCase() !== "special") {
@@ -12401,24 +12506,6 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   }
  }
  const baseAttackBonus = ws.noAttackRoll ? null : _gmEngineFiniteOrNull(rawToHit);
- const fireModeInfo = (item && typeof item === "object" && typeof resolveGmWeaponFireModeInfo === "function")
-  ? resolveGmWeaponFireModeInfo(combatant, item, ws, evalCtx)
-  : null;
- let activeFireMode = String(opts.fireMode || actionInput.fireMode || "").trim().toLowerCase();
- if (fireModeInfo) {
-  const validKeys = new Set(fireModeInfo.modes.map(m => m.key));
-  if (!activeFireMode || !validKeys.has(activeFireMode)) {
-   if (fireModeInfo.isAuto) {
-    const firstEnabled = fireModeInfo.modes.find(m => !m.disabled) || fireModeInfo.modes[0];
-    activeFireMode = firstEnabled ? firstEnabled.key : "burst";
-   } else {
-    activeFireMode = "normal";
-   }
-  }
- } else {
-  activeFireMode = "normal";
- }
- const activeModeObj = fireModeInfo ? (fireModeInfo.modes.find(m => m.key === activeFireMode) || null) : null;
  let delivery = ws.noAttackRoll ? "auto" : "attack";
  let attackBonus = baseAttackBonus !== null ? Math.trunc(baseAttackBonus) : null;
  let saveAbility = "";
@@ -12430,8 +12517,13 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  let penetratingCoverReduction = 0;
  const gunningTradeoffActive = Boolean(opts.gunningTradeoff && fireModeInfo?.hasGunningMastery && (activeFireMode === "burst" || activeFireMode === "rapid"));
  const burstLineActive = Boolean(opts.burstLine && fireModeInfo?.burstLineOption && activeFireMode === "burst");
+ const rapidDoubleOneSetActive = Boolean(opts.rapidDoubleOneSet && fireModeInfo?.rapidDoubleOneSet && activeFireMode === "rapid");
+ let rapidBaseDieSetText = "";
  const pb = fireModeInfo?.proficiencyBonus || Math.max(2, Number(profile?.proficiency) || 2);
- if (activeModeObj && (activeFireMode === "burst" || activeFireMode === "rapid")) {
+ if (isImprovisedMeleeMode) {
+  delivery = "attack";
+  attackBonus = baseAttackBonus !== null ? Math.trunc(baseAttackBonus) : null;
+ } else if (activeModeObj && (activeFireMode === "burst" || activeFireMode === "rapid")) {
   delivery = "save";
   attackBonus = null;
   saveAbility = activeModeObj.saveAbility || "Dexterity";
@@ -12445,6 +12537,9 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   invertAttackerRollMode = true;
   if (activeFireMode === "rapid") {
    const mult = Math.max(2, Number(activeModeObj.diceMultiplier) || 2);
+   if (rapidDoubleOneSetActive && baseTerms.length > 0) {
+    rapidBaseDieSetText = baseTerms.map(t => t.count + "d" + t.die).join(" + ");
+   }
    const rawBaseCount = (!ws.override || String(ws.override).trim().toLowerCase() === "special")
     && Number.isFinite(ws.baseDice) && ws.baseDice > 0 && ws.dice > ws.baseDice
     ? _gmEngineInt(ws.baseDice, 0)
@@ -12526,7 +12621,9 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    saveForHalf = saveEffect === "half";
   }
  }
- const baseAmmoCost = activeModeObj ? Math.max(0, Number(activeModeObj.ammoCost) || 0) : ((ws.ranged || (fireModeInfo?.reloadCap || 0) > 0) ? 1 : 0);
+ const baseAmmoCost = isImprovisedMeleeMode
+  ? 0
+  : (activeModeObj ? Math.max(0, Number(activeModeObj.ammoCost) || 0) : ((ws.ranged || (fireModeInfo?.reloadCap || 0) > 0) ? 1 : 0));
  const gmRiderSpendAmounts = (opts.riderSpendAmounts && typeof opts.riderSpendAmounts === "object")
   ? opts.riderSpendAmounts
   : ((actionInput.riderSpendAmounts && typeof actionInput.riderSpendAmounts === "object") ? actionInput.riderSpendAmounts : null);
@@ -12552,7 +12649,9 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    }
   }
  }
- const weaponAmmoCost = resourcePlan ? Math.max(0, Number(resourcePlan.weaponAmmoCost) || 0) : baseAmmoCost;
+ const weaponAmmoCost = isImprovisedMeleeMode
+  ? 0
+  : (resourcePlan ? Math.max(0, Number(resourcePlan.weaponAmmoCost) || 0) : baseAmmoCost);
  const resolvedDamageComponents = (baseTerms.length || baseBonus !== 0)
   ? [{ terms: _gmGuidedMergeTerms(baseTerms), bonus: baseBonus, damageType: effectiveDamageType, doublesOnCrit: delivery === "attack", minRollPerDie: 0, minRollTotal: 0 }]
   : [];
@@ -12735,9 +12834,19 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  if (delivery === "attack" && effectiveAttackBonus !== null && followUpAttackBonusMod !== 0) {
   effectiveAttackBonus += followUpAttackBonusMod;
  }
+ const dwSpec = (actionInput.delegatedWeaponSpec && typeof actionInput.delegatedWeaponSpec === "object")
+  ? actionInput.delegatedWeaponSpec
+  : ((opts.delegatedWeaponSpec && typeof opts.delegatedWeaponSpec === "object") ? opts.delegatedWeaponSpec : null);
+ const dwMods = (dwSpec && dwSpec.modifiers && typeof dwSpec.modifiers === "object") ? dwSpec.modifiers : null;
+ if (delivery === "attack" && effectiveAttackBonus !== null && dwMods && Number.isFinite(Number(dwMods.attackBonus)) && Number(dwMods.attackBonus) !== 0) {
+  effectiveAttackBonus += Math.trunc(Number(dwMods.attackBonus));
+ }
  const baseAttackBonusDice = _gmNormalizeAttackBonusDice(ws.attackBonusDice);
  const riderAttackBonusDice = Array.isArray(riderModifiers?.attackBonusDice) ? riderModifiers.attackBonusDice.slice() : [];
- const attackBonusDice = baseAttackBonusDice.concat(riderAttackBonusDice);
+ const dwAttackBonusDice = (delivery === "attack" && dwMods && dwMods.attackBonusDie)
+  ? _gmNormalizeAttackBonusDice([String(dwMods.attackBonusDie).trim()])
+  : [];
+ const attackBonusDice = baseAttackBonusDice.concat(riderAttackBonusDice, dwAttackBonusDice);
  const attackBonusDisplay = (delivery === "attack" && effectiveAttackBonus !== null)
   ? _gmFormatAttackBonusDisplay(effectiveAttackBonus, attackBonusDice)
   : "";
@@ -12745,6 +12854,15 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  const effectiveDisadvantageSources = (attackMeta.disadvantageSources || []).slice();
  for (const s of (riderModifiers?.advantageSources || [])) { if (s && !effectiveAdvantageSources.includes(s)) effectiveAdvantageSources.push(s); }
  for (const s of (riderModifiers?.disadvantageSources || [])) { if (s && !effectiveDisadvantageSources.includes(s)) effectiveDisadvantageSources.push(s); }
+ if (dwMods && dwMods.rollModeMod) {
+  const dwRm = String(dwMods.rollModeMod).trim().toLowerCase();
+  const dwSrc = String(dwSpec?.name || dwSpec?.baseName || actionInput.delegatedFrom || "Delegated attack").trim();
+  if ((dwRm === "advantage" || dwRm === "adv") && dwSrc && !effectiveAdvantageSources.includes(dwSrc)) {
+   effectiveAdvantageSources.push(dwSrc);
+  } else if ((dwRm === "disadvantage" || dwRm === "dis") && dwSrc && !effectiveDisadvantageSources.includes(dwSrc)) {
+   effectiveDisadvantageSources.push(dwSrc);
+  }
+ }
  if (isFollowUpAttack && followUpRollMode === "advantage") {
   const fuSrc = String(followUpContext?.sourceRiderName || "Follow-up").trim();
   if (fuSrc && !effectiveAdvantageSources.includes(fuSrc)) effectiveAdvantageSources.push(fuSrc);
@@ -12790,15 +12908,54 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    }
   }
  }
+ if (dwMods && dwMods.bonusDamage && dwMods.bonusDamage.formula && (!riderModifiers || riderModifiers.damageMultiplier !== 0)) {
+  const bdFormula = String(dwMods.bonusDamage.formula).trim();
+  const parsedBd = typeof parseDiceFormula === "function" ? parseDiceFormula(bdFormula) : null;
+  let bdTerms = [];
+  let bdBonus = 0;
+  if (parsedBd && (Array.isArray(parsedBd.terms) && parsedBd.terms.length || Number(parsedBd.bonus || parsedBd.flat || 0) !== 0)) {
+   bdTerms = _gmGuidedMergeTerms(parsedBd.terms.map(t => ({ count: _gmEngineInt(t.count ?? t.n, 0), die: _gmEngineInt(t.die ?? t.sides, 0) })).filter(t => t.count > 0 && t.die > 0));
+   bdBonus = _gmEngineInt(parsedBd.bonus ?? parsedBd.flat, 0);
+  } else {
+   const mDie = bdFormula.match(/^\+?(\d+)d(\d+)(?:\s*([+\-−])\s*(\d+))?$/i);
+   if (mDie) {
+    bdTerms = [{ count: _gmEngineInt(mDie[1], 0), die: _gmEngineInt(mDie[2], 0) }];
+    if (mDie[3] && mDie[4]) bdBonus = (mDie[3] === "-" || mDie[3] === "−" ? -1 : 1) * _gmEngineInt(mDie[4], 0);
+   } else if (/^[+\-−]?\d+$/.test(bdFormula)) {
+    bdBonus = _gmEngineInt(bdFormula.replace("−", "-"), 0);
+   }
+  }
+  if (bdTerms.length || bdBonus !== 0) {
+   const rawBdType = String(dwMods.bonusDamage.damageType || "").trim().toLowerCase();
+   const bdType = (rawBdType && rawBdType !== "weapon") ? rawBdType : effectiveDamageType;
+   const bdDoubles = delivery === "attack" && dwMods.bonusDamage.doublesOnCrit !== false;
+   const sameComp = finalDamageComponents.length > 0 && (!bdType || bdType === finalDamageComponents[0].damageType) && finalDamageComponents[0].doublesOnCrit === bdDoubles
+    ? finalDamageComponents[0]
+    : finalDamageComponents.find((c, i) => i > 0 && c.damageType === bdType && c.doublesOnCrit === bdDoubles);
+   if (sameComp) {
+    sameComp.terms = _gmGuidedMergeTerms((sameComp.terms || []).concat(bdTerms));
+    sameComp.bonus = _gmEngineInt(sameComp.bonus, 0) + bdBonus;
+   } else {
+    finalDamageComponents.push({
+     terms: bdTerms,
+     bonus: bdBonus,
+     damageType: bdType,
+     doublesOnCrit: bdDoubles
+    });
+   }
+  }
+ }
  const enhancedShotStatus = (typeof resolveEnhancedShotStatus === "function")
   ? resolveEnhancedShotStatus(profile, session, item, ws, {
     activeRiders: [activeReplaceRider, ...activePreAttackRiders, ...activePostRiders].filter(Boolean)
    })
   : { active: false, reasons: [], label: "", hasFeatureEnhancedShot: false, hasEnhancedWeapon: false, hasAmplifiedShotActive: false };
- const verbs = _gmResolveWeaponAttackVerbs(ws, {
-  thrownMode: Boolean(ws.thrownMode || opts.thrownMode),
-  unarmed: Boolean(ws.unarmed || item === "unarmed")
- });
+ const verbs = isImprovisedMeleeMode
+  ? { actionLabel: "Attack", step1Heading: "Prepare & Attack", submitLabel: "Apply Attack", isMelee: true }
+  : _gmResolveWeaponAttackVerbs(ws, {
+   thrownMode: Boolean(ws.thrownMode || opts.thrownMode),
+   unarmed: Boolean(ws.unarmed || item === "unarmed")
+  });
  return {
   sourceKind: "weapon",
   isRuleBacked: true,
@@ -12844,16 +13001,18 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   ignoresResistance: ws.ignoresResistance || false,
   ignoresImmunity: ws.ignoresImmunity || false,
   isDisruptive: Boolean(Array.isArray(ws.weaponProperties?.outcomes) && ws.weaponProperties.outcomes.some(o => o && (o.params?.trigger || o.trigger) === "concentrationSave" && Number(o.params?.damageMultiplier ?? o.damageMultiplier) >= 1)),
-  isMelee: Boolean(ws.melee),
-  isRanged: Boolean(ws.ranged),
+  isMelee: isImprovisedMeleeMode ? true : Boolean(ws.melee),
+  isRanged: isImprovisedMeleeMode ? false : Boolean(ws.ranged),
+  isImprovisedMeleeMode,
+  firestormRangeState,
   isUnarmed: Boolean(ws.unarmed || item === "unarmed"),
   isTwoHandedGrip: Boolean(ws.useTwoHands || ws.twoHanded),
   isFinesse: Boolean(ws.finesse),
   isHeavy: Boolean(ws.heavy),
   weaponAbility: String(ws.ability || "").trim().toLowerCase(),
-  attackRange: ws.melee ? "melee" : (ws.ranged ? "ranged" : ""),
-  isBlaster: Boolean(ws.blaster || /blaster/i.test(String(ws.classification || ""))),
-  isThrown: Boolean(ws.thrown || ws.thrownMode),
+  attackRange: (isImprovisedMeleeMode || ws.melee) ? "melee" : (ws.ranged ? "ranged" : ""),
+  isBlaster: isImprovisedMeleeMode ? false : Boolean(ws.blaster || /blaster/i.test(String(ws.classification || ""))),
+  isThrown: isImprovisedMeleeMode ? false : Boolean(ws.thrown || ws.thrownMode),
   itemId: (item && typeof item === "object" && item.id) ? String(item.id) : "",
   modalModeName: String(ws.modalModeName || ""),
   offhandMode: offhandMode || "",
@@ -12862,7 +13021,16 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   activeFireMode,
   gunningTradeoffActive,
   burstLineActive,
-  weaponAmmoCost,
+  rapidDoubleOneSetActive,
+  rapidBaseDieSetText,
+  maxDamageOnNat1: Boolean(fireModeInfo?.maxDamageOnNat1 && (activeFireMode === "burst" || activeFireMode === "rapid")),
+  weaponAmmoCost: isImprovisedMeleeMode ? 0 : weaponAmmoCost,
+  propertyOverrides: (baseWs.propertyOverrides && typeof baseWs.propertyOverrides === "object") ? baseWs.propertyOverrides : null,
+  effectiveStrengthReq: baseWs.effectiveStrengthReq ?? null,
+  effectiveProperties: Array.isArray(baseWs.effectiveProperties)
+   ? baseWs.effectiveProperties.slice()
+   : (Array.isArray(baseWs.properties) ? baseWs.properties.slice() : []),
+  weaponCategory: String(baseWs.weaponCategory || baseWs.category || "Weapon"),
   weaponRiders,
   activeReplaceRiderKey: activeReplaceRider ? String(activeReplaceRider.canonicalKey || activeReplaceRider.id || activeReplaceRider.name || "") : "",
   activeReplaceRider,
@@ -12878,6 +13046,10 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   isFollowUpAttack,
   followUpDepth,
   followUpContext,
+  ...(dwSpec ? {
+   delegatedWeaponSpec: dwSpec,
+   delegatedOnHit: Array.isArray(dwMods?.onHit) ? dwMods.onHit.slice() : []
+  } : {}),
   selectedTradeoffKinds: Array.from(new Set(
    activeModalAttackOptions
     .map(o => o && (o.tradeoffKind || o.kind))
@@ -14333,6 +14505,7 @@ function resolveGmActionRollChoices(targetSpec, selectedChoiceIds = null, opts =
  const distinctDamageTypes = new Set();
  let hitAverage = 0;
  let critAverage = 0;
+ let maxDamage = 0;
  for (let idx = 0; idx < damageComponents.length; idx++) {
   const comp = damageComponents[idx];
   const terms = _gmGuidedMergeTerms(comp.terms || []);
@@ -14352,6 +14525,11 @@ function resolveGmActionRollChoices(targetSpec, selectedChoiceIds = null, opts =
    ? Math.max(0, Math.trunc(Number(comp.fallbackAverage)))
    : _gmGuidedAverageForTerms(terms, bonus, minDie, minTot);
   hitAverage += compHitAvg;
+  const compMaxDice = terms.reduce((sum, t) => sum + (Math.max(0, Number(t.count) || 0) * Math.max(0, Number(t.die) || 0)), 0);
+  const compMaxRaw = (terms.length === 0 && bonus === 0 && Number.isFinite(Number(comp.fallbackAverage)))
+   ? Math.max(0, Math.trunc(Number(comp.fallbackAverage)))
+   : Math.max(0, compMaxDice + bonus);
+  maxDamage += compMaxRaw;
   // Crit doubles dice terms (plus brutal/savage extraCritDice on primary weapon die) while keeping flat bonus single
   const critTerms = [];
   for (let tIdx = 0; tIdx < terms.length; tIdx++) {
@@ -14404,18 +14582,21 @@ function resolveGmActionRollChoices(targetSpec, selectedChoiceIds = null, opts =
   finalCritFormula = "0 damage (no damage on hit)";
   hitAverage = 0;
   critAverage = 0;
+  maxDamage = 0;
  } else if (spec.riderModifiers?.replaceDamage && !spec.riderModifiers?.replaceDamageFormula && damageComponents.length === 0 && healComponents.length === 0) {
   finalHitFormula = "No damage";
   baseHitFormula = "No damage";
   finalCritFormula = "No damage";
   hitAverage = 0;
   critAverage = 0;
+  maxDamage = 0;
  } else if (specDmgMult !== null && specDmgMult !== 1) {
   if (finalHitFormula) finalHitFormula += " \u00D7" + specDmgMult;
   if (baseHitFormula) baseHitFormula += " \u00D7" + specDmgMult;
   if (finalCritFormula) finalCritFormula += " \u00D7" + specDmgMult;
   hitAverage = Math.floor(hitAverage * specDmgMult);
   critAverage = Math.floor(critAverage * specDmgMult);
+  maxDamage = Math.floor(maxDamage * specDmgMult);
  }
  const healFormulaParts = [];
  let healAverage = 0;
@@ -14443,6 +14624,7 @@ function resolveGmActionRollChoices(targetSpec, selectedChoiceIds = null, opts =
   critFormula: canCrit ? finalCritFormula : finalHitFormula,
   hitAverage,
   critAverage: canCrit ? critAverage : hitAverage,
+  maxDamage,
   halfAverage,
   healFormula: healFormulaParts.join(" + "),
   healAverage,
@@ -14521,9 +14703,14 @@ function buildGmGuidedResolutionModel(encounter, actorId, actionInput = {}, opts
     : (spec.mode === "temp"
      ? "temp"
      : (spec.isRuleBacked ? (spec.delivery === "auto" ? "auto" : "effect") : "manual"))));
+ const hasMaxDamageOnNat1 = Boolean(
+  isSaveStep &&
+  spec.fireModeInfo?.maxDamageOnNat1 &&
+  (spec.activeFireMode === "burst" || spec.activeFireMode === "rapid")
+ );
  const availableOutcomes = isAttackStep
   ? (roll.canCrit ? ["hit", "crit", "miss"] : ["hit", "miss"])
-  : (isSaveStep ? ["save-fail", "save-pass"] : ["full"]);
+  : (isSaveStep ? (hasMaxDamageOnNat1 ? ["save-fail", "save-fail-nat1", "save-pass"] : ["save-fail", "save-pass"]) : ["full"]);
  const defaultOutcome = isAttackStep ? "hit" : (isSaveStep ? "save-fail" : "full");
  const rawOutcomes = opts.perTargetOutcomes && typeof opts.perTargetOutcomes === "object"
   ? opts.perTargetOutcomes
@@ -14540,7 +14727,7 @@ function buildGmGuidedResolutionModel(encounter, actorId, actionInput = {}, opts
  const effectiveMode = String(manual?.mode || spec.mode || "damage").trim().toLowerCase();
  const effectiveDamageType = String(manual?.damageType !== undefined ? manual.damageType : roll.damageType).trim().toLowerCase();
  const hasCritOutcome = targetIds.some(cid => perTargetOutcomes[cid] === "crit");
- const hasHitOutcome = targetIds.some(cid => perTargetOutcomes[cid] === "hit" || perTargetOutcomes[cid] === "save-fail" || perTargetOutcomes[cid] === "full");
+ const hasHitOutcome = targetIds.some(cid => perTargetOutcomes[cid] === "hit" || perTargetOutcomes[cid] === "save-fail" || perTargetOutcomes[cid] === "save-fail-nat1" || perTargetOutcomes[cid] === "full");
  const useAverageAmount = effectiveMode === "heal"
   ? roll.healAverage
   : (effectiveMode === "temp"
@@ -14555,6 +14742,9 @@ function buildGmGuidedResolutionModel(encounter, actorId, actionInput = {}, opts
   ? (overrideDmg !== null
    ? (hasCritOutcome && !hasHitOutcome ? Math.max(0, Math.trunc(overrideDmg)) : Math.max(0, Math.trunc(overrideDmg) + Math.max(0, roll.critAverage - roll.hitAverage)))
    : roll.critAverage)
+  : 0;
+ const effectiveMaxAmount = effectiveMode === "damage"
+  ? (Number.isFinite(Number(roll.maxDamage)) ? Math.max(0, Math.trunc(Number(roll.maxDamage))) : effectiveDamageAmount)
   : 0;
  const effectiveHealAmount = effectiveMode === "heal"
   ? (overrideHeal !== null ? Math.max(0, Math.trunc(overrideHeal)) : (overrideDmg !== null ? Math.max(0, Math.trunc(overrideDmg)) : roll.healAverage))
@@ -14582,6 +14772,7 @@ function buildGmGuidedResolutionModel(encounter, actorId, actionInput = {}, opts
   damageAmount: effectiveDamageAmount,
   critAmount: roll.canCrit ? effectiveCritAmount : null,
   critBonusAmount: roll.canCrit ? Math.max(0, roll.critAverage - roll.hitAverage) : 0,
+  maxAmount: effectiveMaxAmount,
   damageType: effectiveDamageType,
   isWeapon: spec.isWeapon,
   ...(resolvedIsEnhanced !== undefined ? { isEnhanced: resolvedIsEnhanced } : {}),
@@ -20144,7 +20335,7 @@ function resolveGmTurnSlotForSpec(spec, opts = {}) {
   return (spec.delivery === "attack" && spec.attackBonus !== null) ? "attack" : "action";
 }
 const _GM_MODAL_VALID_OUTCOMES = new Set([
-  "hit", "crit", "miss", "save-fail", "save-pass", "save-half", "save-none", "full"
+  "hit", "crit", "miss", "save-fail", "save-fail-nat1", "save-pass", "save-half", "save-none", "full"
 ]);
 function createGmActionModalState(encounter, actorId, actionInput = {}, opts = {}) {
   const cleanActorId = String(actorId || "").trim() || null;
@@ -20249,7 +20440,7 @@ function evaluateGmActionModalState(encounter, modalState) {
     if (o === "hit") { anyHit = true; anyTargetAffected = true; normalizedForGuided[cid] = "hit"; }
     else if (o === "crit") { anyCrit = true; anyHit = true; anyTargetAffected = true; normalizedForGuided[cid] = "crit"; }
     else if (o === "miss") { anyMiss = true; normalizedForGuided[cid] = "miss"; }
-    else if (o === "save-fail") { anySaveFail = true; anyTargetAffected = true; normalizedForGuided[cid] = "save-fail"; }
+    else if (o === "save-fail" || o === "save-fail-nat1") { anySaveFail = true; anyTargetAffected = true; normalizedForGuided[cid] = o; }
     else if (o === "save-half") { anyTargetAffected = true; normalizedForGuided[cid] = "save-half"; }
     else if (o === "save-none") { normalizedForGuided[cid] = "save-none"; }
     else if (o === "save-pass") {
@@ -20263,7 +20454,7 @@ function evaluateGmActionModalState(encounter, modalState) {
   const allMissedOrZero = allOutcomesSelected && !anyTargetAffected;
   const step2Visible = allOutcomesSelected && anyTargetAffected;
   const fastMissCommitReady = allMissedOrZero;
-  const anyNonCritHit = Object.values(normalizedForGuided).some(o => o === "hit" || o === "full" || o === "save-fail" || o === "save-half" || (o === "save-pass" && (spec.saveForHalf || spec.saveSuccessDamage > 0)));
+  const anyNonCritHit = Object.values(normalizedForGuided).some(o => o === "hit" || o === "full" || o === "save-fail" || o === "save-fail-nat1" || o === "save-half" || (o === "save-pass" && (spec.saveForHalf || spec.saveSuccessDamage > 0)));
   const guided = buildGmGuidedResolutionModel(encounter, cleanActorId, st.actionInput || {}, Object.assign({}, riderStateOpts, {
     isCrit: Boolean(anyCrit && !anyNonCritHit),
     targetIds,
@@ -20437,7 +20628,7 @@ function evaluateGmActionModalState(encounter, modalState) {
   const targetFailedSaveTriggersById = {};
   if (anySaveFail) {
     for (const cid of targetIds) {
-      if (outcomesById[cid] !== "save-fail") continue;
+      if (outcomesById[cid] !== "save-fail" && outcomesById[cid] !== "save-fail-nat1") continue;
       const failTrigs = resolveGmTriggersForEvent(encounter, cid, "onFailedSave", Object.assign({}, trigContext, { role: "target" })).triggers || [];
       if (failTrigs.length) targetFailedSaveTriggersById[cid] = failTrigs;
     }
@@ -20633,7 +20824,7 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     if (o === "hit" || o === "full") outcomeKinds.add("hit");
     else if (o === "crit") { outcomeKinds.add("crit"); outcomeKinds.add("hit"); }
     else if (o === "miss") outcomeKinds.add("miss");
-    else if (o === "save-fail") outcomeKinds.add("failedSave");
+    else if (o === "save-fail" || o === "save-fail-nat1") outcomeKinds.add("failedSave");
     else if (o === "save-half" || o === "save-none" || o === "save-pass") outcomeKinds.add("saved");
   }
   const selChoicesFlow = Array.isArray(st.selectedChoiceIds) ? st.selectedChoiceIds : [];
@@ -20751,7 +20942,7 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
       if (o === "hit") hits++;
       else if (o === "crit") crits++;
       else if (o === "miss") misses++;
-      else if (o === "save-fail") fails++;
+      else if (o === "save-fail" || o === "save-fail-nat1") fails++;
       else if (o === "save-half" || o === "save-none" || o === "save-pass") saves++;
     }
     const parts = [];
@@ -20798,9 +20989,156 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     : (isPowerCastFlow
       ? _gmResolveWeaponAttackVerbs({}, { isCastFlow: true })
       : { isRangedFirearm: false, isCastFlow: false, step1Heading: "Prepare & Target", commitVerb: "Commit", repeatVerb: "Use again" }));
+  // Pass M8p.52f: Integrate shared dynamic N-step pipeline for GM weapon-attack flows
+  const gmSelectedDiceTradeoffs = (st.selectedDiceTradeoffs && typeof st.selectedDiceTradeoffs === "object") ? st.selectedDiceTradeoffs : {};
+  const gmSelectedSaveAbilities = (st.selectedSaveAbilities && typeof st.selectedSaveAbilities === "object") ? st.selectedSaveAbilities : {};
+  const gmSelectedDcFormulas = (st.selectedDcFormulas && typeof st.selectedDcFormulas === "object") ? st.selectedDcFormulas : {};
+  const gmRiderSaveOutcomes = (st.riderSaveOutcomes && typeof st.riderSaveOutcomes === "object") ? st.riderSaveOutcomes : {};
+  const gmActiveDamageGrantKeys = Array.isArray(st.activeDamageGrantKeys) ? st.activeDamageGrantKeys : [];
+  let gmSelectedOutcomeForPipeline = "";
+  if (outcomeKinds.has("crit")) gmSelectedOutcomeForPipeline = "crit";
+  else if (outcomeKinds.has("hit")) gmSelectedOutcomeForPipeline = "hit";
+  else if (outcomeKinds.has("failedSave")) gmSelectedOutcomeForPipeline = "save-fail";
+  else if (allOutcomesSelected && allMissedOrZero) gmSelectedOutcomeForPipeline = "miss";
+
+  const gmLoadedAmmoSummary = (() => {
+    const fi = fmInfo || spec.fireModeInfo || null;
+    const rp = resPlan || null;
+    if (rp?.manualAmmoCost || spec.manualAmmoCost) {
+      return { manualAmmoCost: true, reloadCap: 0, loadedShots: null, loadedAmmoSpend: 0, perShotAmmoName: "", perShotCarried: null };
+    }
+    if (fi && Number(fi.reloadCap) > 0 && fi.ammoRemaining !== undefined && fi.ammoRemaining !== null) {
+      return {
+        manualAmmoCost: false,
+        reloadCap: Number(fi.reloadCap),
+        loadedShots: Number(fi.ammoRemaining),
+        loadedAmmoSpend: Math.max(0, Number(spec.weaponAmmoCost) || 0),
+        perShotAmmoName: String(fi.ammoName || ""),
+        perShotCarried: fi.carriedAmmo !== undefined ? Number(fi.carriedAmmo) : null
+      };
+    }
+    if (rp && Number(rp.reloadCap) > 0 && rp.loadedShots !== undefined && rp.loadedShots !== null) {
+      return {
+        manualAmmoCost: Boolean(rp.manualAmmoCost),
+        reloadCap: Number(rp.reloadCap),
+        loadedShots: Number(rp.loadedShots),
+        loadedAmmoSpend: Math.max(0, Number(rp.loadedAmmoSpend) || 0),
+        perShotAmmoName: String(rp.perShotAmmoName || ""),
+        perShotCarried: rp.perShotCarried !== undefined && rp.perShotCarried !== null ? Number(rp.perShotCarried) : null
+      };
+    }
+    return null;
+  })();
+
+  let activePipeline = null;
+  if (
+    typeof planDynamicAttackPipeline === "function" &&
+    (spec.isWeapon || spec.sourceKind === "weapon") &&
+    !showMaBranchPicker
+  ) {
+    const actorEvalPipe = (actorCombatantFlow && typeof buildGmActorEvalContext === "function")
+      ? buildGmActorEvalContext(actorCombatantFlow, encounter)
+      : null;
+    const actorProfPipe = actorEvalPipe?.profile || null;
+    const actorSessPipe = actorEvalPipe?.session || null;
+    const onHitCombinedPipe = [];
+    const seenOnHitPipe = new Set();
+    for (const r of [...legalPostRiders, ...(Array.isArray(weaponRiders.onHit) ? weaponRiders.onHit : [])]) {
+      if (!r || typeof r !== "object") continue;
+      const k = String(r.canonicalKey || r.id || r.name || "").trim();
+      if (!k || seenOnHitPipe.has(k)) continue;
+      seenOnHitPipe.add(k);
+      onHitCombinedPipe.push(r);
+    }
+    const pipeReqStep = requestedStep === "roll" ? "outcome" : (requestedStep === "resolve" ? "result" : requestedStep);
+    activePipeline = planDynamicAttackPipeline(
+      actorProfPipe,
+      actorSessPipe,
+      {
+        riderBuckets: {
+          preAttack: preAttackRiders,
+          onHit: onHitCombinedPipe
+        },
+        followUpRiders,
+        loadedAmmoSummary: gmLoadedAmmoSummary,
+        skipPrepareStep,
+        skipOutcomeStep: skipRollStep,
+        skipResultStep: skipResolveStep,
+        activeStep: pipeReqStep,
+        prepareChoiceCount: hasPreAttackChoices ? 1 : 0,
+        resultStep: {
+          outcomeKind: skipRollStep ? "auto" : "attack",
+          selectedOutcome: gmSelectedOutcomeForPipeline,
+          legalPostRollRiders: legalPostRiders
+        }
+      },
+      {
+        step: pipeReqStep,
+        outcome: gmSelectedOutcomeForPipeline,
+        selectedDiceTradeoffs: gmSelectedDiceTradeoffs,
+        selectedSaveAbilities: gmSelectedSaveAbilities,
+        selectedDcFormulas: gmSelectedDcFormulas,
+        riderSaveOutcomes: gmRiderSaveOutcomes,
+        activeDamageGrantKeys: gmActiveDamageGrantKeys
+      },
+      {
+        preAttackRiders,
+        onHitRiders: onHitCombinedPipe,
+        sourcePoolCandidates: (actorProfPipe && typeof resolveGrantedActions === "function")
+          ? resolveGrantedActions(actorProfPipe, actorSessPipe || {}, { hideUnavailable: false })
+          : [],
+        followUpRiders,
+        loadedAmmoSummary: gmLoadedAmmoSummary,
+        selectedOutcome: gmSelectedOutcomeForPipeline,
+        isCrit: outcomeKinds.has("crit"),
+        stats: spec
+      }
+    );
+  }
+
+  const hasDynamicPipelineExtras = Boolean(
+    activePipeline &&
+    Array.isArray(activePipeline.stepIds) &&
+    activePipeline.stepIds.some(id => id === "preAttackContest" || id === "postHitDamage" || id === "riderSaves")
+  );
+  const mapPipeStepToGm = (id) => (id === "outcome" ? "roll" : (id === "result" ? "resolve" : id));
+  const mapGmStepToPipe = (id) => (id === "roll" ? "outcome" : (id === "resolve" ? "result" : id));
+  const dynamicGmStepOrder = hasDynamicPipelineExtras
+    ? activePipeline.stepIds.map(mapPipeStepToGm)
+    : null;
+  if (hasDynamicPipelineExtras && !hasOutcome && !showMaBranchPicker) {
+    if (requestedStep && dynamicGmStepOrder.includes(requestedStep)) {
+      activeStep = requestedStep;
+    } else if (!requestedStep) {
+      activeStep = dynamicGmStepOrder[0];
+    }
+  }
+
   const steps = [];
-  const stepOrder = skipRollStep ? ["prepare", "resolve"] : ["prepare", "roll", "resolve"];
+  const stepOrder = dynamicGmStepOrder || (skipRollStep ? ["prepare", "resolve"] : ["prepare", "roll", "resolve"]);
   const activeOrderIdx = activeStep === "outcome" ? stepOrder.length : stepOrder.indexOf(activeStep);
+  const dynamicStepLabels = {
+    preAttackContest: "Pre-Attack Contest",
+    prepare: verbs.step1Heading || "Prepare & Target",
+    roll: "Roll & Reactions",
+    postHitDamage: "Post-Hit Damage",
+    riderSaves: "Rider Saves",
+    resolve: resolveStepLabel
+  };
+  const dynamicStepSummaries = {
+    preAttackContest: (Array.isArray(activePipeline?.contestedPreAttackRiders) && activePipeline.contestedPreAttackRiders.length)
+      ? activePipeline.contestedPreAttackRiders.map(r => r.name || "Contest").slice(0, 2).join(", ")
+      : "Contest",
+    prepare: prepareSummary,
+    roll: rollSummary,
+    postHitDamage: (Array.isArray(activePipeline?.activeDiceTradeoffs) && activePipeline.activeDiceTradeoffs.length)
+      ? activePipeline.activeDiceTradeoffs.map(a => a.optionLabel).join(", ")
+      : "Options",
+    riderSaves: (Array.isArray(activePipeline?.riderSaveItems) && activePipeline.riderSaveItems.length)
+      ? (activePipeline.riderSaveItems.length + (activePipeline.riderSaveItems.length === 1 ? " save" : " saves"))
+      : "Saves",
+    resolve: resolveSummary
+  };
   for (let i = 0; i < stepOrder.length; i++) {
     const sid = stepOrder[i];
     const isCompleted = activeStep === "outcome" || i < activeOrderIdx;
@@ -20808,26 +21146,27 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     const status = isActive ? "active" : (isCompleted ? "completed" : "upcoming");
     let clickable = false;
     if (!hasOutcome && !isActive) {
-      if (sid === "prepare") clickable = true;
+      if (hasDynamicPipelineExtras) {
+        clickable = i < activeOrderIdx;
+      } else if (sid === "prepare") clickable = true;
       else if (sid === "roll") clickable = targetIds.length > 0 && !showMaBranchPicker;
       else if (sid === "resolve") clickable = targetIds.length > 0 && !showMaBranchPicker && (skipRollStep || (allOutcomesSelected && !skipResolveStep));
     }
     steps.push({
       id: sid,
       index: i + 1,
-      label: sid === "prepare"
-        ? (verbs.step1Heading || "Prepare & Target")
-        : (sid === "roll" ? "Roll & Reactions" : resolveStepLabel),
-      summary: sid === "prepare"
-        ? prepareSummary
-        : (sid === "roll" ? rollSummary : resolveSummary),
+      label: dynamicStepLabels[sid] || sid,
+      summary: dynamicStepSummaries[sid] || "",
       status,
       clickable
     });
   }
   let backStepId = null;
   if (!hasOutcome) {
-    if (activeStep === "resolve") backStepId = skipRollStep ? (isFollowUpAttack ? "followUpOrigin" : "prepare") : "roll";
+    if (hasDynamicPipelineExtras && typeof resolveDynamicAttackBackTarget === "function") {
+      const pipeBack = resolveDynamicAttackBackTarget(activePipeline, mapGmStepToPipe(activeStep));
+      backStepId = pipeBack ? mapPipeStepToGm(pipeBack) : (isFollowUpAttack && activeStep === "roll" ? "followUpOrigin" : null);
+    } else if (activeStep === "resolve") backStepId = skipRollStep ? (isFollowUpAttack ? "followUpOrigin" : "prepare") : "roll";
     else if (activeStep === "roll") backStepId = isFollowUpAttack ? "followUpOrigin" : "prepare";
   }
   return {
@@ -20861,6 +21200,13 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     verbs,
     enhancedShotStatus: spec.enhancedShotStatus || null,
     isEnhancedShot: Boolean(spec.isEnhancedShot || spec.enhancedShotStatus?.active),
+    activePipeline,
+    stepIds: stepOrder,
+    diceTradeoffOptions: Array.isArray(activePipeline?.diceTradeoffOptions) ? activePipeline.diceTradeoffOptions : [],
+    activeDiceTradeoffs: Array.isArray(activePipeline?.activeDiceTradeoffs) ? activePipeline.activeDiceTradeoffs : [],
+    riderSaveItems: Array.isArray(activePipeline?.riderSaveItems) ? activePipeline.riderSaveItems : [],
+    damageProjection: activePipeline?.damageProjection || null,
+    loadedAmmoSummary: gmLoadedAmmoSummary,
     breadcrumbs: steps,
     canGoBack: Boolean(backStepId),
     backStepId
@@ -25701,11 +26047,88 @@ function resolveGmDelegatedActionTarget(actor, encounter, entry, evalCtx = null,
       entry.delegateWeaponScope || raw.delegateWeaponScope || ag?.delegateWeaponScope || "any"
     ).trim().toLowerCase() || "any";
     const normScope = ["melee", "ranged", "unarmed", "any"].includes(scope) ? scope : "any";
+    const grantSource = Object.assign({}, ag || {}, {
+      name: parsed.name || entry.name || raw.name || ag?.name || "",
+      zone: parsed.rawZone || entry.zone || raw.zone || ag?.zone || "action",
+      cadence: entry.cadence || raw.cadence || ag?.cadence || "",
+      delegateTo: "weaponAttack",
+      delegateActor: entry.delegateActor || raw.delegateActor || ag?.delegateActor || "",
+      delegateWeaponScope: normScope,
+      cost: entry.cost || raw.cost || ag?.cost || parsed.cost || null,
+      damage: entry.damage || raw.damage || ag?.damage || null,
+      attackBonus: entry.attackBonus !== undefined ? entry.attackBonus : (raw.attackBonus !== undefined ? raw.attackBonus : ag?.attackBonus),
+      attackBonusDie: entry.attackBonusDie || raw.attackBonusDie || ag?.attackBonusDie || "",
+      rollModeMod: entry.rollModeMod || raw.rollModeMod || ag?.rollModeMod || "",
+      onHit: entry.onHit || raw.onHit || ag?.onHit || null,
+      riders: entry.riders || raw.riders || ag?.riders || null,
+      weaponRider: entry.weaponRider || raw.weaponRider || ag?.weaponRider || null,
+      turnCondition: entry.turnCondition || raw.turnCondition || ag?.turnCondition || "",
+      triggerEvent: entry.triggerEvent || raw.triggerEvent || ag?.triggerEvent || "",
+      triggerScope: entry.triggerScope || raw.triggerScope || ag?.triggerScope || "",
+      summary: entry.summary || raw.summary || ag?.summary || "",
+      effects: Array.isArray(entry.effects) ? entry.effects : (Array.isArray(raw.effects) ? raw.effects : null),
+      raw: raw && typeof raw === "object" ? raw : null,
+      grant: ag && typeof ag === "object" ? ag : (entry.grant && typeof entry.grant === "object" ? entry.grant : null),
+      source: entry.source || raw.source || ag?.source || null
+    });
+    const selfCheck = (typeof isSelfExecutedDelegatedWeaponAttack === "function" && typeof normalizeDelegateActor === "function")
+      ? isSelfExecutedDelegatedWeaponAttack(grantSource)
+      : null;
+    if (selfCheck && selfCheck.isAllyOrOtherDelegated) {
+      return Object.assign(baseMeta, {
+        ok: false,
+        kind: "weaponAttack",
+        scope: normScope,
+        isDelegated: true,
+        delegateActor: selfCheck.delegateActor || "",
+        isSelfExecuted: false,
+        isAllyOrOtherDelegated: true,
+        launchable: false,
+        delegatedWeaponSpec: null,
+        matches: [],
+        matchCount: 0,
+        requiresChoice: false,
+        primaryMatch: null,
+        blockedReason: selfCheck.blockedReason || "Delegated to another creature — cannot launch actor's own weapon attack modal."
+      });
+    }
     const matches = _gmCollectActorWeaponCandidatesForDelegation(actor, ctx, normScope);
+    const delegatedWeaponSpec = (ctx?.profile && ctx?.session && typeof resolveDelegatedWeaponAttackSpec === "function" && typeof normalizeDelegateActor === "function")
+      ? resolveDelegatedWeaponAttackSpec(ctx.profile, ctx.session, grantSource, {
+          zone: parsed.rawZone || entry.zone || "action",
+          freeD4Preference: Boolean(opts?.freeD4Preference === true || opts?.freeD4Preference === "freeD4")
+        })
+      : null;
+    if (delegatedWeaponSpec && delegatedWeaponSpec.isAllyOrOtherDelegated) {
+      return Object.assign(baseMeta, {
+        ok: false,
+        kind: "weaponAttack",
+        scope: normScope,
+        isDelegated: true,
+        delegateActor: delegatedWeaponSpec.delegateActor || "",
+        isSelfExecuted: false,
+        isAllyOrOtherDelegated: true,
+        launchable: false,
+        delegatedWeaponSpec,
+        delegatedGrantSource: grantSource,
+        matches: [],
+        matchCount: 0,
+        requiresChoice: false,
+        primaryMatch: null,
+        blockedReason: delegatedWeaponSpec.blockedReason || "Delegated to another creature — cannot launch actor's own weapon attack modal."
+      });
+    }
     return Object.assign(baseMeta, {
       ok: matches.length > 0,
       kind: "weaponAttack",
       scope: normScope,
+      isDelegated: true,
+      delegateActor: delegatedWeaponSpec?.delegateActor || selfCheck?.delegateActor || "self",
+      isSelfExecuted: true,
+      isAllyOrOtherDelegated: false,
+      launchable: matches.length > 0 && (delegatedWeaponSpec ? delegatedWeaponSpec.launchable !== false : true),
+      delegatedWeaponSpec,
+      delegatedGrantSource: grantSource,
       matches,
       matchCount: matches.length,
       requiresChoice: matches.length > 1,
@@ -26369,16 +26792,27 @@ function resolveGmWeaponFireModeInfo(combatant, item, ws, evalCtx = null) {
   }
   if (hasReactionReload && !reloadZones.includes("reaction")) reloadZones.push("reaction");
   if (hasFreeReload && !reloadZones.includes("free")) reloadZones.push("free");
-  // Structured Gunning Style / Mastery overrides (zero hardcoded names)
+  // Structured Burst/Rapid & Improvised Melee overrides (zero hardcoded names)
+  const wsBr = (ws.burstRapid && typeof ws.burstRapid === "object") ? ws.burstRapid : null;
   const gunningStyle = cEff?.critMods?.find(cm => String(cm.scope || "").toLowerCase() === "burstrapid") || null;
-  const burstLineOption = Boolean(gunningStyle?.burstLineOption);
-  const rapidDoubleOneSet = Boolean(gunningStyle?.rapidDoubleOneSet);
-  const maxDamageOnNat1 = Boolean(Array.isArray(gunningStyle?.maxDamageOnSaveRoll) && gunningStyle.maxDamageOnSaveRoll.includes(1));
+  const burstLineOption = Boolean(wsBr?.burstLineOption || gunningStyle?.burstLineOption);
+  const burstLineSourceName = String(wsBr?.burstLineSourceName || gunningStyle?.sourceName || "").trim();
+  const rapidDoubleOneSet = Boolean(wsBr?.rapidDoubleOneSet || gunningStyle?.rapidDoubleOneSet);
+  const rapidDoubleSourceName = String(wsBr?.rapidDoubleSourceName || gunningStyle?.sourceName || "").trim();
+  const maxDamageOnNat1 = Boolean(
+    (Array.isArray(wsBr?.maxDamageOnSaveRoll) && wsBr.maxDamageOnSaveRoll.includes(1))
+    || (Array.isArray(gunningStyle?.maxDamageOnSaveRoll) && gunningStyle.maxDamageOnSaveRoll.includes(1))
+  );
+  const maxDamageOnSaveRollSourceName = String(wsBr?.maxDamageOnSaveRollSourceName || gunningStyle?.sourceName || "").trim();
   const gunningMasteryMod = cEff?.attackDamageMods?.find(am => String(am.scope || "").toLowerCase() === "burstrapid" && am.tradeoff) || null;
-  const hasGunningMastery = Boolean(gunningMasteryMod);
-  const gunningTradeoff = gunningMasteryMod?.tradeoff || null;
+  const gunningTradeoff = wsBr?.gunningTradeoff || gunningMasteryMod?.tradeoff || null;
+  const hasGunningMastery = Boolean(gunningTradeoff);
+  const gunningSourceName = String(gunningTradeoff?.sourceName || gunningMasteryMod?.sourceName || "").trim();
   const proficiencyBonus = Math.max(2, Number(profile?.proficiency) || 2);
-  const abilityModForSaveSuccess = hasGunningMastery ? Math.max(0, Number(ws.abilityMod) || 0) : 0;
+  const abilityModForSaveSuccess = (wsBr && Number(wsBr.abilityModForSaveSuccess) > 0)
+    ? Math.trunc(Number(wsBr.abilityModForSaveSuccess))
+    : (hasGunningMastery ? Math.max(0, Number(ws.abilityMod) || 0) : 0);
+  const abilityModForSaveSuccessSourceName = String(wsBr?.abilityModForSaveSuccessSourceName || gunningMasteryMod?.sourceName || "").trim();
   const rawToHit = ws.toHit !== undefined ? ws.toHit : ws.attack;
   const toHitVal = Number.isFinite(Number(rawToHit)) ? Math.trunc(Number(rawToHit)) : 0;
   const usesAmmo = Boolean(ws.ranged || reloadCap > 0);
@@ -26457,6 +26891,20 @@ function resolveGmWeaponFireModeInfo(combatant, item, ws, evalCtx = null) {
       });
     }
   }
+  if (ws.ranged && ws.improvisedMelee && typeof ws.improvisedMelee === "object") {
+    modes.push({
+      key: "improvisedMelee",
+      label: ws.improvisedMelee.label || "Improvised Melee",
+      delivery: "attack",
+      ammoCost: 0,
+      diceMultiplier: 1,
+      isMelee: true,
+      isRanged: false,
+      improvisedMelee: ws.improvisedMelee,
+      disabled: false,
+      disabledReason: ""
+    });
+  }
   return {
     isAuto,
     strShort,
@@ -26471,12 +26919,17 @@ function resolveGmWeaponFireModeInfo(combatant, item, ws, evalCtx = null) {
     hasReactionReload,
     hasFreeReload,
     burstLineOption,
+    burstLineSourceName,
     rapidDoubleOneSet,
+    rapidDoubleSourceName,
     maxDamageOnNat1,
+    maxDamageOnSaveRollSourceName,
     hasGunningMastery,
     gunningTradeoff,
+    gunningSourceName,
     proficiencyBonus,
     abilityModForSaveSuccess,
+    abilityModForSaveSuccessSourceName,
     modes
   };
 }

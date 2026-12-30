@@ -2008,6 +2008,13 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
       canReflectOnZero: false,
       singleAttack: false,
       autoSucceedSave: false,
+      ccEnabled: false,
+      ccActorMode: "skill",
+      ccActorSkill: "",
+      ccActorAbility: "",
+      ccOpponentMode: "skill",
+      ccOpponentSkills: "",
+      ccOpponentAbility: "",
       _raw: null,
       _edited: true
     };
@@ -2066,11 +2073,23 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
     title: baseName || "Special Rule",
     pillLabel: "",
     pillTone: "",
+    handledBy: "",
     text: "",
     _raw: null,
     _edited: true
   };
 }
+
+const SB_CREATOR_HANDLED_BY_OPTIONS = Object.freeze([
+  Object.freeze({ value: "", label: "None" }),
+  Object.freeze({ value: "weaponModal", label: "Weapon Modal" }),
+  Object.freeze({ value: "castDialog", label: "Cast Dialog" }),
+  Object.freeze({ value: "objectInteraction", label: "Object Interaction" }),
+  Object.freeze({ value: "saveModal", label: "Save Modal" }),
+  Object.freeze({ value: "checkModal", label: "Check Modal" }),
+  Object.freeze({ value: "itemUseModal", label: "Item Use Modal" })
+]);
+const SB_CREATOR_HANDLED_BY_SET = new Set(SB_CREATOR_HANDLED_BY_OPTIONS.map(o => o.value).filter(Boolean));
 
 function _sbDefaultWhenDraft() {
   return {
@@ -2314,6 +2333,22 @@ function _sbHydrateEffects(rawList) {
         : (String(ef.triggerEvent || "").trim() ? [String(ef.triggerEvent).trim()] : []);
       const rawTrig = rawTrigArr[0] || "";
       const extraTrigs = rawTrigArr.slice(1);
+      const rawCC = (ef.contestedCheck && typeof ef.contestedCheck === "object") ? ef.contestedCheck : null;
+      const hasRawCC = Boolean(rawCC && (
+        rawCC.actorSkill ||
+        (Array.isArray(rawCC.actorSkillChoices) && rawCC.actorSkillChoices.length) ||
+        rawCC.actorAbility ||
+        (Array.isArray(rawCC.opponentSkills) && rawCC.opponentSkills.length) ||
+        rawCC.opponentAbility
+      ));
+      const ccActorMode = (rawCC?.actorAbility && !rawCC?.actorSkill && !(Array.isArray(rawCC?.actorSkillChoices) && rawCC.actorSkillChoices.length)) ? "ability" : "skill";
+      const ccActorSkill = (Array.isArray(rawCC?.actorSkillChoices) && rawCC.actorSkillChoices.length)
+        ? rawCC.actorSkillChoices.filter(Boolean).join(", ")
+        : String(rawCC?.actorSkill || "");
+      const ccActorAbility = String(rawCC?.actorAbility || "");
+      const ccOpponentMode = (rawCC?.opponentAbility && !(Array.isArray(rawCC?.opponentSkills) && rawCC.opponentSkills.length)) ? "ability" : "skill";
+      const ccOpponentSkills = Array.isArray(rawCC?.opponentSkills) ? rawCC.opponentSkills.filter(Boolean).join(", ") : "";
+      const ccOpponentAbility = String(rawCC?.opponentAbility || "");
       return {
         type: "actionGrant",
         zone: SB_CREATOR_ACTION_ZONES.some(z => z.value === ef.zone) ? ef.zone : "special",
@@ -2336,6 +2371,13 @@ function _sbHydrateEffects(rawList) {
         canReflectOnZero: Boolean(ef.canReflectOnZero),
         singleAttack: Boolean(ef.singleAttack),
         autoSucceedSave: Boolean(ef.autoSucceedSave),
+        ccEnabled: hasRawCC,
+        ccActorMode,
+        ccActorSkill,
+        ccActorAbility,
+        ccOpponentMode,
+        ccOpponentSkills,
+        ccOpponentAbility,
         _raw: raw,
         _edited: false
       };
@@ -2397,6 +2439,7 @@ function _sbHydrateEffects(rawList) {
       title: String(ef.title || ""),
       pillLabel: String(ef.pillLabel || ""),
       pillTone: String(ef.pillTone || ""),
+      handledBy: (typeof ef.handledBy === "string" && SB_CREATOR_HANDLED_BY_SET.has(ef.handledBy.trim())) ? ef.handledBy.trim() : "",
       text: String(ef.text || ""),
       _raw: raw,
       _edited: false
@@ -2424,7 +2467,7 @@ function _sbSerializeEffects(list, parentItem = null) {
         "attackBonusDie", "nextAttackMod", "secondaryTarget", "triggerDamageTypes", "triggerChoices", "targetDebuff", "tradeoff", "minDamageThreshold",
         "triggerEvent", "firstTurnOnly", "firstRoundOnly", "outOfCombatOnly", "requiresNotSurprised", "triggerPredicates",
         "bonusDie", "bonusFlat", "bonusAbility", "swapAbility", "grantAdvantage", "grantDisadvantage", "modifierMode",
-        "contestedCheck", "triggerActor", "autoSucceedSave", "weaponRider", "handledBy",
+        "triggerActor", "autoSucceedSave", "weaponRider",
         "actionFamily", "extraDamageFormula", "damageTypeOptions", "costOverride", "onHitEffect",
         "extraRiders", "triggerActions", "grantToTarget", "onUseTrigger", "optional", "attackForgo"
       ]) {
@@ -2735,6 +2778,35 @@ function _sbSerializeEffects(list, parentItem = null) {
           ? { ...structuredClone(ef._raw.toggleEffect), name: String(ef.toggleName).trim() }
           : { name: String(ef.toggleName).trim(), note: rec.summary || rec.name };
       }
+      delete rec.contestedCheck;
+      if (ef.ccEnabled) {
+        const prevCC = (ef._raw?.contestedCheck && typeof ef._raw.contestedCheck === "object")
+          ? structuredClone(ef._raw.contestedCheck)
+          : {};
+        delete prevCC.actorSkill;
+        delete prevCC.actorSkillChoices;
+        delete prevCC.actorAbility;
+        delete prevCC.opponentSkills;
+        delete prevCC.opponentAbility;
+        if (ef.ccActorMode === "ability") {
+          const ab = String(ef.ccActorAbility || "").trim();
+          if (ab) prevCC.actorAbility = ab;
+        } else {
+          const sks = String(ef.ccActorSkill || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+          if (sks.length > 1) prevCC.actorSkillChoices = [...new Set(sks)];
+          else if (sks.length === 1) prevCC.actorSkill = sks[0];
+        }
+        if (ef.ccOpponentMode === "ability") {
+          const oab = String(ef.ccOpponentAbility || "").trim();
+          if (oab) prevCC.opponentAbility = oab;
+        } else {
+          const osks = String(ef.ccOpponentSkills || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+          if (osks.length) prevCC.opponentSkills = [...new Set(osks)];
+        }
+        if (prevCC.actorSkill || prevCC.actorSkillChoices?.length || prevCC.actorAbility || prevCC.opponentSkills?.length || prevCC.opponentAbility) {
+          rec.contestedCheck = prevCC;
+        }
+      }
       out.push(rec);
     } else if (ef.type === "combatTrait") {
       if (ef.kind === "extraReactionPerRound") {
@@ -2858,6 +2930,11 @@ function _sbSerializeEffects(list, parentItem = null) {
       };
       if (String(ef.pillLabel || "").trim()) rec.pillLabel = String(ef.pillLabel).trim();
       if (String(ef.pillTone || "").trim()) rec.pillTone = String(ef.pillTone).trim();
+      delete rec.handledBy;
+      const hb = String(ef.handledBy || "").trim();
+      if (hb && SB_CREATOR_HANDLED_BY_SET.has(hb)) {
+        rec.handledBy = hb;
+      }
       out.push(rec);
     }
   }
@@ -2956,6 +3033,16 @@ function sbCreatorSummarizeStructuredMechanics(item) {
         if (ef.cost?.pool) bits.push(`Cost: ${ef.cost.amount || 1} ${ef.cost.pool}`);
         if (ef.reflectMultiplier) bits.push(`Reflect ${ef.reflectMultiplier}×`);
         if (ef.sharedResource && ef.resourceId) bits.push("Shared pool");
+        if (ef.contestedCheck && typeof ef.contestedCheck === "object") {
+          const cc = ef.contestedCheck;
+          const aTxt = Array.isArray(cc.actorSkillChoices) && cc.actorSkillChoices.length
+            ? cc.actorSkillChoices.join(" or ")
+            : (cc.actorSkill || cc.actorAbility || "");
+          const oTxt = Array.isArray(cc.opponentSkills) && cc.opponentSkills.length
+            ? cc.opponentSkills.join(" or ")
+            : (cc.opponentAbility || "");
+          if (aTxt || oTxt) bits.push(`Contest: ${aTxt || "?"} vs ${oTxt || "?"}`);
+        }
         chips.push(`Grant: ${bits.join(" · ")}`);
       } else if (ef.type === "combatTrait") {
         if (ef.kind === "extraReactionPerRound") {
@@ -7469,6 +7556,120 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       sharedLbl.append(sharedChk, document.createTextNode("Shared resource pool"));
       eRow.append(sharedLbl);
 
+      const ccToggle = _sbCreatorPillGroup({
+        id: `${idPrefix}EffCcToggle_${idx}_${eIdx}`,
+        label: "Contested check",
+        options: [
+          { value: "none", label: "None" },
+          { value: "contested", label: "Contested" }
+        ],
+        value: ef.ccEnabled ? "contested" : "none",
+        onSelect: val => {
+          ef.ccEnabled = val === "contested";
+          if (ef.ccEnabled && !ef.ccActorMode) ef.ccActorMode = "skill";
+          if (ef.ccEnabled && !ef.ccOpponentMode) ef.ccOpponentMode = "skill";
+          touch();
+          _renderStatblockCreator();
+        }
+      });
+      eRow.append(ccToggle);
+
+      if (ef.ccEnabled) {
+        const actorModePills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffCcActorMode_${idx}_${eIdx}`,
+          label: "Actor check type",
+          options: [
+            { value: "skill", label: "Skill" },
+            { value: "ability", label: "Ability" }
+          ],
+          value: ef.ccActorMode === "ability" ? "ability" : "skill",
+          onSelect: val => { ef.ccActorMode = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(actorModePills);
+
+        if (ef.ccActorMode === "ability") {
+          const actorAbPills = _sbCreatorPillGroup({
+            id: `${idPrefix}EffCcActorAb_${idx}_${eIdx}`,
+            label: "Actor ability",
+            options: [
+              { value: "", label: "None" },
+              ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))
+            ],
+            value: ef.ccActorAbility || "",
+            onSelect: val => { ef.ccActorAbility = val; touch(); _renderStatblockCreator(); }
+          });
+          eRow.append(actorAbPills);
+        } else {
+          const curActorSkills = String(ef.ccActorSkill || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+          const actorSkillOpts = SB_CREATOR_SKILLS.map(s => ({ value: s.name, label: s.name }));
+          for (const extra of curActorSkills) {
+            if (!actorSkillOpts.some(o => o.value === extra)) actorSkillOpts.push({ value: extra, label: extra });
+          }
+          const actorSkPills = _sbCreatorPillGroup({
+            id: `${idPrefix}EffCcActorSk_${idx}_${eIdx}`,
+            label: "Actor skill(s)",
+            options: actorSkillOpts,
+            multi: true,
+            selected: curActorSkills,
+            onToggle: (val, isSel) => {
+              const nextSet = new Set(String(ef.ccActorSkill || "").split(/[,;]/).map(s => s.trim()).filter(Boolean));
+              if (isSel) nextSet.add(val); else nextSet.delete(val);
+              ef.ccActorSkill = [...nextSet].join(", ");
+              touch();
+              _renderStatblockCreator();
+            }
+          });
+          eRow.append(actorSkPills);
+        }
+
+        const oppModePills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffCcOppMode_${idx}_${eIdx}`,
+          label: "Opponent check type",
+          options: [
+            { value: "skill", label: "Skill" },
+            { value: "ability", label: "Ability" }
+          ],
+          value: ef.ccOpponentMode === "ability" ? "ability" : "skill",
+          onSelect: val => { ef.ccOpponentMode = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(oppModePills);
+
+        if (ef.ccOpponentMode === "ability") {
+          const oppAbPills = _sbCreatorPillGroup({
+            id: `${idPrefix}EffCcOppAb_${idx}_${eIdx}`,
+            label: "Opponent ability",
+            options: [
+              { value: "", label: "None" },
+              ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))
+            ],
+            value: ef.ccOpponentAbility || "",
+            onSelect: val => { ef.ccOpponentAbility = val; touch(); _renderStatblockCreator(); }
+          });
+          eRow.append(oppAbPills);
+        } else {
+          const curOppSkills = String(ef.ccOpponentSkills || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+          const oppSkillOpts = SB_CREATOR_SKILLS.map(s => ({ value: s.name, label: s.name }));
+          for (const extra of curOppSkills) {
+            if (!oppSkillOpts.some(o => o.value === extra)) oppSkillOpts.push({ value: extra, label: extra });
+          }
+          const oppSkPills = _sbCreatorPillGroup({
+            id: `${idPrefix}EffCcOppSk_${idx}_${eIdx}`,
+            label: "Opponent skill(s)",
+            options: oppSkillOpts,
+            multi: true,
+            selected: curOppSkills,
+            onToggle: (val, isSel) => {
+              const nextSet = new Set(String(ef.ccOpponentSkills || "").split(/[,;]/).map(s => s.trim()).filter(Boolean));
+              if (isSel) nextSet.add(val); else nextSet.delete(val);
+              ef.ccOpponentSkills = [...nextSet].join(", ");
+              touch();
+              _renderStatblockCreator();
+            }
+          });
+          eRow.append(oppSkPills);
+        }
+      }
+
       const sumIn = _sbCreatorMakeInput("text", ef.summary || "", {
         id: `${idPrefix}EffSum_${idx}_${eIdx}`, placeholder: "Concise combat summary...", maxlength: "240"
       });
@@ -7714,6 +7915,15 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       ], ef.pillTone || "", { id: `${idPrefix}EffTone_${idx}_${eIdx}` });
       toneSel.addEventListener("change", () => { ef.pillTone = toneSel.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Pill tone", toneSel);
+
+      const handledPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffHandledBy_${idx}_${eIdx}`,
+        label: "Handled by modal (optional)",
+        options: SB_CREATOR_HANDLED_BY_OPTIONS,
+        value: ef.handledBy || "",
+        onSelect: val => { ef.handledBy = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(handledPills);
 
       const txtIn = _sbCreatorMakeInput("text", ef.text || "", {
         id: `${idPrefix}EffText_${idx}_${eIdx}`, placeholder: "Concise rule text...", maxlength: "240"

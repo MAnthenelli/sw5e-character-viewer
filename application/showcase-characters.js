@@ -427,9 +427,9 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     name: "Leia Organa",
     portraitUrl: "assets/artwork/monsters/galactic-senator.webp",
     portraitAlt: "Leia Organa portrait",
-    portraitFocalX: 24,
-    portraitFocalY: 16,
-    portraitZoom: 1.75,
+    portraitFocalX: 18,
+    portraitFocalY: 12,
+    portraitZoom: 2.1,
     portraitCardFit: "cover-crop",
     fallbackSvg: "assets/classes/scholar.svg",
     themePairing: Object.freeze({
@@ -491,7 +491,7 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
         "Galactic Basic",
         "Bothese",
         "Durese",
-        "Mon Calamarian",
+        "Mon Cal",
         "Shyriiwook"
       ]),
       toolProficiencies: Object.freeze([
@@ -544,7 +544,7 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
       approach: "Politician Pursuit",
       approaches: Object.freeze({ Scholar: "Politician Pursuit" }),
       archetypeFeatureChoices: Object.freeze({
-        "Silver Tongue (Languages)": Object.freeze(["Mon Calamarian", "Shyriiwook"]),
+        "Silver Tongue (Languages)": Object.freeze(["Mon Cal", "Shyriiwook"]),
         "Silver Tongue (Skill)": Object.freeze(["Performance"])
       }),
       speciesTraitChoices: Object.freeze({

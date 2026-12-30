@@ -10,10 +10,12 @@
 // and `resolveRuleElementChoices` recursively resolves any child Rule Elements granted by a choice.
 
 const SW5E_LANGUAGES = [
-  "Aqualish", "Bith", "Bothese", "Catharese", "Cerean", "Cheunh", "Dosh", "Durese",
-  "Ewokese", "Galactic Basic", "Gamorrese", "Gunganese", "Huttese", "Ithorian",
-  "Jawa Trade Language", "Kel Dor", "Mando'a", "Mon Calamarian", "Nautila", "Quarrenese",
-  "Rodese", "Ryl", "Shyriiwook", "Sith", "Sullustese", "Togruti", "Twi'leki", "Zabrak", "Binary"
+  "Aqualish", "Binary", "Bith", "Bothese", "Catharese", "Cerean", "Cheunh", "Devaronese",
+  "Dosh", "Dug", "Durese", "Ewokese", "Falleen", "Galactic Basic", "Gamorrese", "Geonosian",
+  "Gran", "Gungan", "Huttese", "Ithorese", "Jawaese", "Kaleesh", "Kaminoan", "Kel Dor",
+  "Mando'a", "Miralukese", "Mirialan", "Mon Cal", "Nautila", "Nikto", "Quarrenese", "Rattataki",
+  "Rodese", "Ryl", "Shyriiwook", "Sith", "Sriluurian", "Sullustese", "Togruti", "Tusken",
+  "Twi'leki", "Voss", "Zabraki"
 ];
 const SW5E_GAMING_SETS = ["Chance cubes", "Chatta-ragul set", "Dejarik set", "Kirgatz set", "Pazaak deck", "Sabacc deck"];
 const SW5E_ARTISAN_IMPLEMENTS = [
@@ -1705,7 +1707,8 @@ function previewForGrantKind(kind, optName) {
     return [meta, eqHit.description].filter(Boolean).join("\n\n");
   }
   if (typeof SW5E_LANGUAGE_RULES !== "undefined") {
-    const lKey = Object.keys(SW5E_LANGUAGE_RULES).find(k => normalizeName(k) === normalizeName(optName));
+    const canonOpt = typeof canonicalizeLanguageName === "function" ? canonicalizeLanguageName(optName) : optName;
+    const lKey = Object.keys(SW5E_LANGUAGE_RULES).find(k => normalizeName(k) === normalizeName(canonOpt));
     if (lKey) return SW5E_LANGUAGE_RULES[lKey];
   }
   if (typeof SW5E_SKILL_RULES !== "undefined") {
@@ -2632,61 +2635,26 @@ function deduceMissingSkillSources(profile, session) {
 }
 
 function openSkillProficiencyEditorModal(trigger = null, onDone = null) {
-  if (!app.character) return;
-  const { dialog, form, body, cancel, confirm } = createModalFrame("All skill proficiencies & expertise", trigger, { size: "reading" });
-  cancel.hidden = true;
-  confirm.textContent = "Done";
-
-  const renderGrid = () => {
-    body.replaceChildren();
-    const { profile, session } = app.character;
-    const tr = effectiveTraining(profile, session);
+  if (isActorBuildLocked()) return;
+  if (!app?.character) return;
+  const { profile, session } = app.character;
+  const expMinSkills = expectedClassSkillCount(profile.className) + (profile.background ? 2 : 0);
+  const modalClasses = characterClasses(profile, session);
+  const expMinExp = modalClasses.reduce((sum, c) => sum + expectedClassExpertiseCount(c.name, c.levels), 0);
+  const formatIntro = tr => {
     const profCount = Object.values(tr).filter(r => r >= 1).length;
     const expCount = Object.values(tr).filter(r => r >= 2).length;
-    const expMinSkills = expectedClassSkillCount(profile.className) + (profile.background ? 2 : 0);
-    const modalClasses = characterClasses(profile, session);
-    const expMinExp = modalClasses.reduce((sum, c) => sum + expectedClassExpertiseCount(c.name, c.levels), 0);
-
-    appendText(body, "p",
+    return (
       "Proficient: " + profCount + " (expected at least " + expMinSkills + ")" +
       (expMinExp ? " · Expertise: " + expCount + " (expected at least " + expMinExp + ")" : "") +
-      ". Manual override — tap any skill to cycle None → Proficient → Expertise."
-    ).className = "muted";
-
-    const list = appendText(body, "div", "");
-    list.className = "skillGrid skillEditorGrid";
-    for (const sk of Object.keys(skills).sort()) {
-      const rank = tr[sk] || 0;
-      const btn = appendText(list, "button", "");
-      btn.type = "button";
-      btn.className = "skillCell";
-      const left = appendText(btn, "span", "");
-      left.className = "skillEditorInfo";
-      const top = appendText(left, "span", sk);
-      top.className = "skillEditorTop";
-      if (rank === 2) appendText(top, "span", "Expertise").className = "skillTraining";
-      else if (rank === 1) appendText(top, "span", "Proficient").className = "skillTraining";
-      const subTxt = skillSummaryLine(sk);
-      if (subTxt) appendText(left, "span", subTxt).className = "pickerRowSub";
-      appendText(btn, "b", rank === 2 ? "2×" : rank === 1 ? "1×" : "—");
-      btn.addEventListener("click", () => {
-        const nextRank = (rank + 1) % 3;
-        update("Set " + sk + " to " + (nextRank === 2 ? "Expertise" : nextRank === 1 ? "Proficient" : "Not proficient"), next => {
-          next.skillOverrides = next.skillOverrides || {};
-          next.skillOverrides[sk] = nextRank;
-        });
-        renderGrid();
-      });
-    }
+      ". Choose any skill's rank (None, ½ Half, P Proficient, E Expertise) and save."
+    );
   };
-
-  renderGrid();
-  form.addEventListener("submit", e => {
-    e.preventDefault();
-    dialog.close();
-    if (onDone) onDone();
+  return _openBinderModal("openEditSkillsModalImpl", trigger, {
+    title: "All skill proficiencies & expertise",
+    formatIntro,
+    onDone
   });
-  dialog.showModal();
 }
 
 // ============================================================================
@@ -3159,7 +3127,8 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
             allowedSet.add(normalizeName(o));
             allowedSet.add(normalizeName(stripFeatPrefix(o)));
           }
-          const invalid = saved.filter(opt => !allowedSet.has(normalizeName(opt)) && !allowedSet.has(normalizeName(stripFeatPrefix(opt))));
+          const _normOpt = v => (aSpec.kind === "languages" && typeof canonicalizeLanguageName === "function") ? normalizeName(canonicalizeLanguageName(v)) : normalizeName(v);
+          const invalid = saved.filter(opt => !allowedSet.has(_normOpt(opt)) && !allowedSet.has(_normOpt(stripFeatPrefix(opt))));
           if (invalid.length) {
             items.push({
               id: "archFeatInvalid-" + normalizeName(aSpec.featureName),
@@ -4132,7 +4101,13 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
     if (bSpec.kind === "explicitTools" && Array.isArray(bSpec.options)) return bSpec.options;
     return SW5E_ALL_TOOLS;
   };
+  const bgSwapsAudit = profile?.creationProvenance?.backgroundSwaps || null;
+  const bgSlotSwapsAudit = bgSwapsAudit?.slotSwaps && typeof bgSwapsAudit.slotSwaps === "object" ? bgSwapsAudit.slotSwaps : {};
   for (const bSpec of bgSpecsAudit) {
+    const swapEntry = bgSlotSwapsAudit[bSpec.slotKey];
+    const swapCount = Array.isArray(swapEntry) ? swapEntry.filter(e => e && e.value).length : (swapEntry && swapEntry.value ? 1 : 0);
+    const effBgCount = Math.max(0, bSpec.count - swapCount);
+    if (effBgCount === 0) continue;
     const rawSaved = Array.isArray(session.backgroundChoices?.[bSpec.slotKey]) ? session.backgroundChoices[bSpec.slotKey].filter(Boolean) : [];
     const allowedPool = _bgSlotAllowedPool(bSpec);
     const allowedNorm = new Set(allowedPool.map(_choiceNorm));
@@ -4148,23 +4123,23 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
       allowFallbackTool = allowedPool.length > 0 && allowedPool.every(opt => ownedOther.has(_choiceNorm(opt)));
     }
     for (const pick of rawSaved) {
-      const np = _choiceNorm(pick);
+      const np = (catKey === "language" && typeof canonicalizeLanguageName === "function") ? _choiceNorm(canonicalizeLanguageName(pick)) : _choiceNorm(pick);
       if (seenCat.has(np)) dupPicks.push(pick);
       else seenCat.add(np);
       const validInSlot = allowedNorm.has(np) || (allowFallbackTool && fallbackAllNorm.has(np));
       if (!validInSlot) invalidPicks.push(pick);
     }
-    if (rawSaved.length > bSpec.count) {
+    if (rawSaved.length > effBgCount) {
       items.push({
         id: "bgChoiceOver-" + bSpec.slotKey,
         kind: "backgroundChoice",
         severity: "choice",
         overCap: true,
         badgeType: "overCap",
-        badgeCount: rawSaved.length - bSpec.count,
+        badgeCount: rawSaved.length - effBgCount,
         spec: bSpec,
-        title: bSpec.label + " — too many selections (" + rawSaved.length + " / " + bSpec.count + ")",
-        detail: (profile.background || "Background") + " grants only " + bSpec.count + " " + bSpec.category + (bSpec.count === 1 ? "" : "s") + " for this slot."
+        title: bSpec.label + " — too many selections (" + rawSaved.length + " / " + effBgCount + ")",
+        detail: (profile.background || "Background") + " grants only " + effBgCount + " " + bSpec.category + (effBgCount === 1 ? "" : "s") + " for this slot."
       });
     } else if (dupPicks.length) {
       items.push({
@@ -4188,8 +4163,8 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         title: bSpec.label + " — invalid selection (" + invalidPicks.join(", ") + ")",
         detail: "Selected " + bSpec.category + " is not in " + (profile.background || "Background") + "'s allowed options."
       });
-    } else if (rawSaved.length < bSpec.count) {
-      const missingCount = bSpec.count - rawSaved.length;
+    } else if (rawSaved.length < effBgCount) {
+      const missingCount = effBgCount - rawSaved.length;
       if (bSpec.category === "language" && remCustomBgLangs >= missingCount) { remCustomBgLangs -= missingCount; continue; }
       if (bSpec.category === "tool" && remCustomBgTools >= missingCount) { remCustomBgTools -= missingCount; continue; }
       items.push({
@@ -4208,6 +4183,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
     for (const [slotKey, picks] of Object.entries(session.backgroundChoices)) {
       const list = Array.isArray(picks) ? picks.filter(Boolean) : [];
       if (!list.length || bgSpecKeySet.has(slotKey)) continue;
+      if (slotKey.startsWith("tool:swap:") || slotKey.startsWith("lang:swap:")) continue;
       items.push({
         id: "bgChoiceStale-" + slotKey,
         kind: "backgroundChoiceStale",
@@ -5827,22 +5803,60 @@ function openCharacterAuditModal(trigger = null) {
         const cue = appendText(card, "div", "Active tradeoff: " + b.overPbPenaltyLabel);
         cue.className = "auditTradeoffCue is-active-tradeoff";
 
-        const row = appendText(card, "div", "");
-        row.className = "row wrap";
-        const btn = appendText(row, "button", "Manage traits");
-        btn.type = "button";
-        btn.dataset.auditAction = "manageOverPbTraits";
-        btn.dataset.companionId = entry.companionId;
-        btn.setAttribute("aria-haspopup", "dialog");
-        btn.addEventListener("click", ev => {
-          const trig = ev.currentTarget;
-          _ensureCompanionsModuleLoaded().then(() => {
-            if (typeof openCompanionTraitPickerModal === "function") {
-              openCompanionTraitPickerModal(entry.companionId, trig, { onClose: () => renderAuditBody(cardId) });
-            }
+        if (!isActorBuildLocked()) {
+          const row = appendText(card, "div", "");
+          row.className = "row wrap";
+          const btn = appendText(row, "button", "Manage traits");
+          btn.type = "button";
+          btn.dataset.auditAction = "manageOverPbTraits";
+          btn.dataset.companionId = entry.companionId;
+          btn.setAttribute("aria-haspopup", "dialog");
+          btn.addEventListener("click", ev => {
+            const trig = ev.currentTarget;
+            _ensureCompanionsModuleLoaded().then(() => {
+              if (typeof openCompanionTraitPickerModal === "function") {
+                openCompanionTraitPickerModal(entry.companionId, trig, { onClose: () => renderAuditBody(cardId) });
+              }
+            });
           });
+        }
+      }
+    };
+
+    const renderRespecJumpCard = () => {
+      if (profile.isStatblock || isActorBuildLocked()) return;
+      const jumpCard = appendText(body, "div", "");
+      jumpCard.className = "auditCard is-info";
+      jumpCard.id = "auditRespecJumpCard";
+      const jHead = appendText(jumpCard, "div", "");
+      jHead.className = "auditCardHead";
+      appendText(jHead, "strong", "Targeted respec & creation choices");
+      const jBadge = appendText(jHead, "span", "Jump");
+      jBadge.className = "auditBadge is-info";
+      appendText(jumpCard, "p", "Adjust abilities, starting gear and Hit Points, feat pool mode, multiclass picks, or background without resetting your character.").className = "muted";
+      const chips = appendText(jumpCard, "div", "");
+      chips.className = "directChips";
+      const jumps = [
+        { id: "auditJumpAbilitiesBtn", label: "Edit abilities", fnName: "openAbilityAllocationModal" },
+        { id: "auditJumpGearHpBtn", label: "Starting gear & HP", fnName: "openStartingGearHpModal" },
+        { id: "auditJumpCreationChoicesBtn", label: "Creation choices", fnName: "openCreationChoicesModal" },
+        { id: "auditJumpBackgroundBtn", label: "Change background", fnName: "openChangeBackgroundModal" },
+        { id: "auditJumpClassesBtn", label: "Edit classes", fnName: "openEditClassesModal" }
+      ];
+      for (const j of jumps) {
+        const fn = globalThis[j.fnName];
+        if (typeof fn !== "function") continue;
+        const btn = appendText(chips, "button", j.label);
+        btn.type = "button";
+        btn.id = j.id;
+        btn.dataset.auditJump = j.fnName;
+        btn.setAttribute("aria-haspopup", "dialog");
+        btn.addEventListener("click", () => {
+          dialog.close();
+          fn(trigger);
         });
       }
+      if (!chips.childElementCount) jumpCard.remove();
     };
 
     if (!items.length) {
@@ -5851,6 +5865,7 @@ function openCharacterAuditModal(trigger = null) {
       appendText(doneCard, "strong", "Character sheet is ready");
       appendText(doneCard, "p", "No missing features, archetypes, or unresolved choices were detected.").className = "muted";
       renderLegalOverPbCards();
+      renderRespecJumpCard();
       restoreAuditFocus();
       return;
     }
@@ -6298,6 +6313,7 @@ function openCharacterAuditModal(trigger = null) {
       }
     }
     renderLegalOverPbCards();
+    renderRespecJumpCard();
     restoreAuditFocus();
   };
 

@@ -360,7 +360,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Gain 1d12 + {berserkerLevel} temporary HP (1/SR).",
+        "summary": "Gain 1d12 + {berserkerLevel} temporary HP (once per Short Rest).",
         "when": {
           "minLevel": 10,
           "choice": "Customized Armor: Defensive Field"
@@ -446,7 +446,7 @@ const SW5E_ARCHETYPES = [
           "name": "Integrated Sonar",
           "note": "Notice power-hidden secret doors"
         },
-        "summary": "Gain the benefits of the True Sight force power (truesight 120 ft & notice power-hidden secret doors) for 1 hour (1/SR).",
+        "summary": "Gain the benefits of the True Sight force power (truesight 120 ft & notice power-hidden secret doors) for 1 hour (once per Short Rest).",
         "when": {
           "minLevel": 10,
           "choice": "Customized Armor: Integrated Sonar"
@@ -725,6 +725,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateActor": "self",
+        "delegateWeaponScope": "ranged",
         "triggerEvent": "onHit",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "retaliate",
@@ -2195,6 +2197,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "triggerEvent": "onMiss",
         "attackerOnly": true,
         "ownTurnOnly": true,
@@ -2299,6 +2302,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "ownTurnOnly": true,
         "maxRangeFeet": 5,
         "aoe": {
@@ -2480,6 +2484,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "triggerEvent": "onTakeDamage",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "retaliate",
@@ -3102,7 +3107,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Charge up to twice your speed (no opportunity attacks); creatures within 5 ft make Strength or Dexterity save (DC {dcSTR}; smaller have disadvantage) or take {strMod} + {rageDamage} damage and 5-ft push; free melee attack (+{berserkerLevel} damage) at end (1/SR).",
+        "summary": "Charge up to twice your speed (no opportunity attacks); creatures within 5 ft make Strength or Dexterity save (DC {dcSTR}; smaller have disadvantage) or take {strMod} + {rageDamage} damage and 5-ft push; free melee attack (+{berserkerLevel} damage) at end (once per Short Rest).",
         "when": {
           "minLevel": 14
         },
@@ -6323,7 +6328,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "way_of_suggestion_subtle_presence",
           "label": "Subtle Presence",
-          "summary": "Focus the Force for 10 minutes to activate Cloak of Fright, Cloak of Invisibility, or Cloak of Memory (1/LR each; Force DC {forceDC}).",
+          "summary": "Focus the Force for 10 minutes to activate Cloak of Fright, Cloak of Invisibility, or Cloak of Memory (once per Long Rest each; Force DC {forceDC}).",
           "exclusive": false,
           "sourceName": "Subtle Presence"
         }
@@ -6377,7 +6382,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "way_of_suggestion_subtle_presence",
           "label": "Subtle Presence",
-          "summary": "Focus the Force for 10 minutes to activate Cloak of Fright, Cloak of Invisibility, or Cloak of Memory (1/LR each; Force DC {forceDC}).",
+          "summary": "Focus the Force for 10 minutes to activate Cloak of Fright, Cloak of Invisibility, or Cloak of Memory (once per Long Rest each; Force DC {forceDC}).",
           "exclusive": false,
           "sourceName": "Subtle Presence"
         }
@@ -6438,7 +6443,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "way_of_suggestion_subtle_presence",
           "label": "Subtle Presence",
-          "summary": "Focus the Force for 10 minutes to activate Cloak of Fright, Cloak of Invisibility, or Cloak of Memory (1/LR each; Force DC {forceDC}).",
+          "summary": "Focus the Force for 10 minutes to activate Cloak of Fright, Cloak of Invisibility, or Cloak of Memory (once per Long Rest each; Force DC {forceDC}).",
           "exclusive": false,
           "sourceName": "Subtle Presence"
         }
@@ -7197,8 +7202,23 @@ const SW5E_ARCHETYPES = [
         "title": "My Ally is the Force",
         "text": "Manipulate Gargantuan or smaller creatures with force powers and Way of Telekinetics features; increase push or pull distance of your force powers by +20 ft.",
         "castingScope": {
-          "powerType": "Force"
+          "powerType": "Force",
+          "hasForcedMove": true
         },
+        "when": {
+          "minLevel": 18
+        }
+      },
+      {
+        "type": "castingModifier",
+        "kind": "note",
+        "label": "My Ally is the Force",
+        "text": "Manipulate Gargantuan or smaller creatures with force powers and Way of Telekinetics features; increase push or pull distance of your force powers by +20 ft.",
+        "castingScope": {
+          "powerType": "Force",
+          "hasForcedMove": true
+        },
+        "forcedMoveBonusFeet": 20,
         "when": {
           "minLevel": 18
         }
@@ -8470,6 +8490,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": [
           "onActionUse",
           "onPowerCast"
@@ -8793,6 +8814,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onPowerCast",
         "triggerScope": "techPower",
         "attackerOnly": true,
@@ -8815,6 +8837,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onPowerCast",
         "triggerScope": "techPower",
         "attackerOnly": true,
@@ -14238,7 +14261,7 @@ const SW5E_ARCHETYPES = [
         "surface": "rests",
         "restKind": "long",
         "title": "Modified Tinkercannon",
-        "text": "During a long rest, you can modify your Tinker's implements into a tinkercannon ({engineerModSlots} overrides/LR; restores all expended overrides and resets any over-proficiency-bonus max Tech Points reduction).",
+        "text": "During a long rest, you can modify your Tinker's implements into a tinkercannon ({engineerModSlots} overrides per Long Rest; restores all expended overrides and resets any over-proficiency-bonus max Tech Points reduction).",
         "when": {
           "minLevel": 3
         }
@@ -14349,7 +14372,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "casting",
         "title": "Modified Tinkercannon",
-        "text": "1st-level+ tech casts while wielding your tinkercannon risk an Unstable Engineering Surge on a d20 roll of 1 ({engineerModSlots} overrides/LR to reroll d100; −1 max Tech Points per override over {prof}).",
+        "text": "1st-level+ tech casts while wielding your tinkercannon risk an Unstable Engineering Surge on a d20 roll of 1 ({engineerModSlots} overrides per Long Rest to reroll d100; −1 max Tech Points per override over {prof}).",
         "castingScope": {
           "powerType": "tech",
           "minLevel": 1
@@ -14363,7 +14386,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "casting",
         "title": "Modified Tinkercannon",
-        "text": "1st-level+ tech casts while wielding your tinkercannon risk an Unstable Engineering Surge on a d20 roll of 1 ({engineerModSlots} overrides/LR to reroll d100 and choose either total via Experimental Overrides; −1 max Tech Points per override over {prof}).",
+        "text": "1st-level+ tech casts while wielding your tinkercannon risk an Unstable Engineering Surge on a d20 roll of 1 ({engineerModSlots} overrides per Long Rest to reroll d100 and choose either total via Experimental Overrides; −1 max Tech Points per override over {prof}).",
         "castingScope": {
           "powerType": "tech",
           "minLevel": 1
@@ -15196,6 +15219,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onMiss",
         "attackerOnly": true,
         "ownTurnOnly": true,
@@ -15864,6 +15888,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "modifiesActions": [
           "Two-Weapon Fighting",
           "Double-Weapon Fighting"
@@ -16347,7 +16372,7 @@ const SW5E_ARCHETYPES = [
         "modifiesActions": [
           "Attack"
         ],
-        "text": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (2/SR; treated as enhanced for overcoming resistance and immunity) to apply a known Ammunition Enhancement (save DC {dcDEX}).",
+        "text": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (2 per Short Rest; treated as enhanced for overcoming resistance and immunity) to apply a known Ammunition Enhancement (save DC {dcDEX}).",
         "when": {
           "minLevel": 3
         },
@@ -17880,6 +17905,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "self",
+        "delegateActor": "self",
         "triggerEvent": "onHit",
         "reactionPhase": "preDamage",
         "reactionModifierKind": "acBoost",
@@ -19192,6 +19218,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onCrit",
         "reactionPhase": "damagePhase",
         "attackerOnly": true,
@@ -19642,7 +19669,7 @@ const SW5E_ARCHETYPES = [
             "anchor": "endOfOwnTurn"
           }
         },
-        "summary": "Gain advantage on all weapon attack rolls until the end of your current turn and gain 5 temporary hit points (3/LR).",
+        "summary": "Gain advantage on all weapon attack rolls until the end of your current turn and gain 5 temporary hit points (3 per Long Rest).",
         "when": {
           "minLevel": 3,
           "maxLevel": 9
@@ -19679,7 +19706,7 @@ const SW5E_ARCHETYPES = [
             "anchor": "endOfOwnTurn"
           }
         },
-        "summary": "Gain advantage on all weapon attack rolls until the end of your current turn and gain 10 temporary hit points (3/LR; regain 1 on initiative if 0).",
+        "summary": "Gain advantage on all weapon attack rolls until the end of your current turn and gain 10 temporary hit points (3 per Long Rest; regain 1 on initiative if 0).",
         "when": {
           "minLevel": 10,
           "maxLevel": 14
@@ -19716,7 +19743,7 @@ const SW5E_ARCHETYPES = [
             "anchor": "endOfOwnTurn"
           }
         },
-        "summary": "Gain advantage on all weapon attack rolls until the end of your current turn and gain 15 temporary hit points (3/LR; regain 1 on initiative if 0).",
+        "summary": "Gain advantage on all weapon attack rolls until the end of your current turn and gain 15 temporary hit points (3 per Long Rest; regain 1 on initiative if 0).",
         "when": {
           "minLevel": 15
         },
@@ -19816,6 +19843,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "modifiesActions": [
           "Attack"
         ],
@@ -19848,7 +19876,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "When reduced to 0 hit points, delay falling unconscious and immediately take an extra turn (taking damage still causes death saving throw failures; fall unconscious when the extra turn ends if still at 0 hit points; 1/LR).",
+        "summary": "When reduced to 0 hit points, delay falling unconscious and immediately take an extra turn (taking damage still causes death saving throw failures; fall unconscious when the extra turn ends if still at 0 hit points; once per Long Rest).",
         "when": {
           "minLevel": 18
         },
@@ -20503,7 +20531,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "totem_specialist_invoke_bonus",
           "label": "Invoke Totem",
-          "summary": "Invoke one of your affixed bonus-action totems (1/SR each; 2/SR at 15th level).",
+          "summary": "Invoke one of your affixed bonus-action totems (once per Short Rest each; 2 per Short Rest at 15th level).",
           "exclusive": false,
           "sourceName": "Totem Creation"
         }
@@ -20636,7 +20664,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "totem_specialist_invoke_reaction",
           "label": "Invoke Totem",
-          "summary": "Invoke one of your affixed reaction totems (1/SR each; 2/SR at 15th level).",
+          "summary": "Invoke one of your affixed reaction totems (once per Short Rest each; 2 per Short Rest at 15th level).",
           "exclusive": false,
           "sourceName": "Totem Creation"
         }
@@ -20708,7 +20736,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "totem_specialist_invoke_reaction",
           "label": "Invoke Totem",
-          "summary": "Invoke one of your affixed reaction totems (1/SR each; 2/SR at 15th level).",
+          "summary": "Invoke one of your affixed reaction totems (once per Short Rest each; 2 per Short Rest at 15th level).",
           "exclusive": false,
           "sourceName": "Totem Creation"
         }
@@ -20799,7 +20827,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "totem_specialist_invoke_bonus",
           "label": "Invoke Totem",
-          "summary": "Invoke one of your affixed bonus-action totems (1/SR each; 2/SR at 15th level).",
+          "summary": "Invoke one of your affixed bonus-action totems (once per Short Rest each; 2 per Short Rest at 15th level).",
           "exclusive": false,
           "sourceName": "Totem Creation"
         }
@@ -21010,7 +21038,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "totem_specialist_invoke_bonus",
           "label": "Invoke Totem",
-          "summary": "Invoke one of your affixed bonus-action totems (1/SR each; 2/SR at 15th level).",
+          "summary": "Invoke one of your affixed bonus-action totems (once per Short Rest each; 2 per Short Rest at 15th level).",
           "exclusive": false,
           "sourceName": "Totem Creation"
         }
@@ -21081,7 +21109,7 @@ const SW5E_ARCHETYPES = [
           },
           "note": "Triples carry capacity if already doubled; ends if Incapacitated or killed"
         },
-        "summary": "For 1 minute (ends if incapacitated or killed): carrying capacity doubles (triples if already doubled), advantage on Strength checks and Strength saving throws, and +1d6 extra weapon damage (may also invoke a totem as part of this bonus action; 2/LR).",
+        "summary": "For 1 minute (ends if incapacitated or killed): carrying capacity doubles (triples if already doubled), advantage on Strength checks and Strength saving throws, and +1d6 extra weapon damage (may also invoke a totem as part of this bonus action; 2 per Long Rest).",
         "when": {
           "minLevel": 3,
           "maxLevel": 9
@@ -21114,7 +21142,7 @@ const SW5E_ARCHETYPES = [
           },
           "note": "Triples carry capacity if already doubled; ends if Incapacitated or killed"
         },
-        "summary": "For 1 minute (ends if incapacitated or killed): carrying capacity doubles (triples if already doubled), advantage on Strength checks and Strength saving throws, and +1d8 extra weapon damage (may also invoke a totem as part of this bonus action; 2/LR).",
+        "summary": "For 1 minute (ends if incapacitated or killed): carrying capacity doubles (triples if already doubled), advantage on Strength checks and Strength saving throws, and +1d8 extra weapon damage (may also invoke a totem as part of this bonus action; 2 per Long Rest).",
         "when": {
           "minLevel": 10,
           "maxLevel": 17
@@ -21148,7 +21176,7 @@ const SW5E_ARCHETYPES = [
           },
           "note": "Triples carry capacity if already doubled; shared with 1 ally (60 ft); ends for both if Incapacitated or killed"
         },
-        "summary": "For 1 minute: carrying capacity doubles/triples, advantage on Strength checks and Strength saving throws, and +1d8 extra weapon damage; also share with 1 willing visible creature within 60 feet (may invoke a totem as part of this bonus action; 2/LR).",
+        "summary": "For 1 minute: carrying capacity doubles/triples, advantage on Strength checks and Strength saving throws, and +1d8 extra weapon damage; also share with 1 willing visible creature within 60 feet (may invoke a totem as part of this bonus action; 2 per Long Rest).",
         "when": {
           "minLevel": 18
         },
@@ -22247,6 +22275,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "aoe": {
           "shape": "radius",
           "size": 5,
@@ -22536,6 +22565,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "triggerEvent": "onMiss",
         "triggerScope": "meleeWeapon",
         "attackerOnly": true,
@@ -23379,6 +23409,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "utility",
         "targetScope": "self",
+        "delegateActor": "self",
         "triggerEvent": "onTakeDamage",
         "triggerScope": "melee",
         "reactionPhase": "damagePhase",
@@ -24702,6 +24733,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onAttack",
         "reactionPhase": "preDamage",
         "reactionModifierKind": "imposeDisadvantage",
@@ -24929,6 +24961,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "modifiesActions": [
           "Opportunity Attack"
         ],
@@ -28853,6 +28886,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "modifiesActions": [
           "Attack"
         ],
@@ -29690,6 +29724,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateActor": "self",
+        "delegateWeaponScope": "unarmed",
         "triggerEvent": "onMiss",
         "triggerScope": "melee",
         "reactionPhase": "preDamage",
@@ -33282,6 +33318,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "unarmed",
         "modifiesActions": [
           "Disengage"
         ],
@@ -34731,6 +34768,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "triggerEvent": "onRollInitiative",
         "cost": {
           "pool": "resource",
@@ -34878,6 +34916,30 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcDEX}",
+          "options": [
+            {
+              "id": "hinder",
+              "label": "Hinder",
+              "riderIndex": 0
+            },
+            {
+              "id": "pilfer",
+              "label": "Pilfer",
+              "riderIndex": 1
+            },
+            {
+              "id": "tumble",
+              "label": "Tumble",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -34997,6 +35059,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onFall",
         "riders": [
           {
@@ -35515,6 +35578,33 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "options": [
+            {
+              "id": "fortifying-strike",
+              "label": "Fortifying Strike",
+              "riderIndex": 0,
+              "rollsForgoneDice": true,
+              "allyEffect": true
+            },
+            {
+              "id": "reaffirming-strike",
+              "label": "Reaffirming Strike",
+              "riderIndex": 1,
+              "allyEffect": true
+            },
+            {
+              "id": "bolstering-strike",
+              "label": "Bolstering Strike",
+              "riderIndex": 2,
+              "allyEffect": true
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "oncePerTurn",
@@ -35564,6 +35654,19 @@ const SW5E_ARCHETYPES = [
         "modifiesActions": [
           "Attack"
         ],
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "all",
+          "minSourceDice": 1,
+          "options": [
+            {
+              "id": "open-opportunity",
+              "label": "Open Opportunity",
+              "riderIndex": 0,
+              "allyEffect": true
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -35626,6 +35729,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",
+        "delegateActor": "ally",
         "auraRadius": "60 ft.",
         "triggerEvent": "onHit",
         "triggerScope": "attack",
@@ -35749,6 +35853,31 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "unarmed"
+        },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcSTR}",
+          "targetRequirement": "grappledBySelf",
+          "options": [
+            {
+              "id": "constrict",
+              "label": "Constrict",
+              "riderIndex": 0
+            },
+            {
+              "id": "disarm",
+              "label": "Disarm",
+              "riderIndex": 1
+            },
+            {
+              "id": "hip-toss",
+              "label": "Hip Toss",
+              "riderIndex": 2
+            }
+          ]
         },
         "riders": [
           {
@@ -36011,6 +36140,30 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcDEX}",
+          "options": [
+            {
+              "id": "blinding-shot",
+              "label": "Blinding Shot",
+              "riderIndex": 0
+            },
+            {
+              "id": "brutal-shot",
+              "label": "Brutal Shot",
+              "riderIndex": 1
+            },
+            {
+              "id": "hampering-shot",
+              "label": "Hampering Shot",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -36118,6 +36271,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "triggerEvent": "onMiss",
         "triggerScope": "rangedWeapon",
         "attackerOnly": true,
@@ -36166,6 +36320,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "triggerEvent": "onFirstTurn",
         "targetMultiplier": 6
       },
@@ -36307,6 +36462,35 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
+        },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcDEX}",
+          "options": [
+            {
+              "id": "priming-attack",
+              "label": "Priming Attack",
+              "riderIndex": 0,
+              "saveAbilityChoices": [
+                "Dexterity",
+                "Constitution",
+                "Wisdom"
+              ]
+            },
+            {
+              "id": "target-assessment",
+              "label": "Target Assessment",
+              "riderIndex": 1
+            },
+            {
+              "id": "vulnerable-strike",
+              "label": "Vulnerable Strike",
+              "riderIndex": 2
+            }
+          ]
         },
         "riders": [
           {
@@ -36931,6 +37115,37 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcCHA}",
+          "weaponPropertyGate": [
+            "light",
+            "finesse"
+          ],
+          "noMediumOrHeavyArmorOrShield": true,
+          "options": [
+            {
+              "id": "defensive-step",
+              "label": "Defensive Step",
+              "riderIndex": 0,
+              "rollsForgoneDice": true
+            },
+            {
+              "id": "mobile-step",
+              "label": "Mobile Step",
+              "riderIndex": 1
+            },
+            {
+              "id": "offensive-step",
+              "label": "Offensive Step",
+              "riderIndex": 2,
+              "rollsForgoneDice": true
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "oncePerTurn",
@@ -36997,6 +37212,37 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
+        },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcCHA}",
+          "weaponPropertyGate": [
+            "light",
+            "finesse"
+          ],
+          "noMediumOrHeavyArmorOrShield": true,
+          "options": [
+            {
+              "id": "defensive-step",
+              "label": "Defensive Step",
+              "riderIndex": 0,
+              "rollsForgoneDice": true
+            },
+            {
+              "id": "mobile-step",
+              "label": "Mobile Step",
+              "riderIndex": 1
+            },
+            {
+              "id": "offensive-step",
+              "label": "Offensive Step",
+              "riderIndex": 2,
+              "rollsForgoneDice": true
+            }
+          ]
         },
         "riders": [
           {
@@ -37138,6 +37384,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "aoe": {
           "shape": "radius",
           "size": 5,
@@ -37251,6 +37498,34 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "any"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormulaChoices": [
+            "{dcSTR}",
+            "{dcDEX}"
+          ],
+          "options": [
+            {
+              "id": "demoralizing-attack",
+              "label": "Demoralizing Attack",
+              "riderIndex": 0
+            },
+            {
+              "id": "diverting-attack",
+              "label": "Diverting Attack",
+              "riderIndex": 1,
+              "rollsForgoneDice": true
+            },
+            {
+              "id": "warmongers-attack",
+              "label": "Warmonger's Attack",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -37302,6 +37577,34 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "any"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormulaChoices": [
+            "{dcSTR}",
+            "{dcDEX}"
+          ],
+          "options": [
+            {
+              "id": "demoralizing-attack",
+              "label": "Demoralizing Attack",
+              "riderIndex": 0
+            },
+            {
+              "id": "diverting-attack",
+              "label": "Diverting Attack",
+              "riderIndex": 1,
+              "rollsForgoneDice": true
+            },
+            {
+              "id": "warmongers-attack",
+              "label": "Warmonger's Attack",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -37349,6 +37652,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "selfOrAllies",
         "auraRadius": "5 ft.",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "triggerEvent": "onAttack",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "retaliate"
@@ -37533,6 +37837,32 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
+        },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcDEX}",
+          "options": [
+            {
+              "id": "blade-defense",
+              "label": "Blade Defense",
+              "riderIndex": 0,
+              "rollsForgoneDice": true
+            },
+            {
+              "id": "disarming-strike",
+              "label": "Disarming Strike",
+              "riderIndex": 1
+            },
+            {
+              "id": "fancy-footwork",
+              "label": "Fancy Footwork",
+              "riderIndex": 2,
+              "rollsForgoneDice": true
+            }
+          ]
         },
         "riders": [
           {
@@ -38520,6 +38850,31 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcINT}",
+          "targetRequirement": "appropriatePhysiology",
+          "options": [
+            {
+              "id": "bleeding-wound",
+              "label": "Bleeding Wound",
+              "riderIndex": 0
+            },
+            {
+              "id": "crippling-pain",
+              "label": "Crippling Pain",
+              "riderIndex": 1
+            },
+            {
+              "id": "hampering-shot",
+              "label": "Hampering Shot",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -38755,6 +39110,31 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcCHA}",
+          "targetRequirement": "within15ft",
+          "options": [
+            {
+              "id": "brutal-hit",
+              "label": "Brutal Hit",
+              "riderIndex": 0
+            },
+            {
+              "id": "low-blow",
+              "label": "Low Blow",
+              "riderIndex": 1
+            },
+            {
+              "id": "shank-shot",
+              "label": "Shank Shot",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -38827,6 +39207,31 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
+        },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcCHA}",
+          "targetRequirement": "within15ft",
+          "options": [
+            {
+              "id": "brutal-hit",
+              "label": "Brutal Hit",
+              "riderIndex": 0
+            },
+            {
+              "id": "low-blow",
+              "label": "Low Blow",
+              "riderIndex": 1
+            },
+            {
+              "id": "shank-shot",
+              "label": "Shank Shot",
+              "riderIndex": 2
+            }
+          ]
         },
         "riders": [
           {
@@ -39296,6 +39701,30 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcINT}",
+          "options": [
+            {
+              "id": "envenomed-art",
+              "label": "Envenomed Art",
+              "riderIndex": 0
+            },
+            {
+              "id": "hallucinatory-art",
+              "label": "Hallucinatory Art",
+              "riderIndex": 1
+            },
+            {
+              "id": "vanishing-art",
+              "label": "Vanishing Art",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -39559,6 +39988,36 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcDEX}",
+          "options": [
+            {
+              "id": "disarming-shot",
+              "label": "Disarming Shot",
+              "riderIndex": 0
+            },
+            {
+              "id": "penetrating-shot",
+              "label": "Penetrating Shot",
+              "riderIndex": 1,
+              "secondaryTarget": {
+                "count": 1,
+                "rangeFeet": 15,
+                "attackCompare": "originalRoll",
+                "lineBehindTarget": true
+              }
+            },
+            {
+              "id": "suppressive-shot",
+              "label": "Suppressive Shot",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -39622,6 +40081,36 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",
+        "diceTradeoff": {
+          "sourcePool": "sneakAttack",
+          "mode": "fixed",
+          "forgoDiceCount": 2,
+          "minSourceDice": 2,
+          "dcFormula": "{dcDEX}",
+          "options": [
+            {
+              "id": "disarming-shot",
+              "label": "Disarming Shot",
+              "riderIndex": 0
+            },
+            {
+              "id": "penetrating-shot",
+              "label": "Penetrating Shot",
+              "riderIndex": 1,
+              "secondaryTarget": {
+                "count": 1,
+                "rangeFeet": 15,
+                "attackCompare": "originalRoll",
+                "lineBehindTarget": true
+              }
+            },
+            {
+              "id": "suppressive-shot",
+              "label": "Suppressive Shot",
+              "riderIndex": 2
+            }
+          ]
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -39689,6 +40178,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "triggerEvent": [
           "onAttack",
           "onSave"
@@ -39718,6 +40208,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "modifiesActions": [
           "Attack"
         ],
@@ -41416,6 +41907,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "triggerEvent": "onPowerCast",
         "triggerScope": "forcePower",
         "cadence": "unlimited",
@@ -43087,6 +43579,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateActor": "self",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onAttack",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "retaliate"
@@ -43142,7 +43636,8 @@ const SW5E_ARCHETYPES = [
           "minLevel": 17
         },
         "resolutionKind": "targeted",
-        "targetScope": "allies"
+        "targetScope": "allies",
+        "delegateActor": "ally"
       }
     ],
     "source": "Player's Handbook",
@@ -44652,6 +45147,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateActor": "self+companion",
+        "delegateWeaponScope": "any",
         "cadence": "unlimited",
         "triggerEvent": "onPowerCast",
         "modifiesActions": [
@@ -45599,6 +46096,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onAttack",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "retaliate"
@@ -45621,6 +46119,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "modifiesActions": [
           "Attack"
         ],
@@ -45691,6 +46190,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "aoe": {
           "shape": "radius",
           "size": 10,
@@ -45713,6 +46213,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "aoe": {
           "shape": "radius",
           "size": 5,
@@ -47375,7 +47876,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "mechanist_potent_tech",
           "label": "Potent Tech",
-          "summary": "Touch yourself or an ally: grant +1d3 to attack rolls and ability checks for 10 minutes (1/SR per creature), or restore 1d4 Tech Points (1/LR per creature).",
+          "summary": "Touch yourself or an ally: grant +1d3 to attack rolls and ability checks for 10 minutes (once per Short Rest per creature), or restore 1d4 Tech Points (once per Long Rest per creature).",
           "exclusive": false,
           "sourceName": "Potent Tech"
         }
@@ -47422,7 +47923,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "mechanist_potent_tech",
           "label": "Potent Tech",
-          "summary": "Touch yourself or an ally: grant +1d3 to attack rolls and ability checks for 10 minutes (1/SR per creature), or restore 1d4 Tech Points (1/LR per creature).",
+          "summary": "Touch yourself or an ally: grant +1d3 to attack rolls and ability checks for 10 minutes (once per Short Rest per creature), or restore 1d4 Tech Points (once per Long Rest per creature).",
           "exclusive": false,
           "sourceName": "Potent Tech"
         }
@@ -48118,6 +48619,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "allies",
+        "delegateActor": "ally",
         "triggerEvent": "onActionUse",
         "modifiesActions": [
           "Attack"
@@ -48546,6 +49048,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onSave",
         "reactionPhase": "preDamage",
         "reactionModifierKind": "saveModifier",
@@ -48613,6 +49116,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "attackerOnly": true,
         "modifiesActions": [
           "Attack"
@@ -49544,7 +50048,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "triage_experimental_infusion",
           "label": "Experimental Infusion",
-          "summary": "When targeting a creature with Ranger's Quarry, apply Adrenaline/Tranquilizer, Focus/Dizziness, or Toughen/Weaken (1/SR each; Tech DC {techDC}).",
+          "summary": "When targeting a creature with Ranger's Quarry, apply Adrenaline/Tranquilizer, Focus/Dizziness, or Toughen/Weaken (once per Short Rest each; Tech DC {techDC}).",
           "exclusive": false,
           "sourceName": "Experimental Infusion"
         }
@@ -49579,7 +50083,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "triage_experimental_infusion",
           "label": "Experimental Infusion",
-          "summary": "When targeting a creature with Ranger's Quarry, apply Adrenaline/Tranquilizer, Focus/Dizziness, or Toughen/Weaken (1/SR each; Tech DC {techDC}).",
+          "summary": "When targeting a creature with Ranger's Quarry, apply Adrenaline/Tranquilizer, Focus/Dizziness, or Toughen/Weaken (once per Short Rest each; Tech DC {techDC}).",
           "exclusive": false,
           "sourceName": "Experimental Infusion"
         }
@@ -49632,7 +50136,7 @@ const SW5E_ARCHETYPES = [
         "actionGroup": {
           "id": "triage_experimental_infusion",
           "label": "Experimental Infusion",
-          "summary": "When targeting a creature with Ranger's Quarry, apply Adrenaline/Tranquilizer, Focus/Dizziness, or Toughen/Weaken (1/SR each; Tech DC {techDC}).",
+          "summary": "When targeting a creature with Ranger's Quarry, apply Adrenaline/Tranquilizer, Focus/Dizziness, or Toughen/Weaken (once per Short Rest each; Tech DC {techDC}).",
           "exclusive": false,
           "sourceName": "Experimental Infusion"
         }
@@ -50138,6 +50642,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateActor": "spirit",
+        "delegateWeaponScope": "melee",
         "modifiesActions": [
           "Attack"
         ]
@@ -50674,6 +51180,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "triggerEvent": "onDamage",
         "triggerScope": "any",
         "ownTurnOnly": true,
@@ -55198,6 +55705,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "melee",
         "triggerEvent": "onAttack",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "retaliate"
@@ -55314,6 +55822,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "nextAttackMod": {
           "trigger": "onUse",
           "target": "selfAgainstTarget",
@@ -55595,6 +56104,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "allies",
+        "delegateActor": "ally",
         "auraRadius": "30 ft.",
         "modifiesActions": [
           "Help"
@@ -55616,6 +56126,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "allies",
+        "delegateActor": "ally",
         "auraRadius": "30 ft.",
         "modifiesActions": [
           "Help"

@@ -2979,7 +2979,8 @@ function _syncTopFeedbackUndoAndAudit(character) {
   setupBtn.hidden = !pending.length;
   if (pending.length) {
    setupBtn.textContent = "Setup · " + pending.length;
-   setupBtn.title = pending.length + " missing feature" + (pending.length === 1 ? "" : "s") + " or unresolved choice" + (pending.length === 1 ? "" : "s");
+   setupBtn.removeAttribute("title");
+   setupBtn.setAttribute("aria-label", "Setup: " + pending.length + " missing feature" + (pending.length === 1 ? "" : "s") + " or unresolved choice" + (pending.length === 1 ? "" : "s"));
   } else if (character && !character.profile?.isStatblock && _appMode !== "gm" && typeof auditCharacterCompleteness !== "function") {
    scheduleBackgroundCharacterAuditLoad(character);
   }
@@ -2995,7 +2996,8 @@ function _syncTopFeedbackUndoAndAudit(character) {
    if (!button) continue;
    if (id === "undo") button.hidden = !gmStack.length;
    button.disabled = !gmStack.length;
-   button.title = gmStack.length ? "Undo · " + gmStack.at(-1).label : "Undo";
+   button.removeAttribute("title");
+   button.setAttribute("aria-label", gmStack.length ? "Undo: " + gmStack.at(-1).label : "Undo last action");
   }
   return;
  }
@@ -3007,7 +3009,8 @@ function _syncTopFeedbackUndoAndAudit(character) {
    if (_reentryOverlay) button.hidden = true;
   }
   button.disabled = _reentryOverlay || !app.history.length;
-  button.title = app.history.length ? "Undo · " + app.history.at(-1).label : "Undo";
+  button.removeAttribute("title");
+  button.setAttribute("aria-label", app.history.length ? "Undo: " + app.history.at(-1).label : "Undo last action");
  }
 }
 function _renderPartialInner(character, scope) {
@@ -3281,6 +3284,7 @@ function _renderInner(scope = null) {
  _renderStats.panels.binder++;
  const binderHeaderMeta = getElementById("binderHeaderMeta");
  if (binderHeaderMeta) binderHeaderMeta.textContent = _formatBinderHeaderMeta(profile, session);
+ _renderBinderPrereqHeaderLink(profile, isPrerequisitesDisabled(profile, session));
  const anyCatalogOpen = Boolean(
   getElementById("itemCatalog")?.open || getElementById("featCatalog")?.open ||
   getElementById("powerCatalog")?.open || getElementById("optionCatalog")?.open
@@ -3291,7 +3295,6 @@ function _renderInner(scope = null) {
   if (characterChanged) {
    setBinderOpen(false, { silent: true, skipPersist: true, skipRender: true });
   }
-  _renderBinderPrereqBar(profile, session);
   renderStatblockBinder(profile, session);
   _syncBinderTabBadges(profile, session);
   if (powersGroup) {
@@ -3355,19 +3358,7 @@ function _formatBinderHeaderMeta(profile, session) {
  const featCount = (session?.feats || []).length;
  parts.push(itemCount + (itemCount === 1 ? " item" : " items"));
  parts.push(featCount + (featCount === 1 ? " feat" : " feats"));
- if (isPrerequisitesDisabled(profile, session)) {
-  parts.push("Prereqs bypassed");
- }
  return parts.join(" · ");
-}
-const BINDER_PREREQ_TAB_IDS = new Set(["classTab","archetypeTab","forcePowerTab","techPowerTab","maneuversTab","fightingStylesTab","fightingMasteriesTab","lightsaberFormsTab","featTab"]);
-function _syncBinderPrereqBarVisibility(selTab = null) {
- const bar = getElementById("binderPrereqBar");
- if (!bar) return;
- const p = app?.character?.profile;
- if (!p || p.isStatblock) { bar.hidden = true; return; }
- const id = (selTab || getElementById("binderNav")?.querySelector('button[role="tab"][aria-selected="true"]'))?.id || "";
- bar.hidden = Boolean(id && !BINDER_PREREQ_TAB_IDS.has(id));
 }
 function _renderBinderPrereqHeaderLink(profile, bypass) {
  const lead = document.querySelector("#binderDetails .binderHeaderLead");
@@ -3390,75 +3381,6 @@ function _renderBinderPrereqHeaderLink(profile, bypass) {
  link.hidden = false;
  link.className = "headingTrigger binderPrereqHeaderLink" + (bypass ? " is-bypassed" : "");
  link.textContent = bypass ? "Prereqs: Bypassed" : "Prereqs: RAW";
-}
-function _renderBinderPrereqBar(profile, session) {
- const body = getElementById("binderBody");
- if (!body) return;
- let bar = getElementById("binderPrereqBar");
- if (!profile || profile.isStatblock) {
-  if (bar) bar.hidden = true;
-  _renderBinderPrereqHeaderLink(profile, false);
-  return;
- }
- if (!bar) {
-  bar = document.createElement("div");
-  bar.id = "binderPrereqBar";
-  bar.className = "prereqOverrideBar";
-  const layout = body.querySelector(".binderLayout");
-  if (layout) body.insertBefore(bar, layout);
-  else body.prepend(bar);
- }
- _syncBinderPrereqBarVisibility();
- const globalIgnore = Boolean(getGlobalRules()?.ignorePrerequisites);
- const charOv = normalizeIgnorePrerequisitesOverride(session?.ignorePrerequisites);
- const selectedKey = charOv === true ? "true" : (charOv === false ? "false" : "inherit");
- const effectiveBypass = isPrerequisitesDisabled(profile, session);
- bar.replaceChildren();
- const lead = document.createElement("div");
- lead.className = "prereqOverrideLead";
- const lbl = document.createElement("span");
- lbl.id = "binderPrereqLabel";
- lbl.className = "prereqOverrideLabel";
- lbl.textContent = "Prerequisites";
- const status = document.createElement("span");
- status.id = "binderPrereqStatus";
- status.className = "prereqOverrideStatus" + (effectiveBypass ? " is-bypassed" : " muted");
- status.textContent = effectiveBypass ? "Bypassed" : "Enforce RAW";
- lead.append(lbl, status);
- const grp = document.createElement("div");
- grp.className = "abilityModeToggle prereqOverrideToggle";
- grp.setAttribute("role", "group");
- grp.setAttribute("aria-labelledby", "binderPrereqLabel");
- const opts = [
-  { key: "inherit", label: "Use global (" + (globalIgnore ? "Bypass" : "RAW") + ")", val: null },
-  { key: "true", label: "Bypass", val: true },
-  { key: "false", label: "Enforce RAW", val: false }
- ];
- for (const o of opts) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "abilityModeBtn" + (selectedKey === o.key ? " is-active" : "");
-  btn.dataset.binderPrereq = o.key;
-  btn.setAttribute("aria-pressed", String(selectedKey === o.key));
-  btn.textContent = o.label;
-  btn.addEventListener("click", () => {
-   if (!app.character || !app.character.session) return;
-   const cur = normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites);
-   if (cur === o.val) return;
-   const actionLbl = o.val === true
-    ? "Bypassed prerequisites for this character"
-    : (o.val === false ? "Enforced RAW prerequisites for this character" : "Set character prerequisites to follow global default");
-   update(actionLbl, next => {
-    next.ignorePrerequisites = o.val;
-   });
-   if (typeof renderPreferencesModal === "function" && getElementById("preferencesModal")?.open) {
-    renderPreferencesModal();
-   }
-  });
-  grp.append(btn);
- }
- bar.append(lead, grp);
- _renderBinderPrereqHeaderLink(profile, effectiveBypass);
 }
 let _binderHighlightTimer = null;
 function _persistBinderState(patch) {
@@ -3844,7 +3766,7 @@ function _syncBinderTabBadges(profile, session) {
  }
 }
 function _renderBinderNow(profile, session) {
- _renderBinderPrereqBar(profile, session);
+ _renderBinderPrereqHeaderLink(profile, isPrerequisitesDisabled(profile, session));
  const _missingBinderCats = ["classes", "classOptions", "combatOptions"].filter(k => !isLazyCatalogLoaded(k) && !_failedLazyCatalogs.has(k));
  if (profile && !profile.isStatblock && _missingBinderCats.length) {
   ensureLazyCatalogs(_missingBinderCats).then(() => {
@@ -4787,7 +4709,6 @@ wirePortraitModal();
  ], (selected, meta) => {
   const sel = getElementById("binderMobileSelect");
   if (sel && selected && sel.value !== selected.id) sel.value = selected.id;
-  _syncBinderPrereqBarVisibility(selected);
   if (meta?.fromUser && selected) {
    const tabKey = typeof BINDER_TAB_ID_TO_KEY !== "undefined" ? BINDER_TAB_ID_TO_KEY[selected.id] : "";
    if (tabKey) _persistBinderState({ binderTab: tabKey });

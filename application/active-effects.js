@@ -287,7 +287,6 @@ function renderEffects(profile, session) {
   if (session.rage) {
     const isSplashRage = session.rage.source === "Splashclass";
     const isPersistentRage = !isSplashRage && classLevelOf(profile, "Berserker") >= 15;
-    const rageDmgDisp = isSplashRage ? 2 : (effectiveRageStats(profile, session).rageDamage);
     const rageGrant = isSplashRage && typeof SW5E_SPLASHCLASS_IMPROVEMENTS !== "undefined"
       ? (SW5E_SPLASHCLASS_IMPROVEMENTS.find(x => normalizeName(x.className) === "berserker")?.effects || []).find(e => e.type === "actionGrant")
       : null;
@@ -296,11 +295,12 @@ function renderEffects(profile, session) {
     if (rageDur) rageSummaryParts.push(rageDur);
     const row = makeEntry(root, "rage", isSplashRage ? "Rage · Splashclass" : (session.rage.frenzy ? "Rage · Frenzied" : "Rage"),
       rageSummaryParts.join(" · "));
+    const rageSyn = resolveRageDamageSynergies(profile, session);
     const rageEffects = collectCharacterEffects(profile, session);
-    const hasFocusedRageActive = rageEffects.some(e => e.type === "weaponRule" && e.kind === "focusedRage");
     const hasRagingIntimAdv = rageEffects.some(e => e.type === "conditionalCheckMod" && e.mode === "advantage" && e.when?.state === "raging" && Array.isArray(e.skills) && e.skills.some(s => normalizeName(s) === "intimidation"));
     appendText(row, "p",
-      "Advantage on Strength checks and saves. " + signed(rageDmgDisp) + " damage on " + (hasFocusedRageActive ? "Strength or Dexterity" : "Strength") + " melee weapon attacks." +
+      "Advantage on Strength checks and saves. " +
+      rageSyn.buildDescriptionClauses().join(" ") +
       (hasRagingIntimAdv ? " Advantage on Intimidation checks while raging." : "") +
       (isPersistentRage ? " Persistent Rage: ends early only if unconscious or ended." : "") +
       (session.rage.exhaustionDue ? " Gain 1 exhaustion when this Rage ends." : ""));

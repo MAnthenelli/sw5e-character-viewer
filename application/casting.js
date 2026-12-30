@@ -494,171 +494,73 @@ function normalizeTempHpSource(raw) {
  endsWhenTempHpDepleted: Boolean(raw.endsWhenTempHpDepleted)
  };
 }
-function _hasDurationBoundTempHpPrimitive(list) {
+function _hasTempHpFlagPrimitive(list, flag) {
  if (!Array.isArray(list)) return false;
  for (const ef of list) {
- if (!ef || typeof ef !== "object") continue;
- if (ef.type === "hpMod" && ef.tempHPDurationBound === true) return true;
- if (ef.type === "actionGrant") {
- if (ef.damage && ef.damage.tempHPDurationBound === true) return true;
- if (Array.isArray(ef.riders) && ef.riders.some(r => r && r.tempHPDurationBound === true)) return true;
- }
+  if (!ef || typeof ef !== "object") continue;
+  if (ef[flag] === true && (flag === "endsWhenTempHpDepleted" || ef.type === "hpMod")) return true;
+  if (ef.type === "actionGrant") {
+   if (ef.damage?.[flag] === true || (flag === "endsWhenTempHpDepleted" && ef.toggleEffect?.[flag] === true)) return true;
+   if (Array.isArray(ef.riders) && ef.riders.some(r => r && r[flag] === true)) return true;
+  }
  }
  return false;
 }
-function isEffectTempHpDurationBound(effectOrName) {
+function _isEffectTempHpFlagged(effectOrName, flag) {
  if (!effectOrName) return false;
  if (typeof effectOrName === "object") {
- if (effectOrName.tempHPDurationBound === true) return true;
- if (effectOrName.effects && !Array.isArray(effectOrName.effects) && effectOrName.effects.tempHPDurationBound === true) return true;
- if (_hasDurationBoundTempHpPrimitive(effectOrName.activeEffects)) return true;
- if (_hasDurationBoundTempHpPrimitive(effectOrName.effects)) return true;
- if (effectOrName.damage && effectOrName.damage.tempHPDurationBound === true) return true;
- if (typeof effectOrName.name === "string" && effectOrName.name.trim()) {
- return isEffectTempHpDurationBound(effectOrName.name);
- }
- return false;
+  if (effectOrName[flag] === true) return true;
+  if (effectOrName.effects && !Array.isArray(effectOrName.effects) && effectOrName.effects[flag] === true) return true;
+  if (_hasTempHpFlagPrimitive(effectOrName.activeEffects, flag) || _hasTempHpFlagPrimitive(effectOrName.effects, flag)) return true;
+  if (effectOrName.damage?.[flag] === true || (flag === "endsWhenTempHpDepleted" && effectOrName.toggleEffect?.[flag] === true)) return true;
+  if (typeof effectOrName.name === "string" && effectOrName.name.trim()) return _isEffectTempHpFlagged(effectOrName.name, flag);
+  return false;
  }
  const key = normalizeName(effectOrName);
  if (!key) return false;
  if (typeof powerRule === "function") {
- const p = powerRule(effectOrName);
- if (p && (_hasDurationBoundTempHpPrimitive(p.activeEffects) || Boolean(p.effects && p.effects.tempHPDurationBound === true))) {
- return true;
- }
+  const pw = powerRule(effectOrName);
+  if (pw && ((flag === "endsWhenTempHpDepleted" && pw[flag] === true) || _hasTempHpFlagPrimitive(pw.activeEffects, flag) || pw.effects?.[flag] === true)) return true;
  }
  if (typeof classOptionRule === "function") {
- const opt = classOptionRule(effectOrName);
- if (opt && _hasDurationBoundTempHpPrimitive(opt.effects)) return true;
+  const opt = classOptionRule(effectOrName);
+  if (opt && _hasTempHpFlagPrimitive(opt.effects, flag)) return true;
  }
  if (typeof SW5E_MANEUVERS !== "undefined" && Array.isArray(SW5E_MANEUVERS)) {
- const man = SW5E_MANEUVERS.find(m => m && normalizeName(m.name) === key);
- if (man && _hasDurationBoundTempHpPrimitive(man.effects)) return true;
+  const man = SW5E_MANEUVERS.find(m => m && normalizeName(m.name) === key);
+  if (man && _hasTempHpFlagPrimitive(man.effects, flag)) return true;
  }
- const _matchesNamedDurationBound = (list) => {
- if (!Array.isArray(list)) return false;
- for (const ef of list) {
- if (!ef || typeof ef !== "object") continue;
- if (ef.type === "actionGrant") {
- const agMatch = normalizeName(ef.name) === key || normalizeName(ef.toggleEffect?.name) === key;
- if (agMatch) {
- if (ef.damage && ef.damage.tempHPDurationBound === true) return true;
- if (ef.toggleEffect && ef.toggleEffect.tempHPDurationBound === true) return true;
- if (Array.isArray(ef.riders) && ef.riders.some(r => r && r.tempHPDurationBound === true)) return true;
- }
- } else if (ef.type === "hpMod" && ef.tempHPDurationBound === true) {
- if (ef.when && normalizeName(ef.when.activeEffect) === key) return true;
- } else if (ef.type === "companionGrant") {
- const traitLists = [ef.traits, ef.companionTraits].filter(Array.isArray);
- for (const tl of traitLists) {
- for (const t of tl) {
- if (t && (normalizeName(t.name) === key ? _hasDurationBoundTempHpPrimitive(t.effects) : _matchesNamedDurationBound(t.effects))) {
- return true;
- }
- }
- }
- }
- }
- return false;
+ const _matchesNamed = (list) => {
+  if (!Array.isArray(list)) return false;
+  for (const ef of list) {
+   if (!ef || typeof ef !== "object") continue;
+   if (ef.type === "actionGrant") {
+    if (normalizeName(ef.name) === key || normalizeName(ef.toggleEffect?.name) === key) {
+     if ((flag === "endsWhenTempHpDepleted" && ef[flag] === true) || ef.damage?.[flag] === true || ef.toggleEffect?.[flag] === true) return true;
+     if (Array.isArray(ef.riders) && ef.riders.some(r => r && r[flag] === true)) return true;
+    }
+   } else if (ef.type === "hpMod" && ef[flag] === true) {
+    if (ef.when && normalizeName(ef.when.activeEffect) === key) return true;
+   } else if (ef.type === "companionGrant") {
+    for (const tl of [ef.traits, ef.companionTraits].filter(Array.isArray)) {
+     for (const t of tl) {
+      if (t && (normalizeName(t.name) === key ? _hasTempHpFlagPrimitive(t.effects, flag) : _matchesNamed(t.effects))) return true;
+     }
+    }
+   }
+  }
+  return false;
  };
- if (typeof SW5E_ARCHETYPES !== "undefined" && SW5E_ARCHETYPES) {
- const archList = Array.isArray(SW5E_ARCHETYPES) ? SW5E_ARCHETYPES : Object.values(SW5E_ARCHETYPES);
- for (const arch of archList) {
- if (arch && _matchesNamedDurationBound(arch.effects)) return true;
- }
- }
- if (typeof SW5E_CLASSES !== "undefined" && SW5E_CLASSES) {
- const clsList = Array.isArray(SW5E_CLASSES) ? SW5E_CLASSES : Object.values(SW5E_CLASSES);
- for (const cls of clsList) {
- if (cls && _matchesNamedDurationBound(cls.effects)) return true;
- }
+ for (const src of [typeof SW5E_ARCHETYPES !== "undefined" ? SW5E_ARCHETYPES : null, typeof SW5E_CLASSES !== "undefined" ? SW5E_CLASSES : null]) {
+  if (!src) continue;
+  for (const rec of (Array.isArray(src) ? src : Object.values(src))) {
+   if (rec && _matchesNamed(rec.effects)) return true;
+  }
  }
  return false;
 }
-function _hasEndsWhenTempHpDepletedPrimitive(list) {
- if (!Array.isArray(list)) return false;
- for (const ef of list) {
- if (!ef || typeof ef !== "object") continue;
- if (ef.endsWhenTempHpDepleted === true) return true;
- if (ef.type === "actionGrant") {
- if (ef.damage && ef.damage.endsWhenTempHpDepleted === true) return true;
- if (ef.toggleEffect && ef.toggleEffect.endsWhenTempHpDepleted === true) return true;
- if (Array.isArray(ef.riders) && ef.riders.some(r => r && r.endsWhenTempHpDepleted === true)) return true;
- }
- }
- return false;
-}
-function isEffectEndsWhenTempHpDepleted(effectOrName) {
- if (!effectOrName) return false;
- if (typeof effectOrName === "object") {
- if (effectOrName.endsWhenTempHpDepleted === true) return true;
- if (effectOrName.effects && !Array.isArray(effectOrName.effects) && effectOrName.effects.endsWhenTempHpDepleted === true) return true;
- if (_hasEndsWhenTempHpDepletedPrimitive(effectOrName.activeEffects)) return true;
- if (_hasEndsWhenTempHpDepletedPrimitive(effectOrName.effects)) return true;
- if (effectOrName.damage && effectOrName.damage.endsWhenTempHpDepleted === true) return true;
- if (effectOrName.toggleEffect && effectOrName.toggleEffect.endsWhenTempHpDepleted === true) return true;
- if (typeof effectOrName.name === "string" && effectOrName.name.trim()) {
- return isEffectEndsWhenTempHpDepleted(effectOrName.name);
- }
- return false;
- }
- const key = normalizeName(effectOrName);
- if (!key) return false;
- if (typeof powerRule === "function") {
- const p = powerRule(effectOrName);
- if (p && (p.endsWhenTempHpDepleted === true || _hasEndsWhenTempHpDepletedPrimitive(p.activeEffects) || Boolean(p.effects && p.effects.endsWhenTempHpDepleted === true))) {
- return true;
- }
- }
- if (typeof classOptionRule === "function") {
- const opt = classOptionRule(effectOrName);
- if (opt && _hasEndsWhenTempHpDepletedPrimitive(opt.effects)) return true;
- }
- if (typeof SW5E_MANEUVERS !== "undefined" && Array.isArray(SW5E_MANEUVERS)) {
- const man = SW5E_MANEUVERS.find(m => m && normalizeName(m.name) === key);
- if (man && _hasEndsWhenTempHpDepletedPrimitive(man.effects)) return true;
- }
- const _matchesNamedDepletionBound = (list) => {
- if (!Array.isArray(list)) return false;
- for (const ef of list) {
- if (!ef || typeof ef !== "object") continue;
- if (ef.type === "actionGrant") {
- const agMatch = normalizeName(ef.name) === key || normalizeName(ef.toggleEffect?.name) === key;
- if (agMatch) {
- if (ef.endsWhenTempHpDepleted === true) return true;
- if (ef.damage && ef.damage.endsWhenTempHpDepleted === true) return true;
- if (ef.toggleEffect && ef.toggleEffect.endsWhenTempHpDepleted === true) return true;
- if (Array.isArray(ef.riders) && ef.riders.some(r => r && r.endsWhenTempHpDepleted === true)) return true;
- }
- } else if (ef.type === "hpMod" && ef.endsWhenTempHpDepleted === true) {
- if (ef.when && normalizeName(ef.when.activeEffect) === key) return true;
- } else if (ef.type === "companionGrant") {
- const traitLists = [ef.traits, ef.companionTraits].filter(Array.isArray);
- for (const tl of traitLists) {
- for (const t of tl) {
- if (t && (normalizeName(t.name) === key ? _hasEndsWhenTempHpDepletedPrimitive(t.effects) : _matchesNamedDepletionBound(t.effects))) {
- return true;
- }
- }
- }
- }
- }
- return false;
- };
- if (typeof SW5E_ARCHETYPES !== "undefined" && SW5E_ARCHETYPES) {
- const archList = Array.isArray(SW5E_ARCHETYPES) ? SW5E_ARCHETYPES : Object.values(SW5E_ARCHETYPES);
- for (const arch of archList) {
- if (arch && _matchesNamedDepletionBound(arch.effects)) return true;
- }
- }
- if (typeof SW5E_CLASSES !== "undefined" && SW5E_CLASSES) {
- const clsList = Array.isArray(SW5E_CLASSES) ? SW5E_CLASSES : Object.values(SW5E_CLASSES);
- for (const cls of clsList) {
- if (cls && _matchesNamedDepletionBound(cls.effects)) return true;
- }
- }
- return false;
-}
+function isEffectTempHpDurationBound(effectOrName) { return _isEffectTempHpFlagged(effectOrName, "tempHPDurationBound"); }
+function isEffectEndsWhenTempHpDepleted(effectOrName) { return _isEffectTempHpFlagged(effectOrName, "endsWhenTempHpDepleted"); }
 function endTempHpBoundEffectsIfDepleted(profile, session, prevTempHpSource, opts = {}) {
  const empty = { ended: [], removed: [], onEndResults: [], notice: "" };
  if (!session || typeof session !== "object" || !prevTempHpSource) return empty;
@@ -1242,7 +1144,7 @@ function buildPowerEffectEntry(power, castLevel, choice = "", choices = null, fr
  ? extraOpts.targetScope
  : ((power.targetScope === "self" || power.targetScope === "allies" || power.targetScope === "selfAndAllies")
  ? power.targetScope
- : (power.targetScope === "selfOrAllies" ? "self" : ""));
+ : (power.targetScope === "selfOrAllies" ? resolvePowerDefaultTargetMode(power, profile, session).defaultMode : ""));
  const rawAura = extraOpts?.auraRadius || power.auraRadius || "";
  const resolvedAura = rawAura
  ? (interpolateRuleTokens(String(rawAura), profile, session, { power, alignment: power?.alignment || "", choice: choice || "" }))
@@ -1309,6 +1211,7 @@ function _fecAppliesToPower(appliesTo, p) {
  case "areaSave": return Boolean(p.combat?.hasSave && p.combat?.hasArea);
  case "actionCast": return p.castingPeriod === "Action";
  case "singleTarget": return _isPowerSingleTarget(p);
+ case "hasForcedMove": return Boolean(p.forcedMove && typeof p.forcedMove === "object");
  default: return false;
  }
 }
@@ -1954,7 +1857,7 @@ function openCastChooser(kind = "all", trigger = null, powerName = "", opts = nu
 function formatPowerCompactSummary(power, stats = null, profile = null, session = null) {
  if (!power || typeof power !== "object") return "";
  let effStats = stats;
- if (!effStats && profile && power.combat) {
+ if (!effStats && profile && (power.combat || power.forcedMove)) {
  const cStats = castingStats(profile, session);
  if (cStats) {
  effStats = resolvePowerCombatStats(power, power.level || 0, cStats, profile, session);
@@ -1987,6 +1890,7 @@ function formatPowerCompactSummary(power, stats = null, profile = null, session 
  if (rawRolls.length) parts.push(rawRolls.join(" + "));
  }
  }
+ if (effStats?.forcedMove?.compactLabel) parts.push(effStats.forcedMove.compactLabel);
  const effSum = summarizePowerEffects(power.effects, "", power.level || 0);
  if (effSum && !parts.some(p => p.toLowerCase().includes(effSum.toLowerCase()))) parts.push(effSum);
  if (!parts.length && Array.isArray(power.roles) && power.roles.length) {
@@ -2180,6 +2084,11 @@ function matchesCastingScope(scope, power, rolls, castLevel) {
  if (scope.canExtend && !_isPowerCanExtend(power)) return false;
  if (scope.concentration && !power.concentration) return false;
  if (scope.isSingleTarget && !_isPowerSingleTarget(power)) return false;
+ if (scope.hasForcedMove && !(power.forcedMove && typeof power.forcedMove === "object")) return false;
+ if (Array.isArray(scope.forcedMoveDirections) && scope.forcedMoveDirections.length) {
+ const fd = String(power.forcedMove?.direction || "");
+ if (!fd || !scope.forcedMoveDirections.some(d => d === fd || (fd === "pushOrPull" && (d === "push" || d === "pull")))) return false;
+ }
  if (Array.isArray(scope.powerNames) && scope.powerNames.length) {
  const pNorm = normalizeName(power.name);
  if (!scope.powerNames.some(n => normalizeName(n) === pNorm)) return false;
@@ -2570,8 +2479,15 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  let powerAdept = null;
  let maxHealingDice = false;
  const activeModifierNotes = [];
+ let fmBonus = 0;
+ const fmSources = [];
  for (const mod of (castEff.castingModifiers || [])) {
  if (!matchesCastingScope(mod.castingScope, power, rolls, lvl)) continue;
+ const fmAdd = Number(mod.forcedMoveBonusFeet);
+ if (Number.isFinite(fmAdd) && fmAdd > 0) {
+ const fmLbl = mod.label || mod.sourceName || "Feature";
+ if (!fmSources.some(s => s.label === fmLbl)) { fmBonus += fmAdd; fmSources.push({ label: fmLbl, value: fmAdd }); }
+ }
  if (mod.kind === "minRollThreshold") {
  hasBogan = true;
  } else if (mod.kind === "ashlaBonusHP") {
@@ -2636,7 +2552,7 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  const mTitle = mod.label || mod.sourceName;
  const mText = mod.text || "";
  if (!activeModifierNotes.some(x => x.title === mTitle && x.text === mText)) {
- activeModifierNotes.push({ title: mTitle, text: mText });
+ activeModifierNotes.push({ title: mTitle, text: mText, castingScope: mod.castingScope || null, sourceKind: mod.source?.kind || "", sourceObj: mod.source || null });
  }
  }
  }
@@ -2725,7 +2641,7 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  attackBreakdown = [{ label: "Manual Override", value: toHit }];
  } else {
  const abName = pNums.ability || "Wisdom", abMod = modifier(scores?.[abName] ?? 10), profVal = Number(profile?.proficiency) || 0;
- attackBreakdown = [{ label: String(abName).slice(0, 3).toUpperCase(), value: abMod }, ...(profVal ? [{ label: "Prof", value: profVal }] : [])];
+ attackBreakdown = [{ label: String(abName).slice(0, 3).toUpperCase(), value: abMod }, ...(profVal ? [{ label: "Proficiency", value: profVal }] : [])];
  const rem = toHit - abMod - profVal;
  if (rem) attackBreakdown.push({ label: (powOv && Number(powOv.toHitBonus) === rem) ? "Manual" : "Bonus", value: rem });
  }
@@ -2745,6 +2661,35 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  else if (combat.delivery === "save" && combat.hasAttack) deliverySub = deliverySub.replace(lbl + signed(toHit), lbl + toHitDisplay);
  }
  if (atkNotes.length) deliverySub = [deliverySub, ...atkNotes].filter(Boolean).join(" · ");
+ }
+ let forcedMove = null;
+ const fmRaw = power.forcedMove && typeof power.forcedMove === "object" ? power.forcedMove : null;
+ if (fmRaw) {
+ let baseFt = Number(fmRaw.distanceFeet) || 0;
+ const bySize = fmRaw.bySize ? { ...fmRaw.bySize } : null;
+ if (fmRaw.cantripScaling && bySize) {
+ for (const [tLv, ov] of Object.entries(fmRaw.cantripScaling).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+ if (charLvl >= Number(tLv)) Object.assign(bySize, ov);
+ }
+ if (Number.isFinite(Number(bySize.Medium))) baseFt = Number(bySize.Medium);
+ }
+ if (fmRaw.upcastStepLevels > 0 && fmRaw.upcastBonusFeet > 0) {
+ const uBase = Number.isFinite(Number(fmRaw.upcastBaseLevel)) ? Number(fmRaw.upcastBaseLevel) : (power.level || 0);
+ if (lvl > uBase) baseFt += Math.floor((lvl - uBase) / fmRaw.upcastStepLevels) * fmRaw.upcastBonusFeet;
+ }
+ if (profile) {
+ for (const ct of (resolveDefenseEffects(profile, session)?.combatTraits || [])) {
+ if (ct?.kind === "forcedMoveAdvantage" && Number(ct.value) > 0) {
+ const sLbl = ct.sourceName || ct.source?.name || "Feature";
+ if (!fmSources.some(s => s.label === sLbl)) { fmBonus += Number(ct.value); fmSources.push({ label: sLbl, value: Number(ct.value) }); }
+ }
+ }
+ }
+ const effFt = baseFt + fmBonus;
+ const effBySize = bySize ? Object.fromEntries(Object.entries(bySize).map(([k, v]) => [k, Number(v) + fmBonus])) : null;
+ const dir = fmRaw.direction || "push";
+ const dirLbl = dir === "pull" ? "Pull" : (dir === "pushOrPull" ? "Push/pull" : "Push");
+ forcedMove = { direction: dir, dirLabel: dirLbl, baseFeet: baseFt, bonusFeet: fmBonus, effectiveFeet: effFt, sources: fmSources, bySize: effBySize, maxSize: fmRaw.maxSize || "", willingOnly: Boolean(fmRaw.willingOnly), optionalChoice: Boolean(fmRaw.optionalChoice), compactLabel: dirLbl + " " + effFt + " ft" };
  }
  const primary = rolls[0] || null;
  return {
@@ -2783,7 +2728,9 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  powerSurge,
  powerAdept,
  maxHealingDice,
- activeModifierNotes
+ activeModifierNotes,
+ forcedMove,
+ effectiveForcedMoveFeet: forcedMove ? forcedMove.effectiveFeet : 0
  };
 }
 const parsePowerCombatStats = resolvePowerCombatStats;
@@ -2808,6 +2755,20 @@ function relevantCastingNotes(profile, session, power, stats, castLevel = null) 
  out.push(n);
  }
  return out;
+}
+function resolveStep4CastingNotes(profile, session, power, stats, castLevel = null, opts = {}) {
+ const o = opts && typeof opts === "object" ? opts : {};
+ const ex = new Set();
+ if (o.excludeNames) for (const k of o.excludeNames) { const n = normalizeName(k || ""); if (n) ex.add(n); }
+ const noDmg = o.damageDealt === false;
+ const noMove = o.outcome === "success" || o.outcome === "miss";
+ const hasHeal = Boolean(power?.combat?.hasHealing || (power?.roles || []).includes("Healing") || (stats?.rolls || []).some(r => r.kind === "healing"));
+ return relevantCastingNotes(profile, session, power, stats, castLevel).filter(n => {
+  const sc = n?.castingScope || {};
+  if (noDmg && (sc.hasDamage || (Array.isArray(sc.damageTypes) && sc.damageTypes.length) || (sc.hasDamageOrHealing && !hasHeal))) return false;
+  if (noMove && (sc.hasForcedMove || (Array.isArray(sc.forcedMoveDirections) && sc.forcedMoveDirections.length))) return false;
+  return !ex.has(normalizeName(n?.title || ""));
+ });
 }
 function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  const optsIn = flowOpts && typeof flowOpts === "object" ? flowOpts : {};
@@ -2853,8 +2814,8 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  const castTargetSpec = resolveCastCompanionTargetSpec(power);
  const focusBlocked = optsIn.focusBlocked !== undefined
  ? Boolean(optsIn.focusBlocked)
- : Boolean(typeof castingFocusStatus === "function" && castingFocusStatus(profile, session, power, {
- isInnateOnly: castOpts.length > 0 && castOpts.every(o => Boolean(o?.isInnateAtWill))
+ : Boolean(castingFocusStatus(profile, session, power, {
+ isInnateOnly: areCastOptionsInnateOnly(castOpts)
  }).blocked);
  const timingInfo = describePowerCastingTiming(power, optsIn.selectedCastingModeId || "");
  const activeConcs = session ? activeConcentrations(session) : [];
@@ -3209,7 +3170,7 @@ function wireCasting() {
  wireDialogDismissal(dialog, getElementById("castClose"));
  dialog.addEventListener("close", () => {
  const trigger = castDraft?.trigger;
- if (castDraft?.weaponFlow && !castDraft.weaponFlow.closingConfirmed && castDraft.weaponFlow.step === "outcome" && !castDraft.weaponFlow.outcome && typeof castDraft.weaponFlow.rollbackUnresolvedOnDismiss === "function") {
+ if (castDraft?.weaponFlow && !castDraft.weaponFlow.closingConfirmed && !castDraft.weaponFlow.outcome && typeof castDraft.weaponFlow.rollbackUnresolvedOnDismiss === "function") {
   castDraft.weaponFlow.rollbackUnresolvedOnDismiss();
  }
  if (castDraft?.weaponFlow?.txState && typeof resolveWeaponAttackDismissPure === "function") {
@@ -3297,4 +3258,130 @@ function wireCasting() {
  for (const id of ["knownForceSearch", "knownTechSearch"]) {
  getElementById(id)?.addEventListener("input", () => renderPowerManager(app.character.profile, app.character.session));
  }
+}
+
+function areCastOptionsInnateOnly(castOpts) {
+ const opts = Array.isArray(castOpts) ? castOpts : [];
+ return opts.length > 0 && opts.every(o => Boolean(o?.isInnateAtWill || (o?.freeCastId && !(Number(o?.cost) > 0))));
+}
+function isPowerCastUpcastable(profile, session, power, castOpts = null) {
+ if (!power || typeof power !== "object") return false;
+ const baseLevel = Number(power.level) || 0;
+ if (baseLevel <= 0) return false;
+ const opts = Array.isArray(castOpts)
+  ? castOpts
+  : (profile ? powerCastOptions(profile, session, power) : []);
+ return opts.some(o => Number(o?.level) > baseLevel);
+}
+const _POWER_UPCAST_PARA_RE = /^(?:\*{1,3}|_{1,3})?\s*(?:Overcharge\s+(?:Tech|Force)|Force\s+Potency|At\s+Higher\s+Levels)\b/i;
+function stripPowerUpcastProse(text, power = null) {
+ const raw = String(text || "");
+ if (!raw) return "";
+ if (power && (Number(power.level) || 0) <= 0) return raw;
+ const paras = raw.split(/\n\s*\n/);
+ const kept = paras.filter(p => !_POWER_UPCAST_PARA_RE.test(p.trim()));
+ return kept.join("\n\n").trim();
+}
+function formatPowerDescriptionForCast(power, canUpcast = true) {
+ if (!power || typeof power !== "object") return "";
+ const baseDesc = String(power.description || "");
+ if (canUpcast) {
+  return baseDesc + (power.higherLevel ? "\n\nAt Higher Levels: " + power.higherLevel : "");
+ }
+ return stripPowerUpcastProse(baseDesc, power);
+}
+function actorCreatureTypes(profile, session = null) {
+ const types = new Set();
+ const defEff = resolveDefenseEffects(profile, session);
+ for (const br of (defEff?.biologyRules || [])) {
+  const k = String(br?.kind || "").trim().toLowerCase();
+  if (k === "droid" || k === "construct") types.add(k);
+ }
+ const sp = speciesRecord(profile?.species);
+ for (const e of (sp?.effects || [])) {
+  if (e && e.type === "biologyRule") {
+   const k = String(e.kind || "").trim().toLowerCase();
+   if (k === "droid" || k === "construct") types.add(k);
+  }
+ }
+ const rawTypeStr = [
+  profile?.statblock?.creatureType,
+  profile?.statblock?.type,
+  profile?.creatureType
+ ].filter(Boolean).join(" ").toLowerCase();
+ if (rawTypeStr) {
+  for (const tok of rawTypeStr.split(/[^a-z]+/).filter(Boolean)) {
+   types.add(tok);
+  }
+ }
+ if (!types.size && !profile?.isStatblock) types.add("humanoid");
+ return [...types];
+}
+function powerBiologyEligibleForSelf(power, profile, session = null) {
+ if (!power || typeof power !== "object") return false;
+ const targetTypes = Array.isArray(power.targetCreatureTypes)
+  ? power.targetCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+  : [];
+ const excludeTypes = Array.isArray(power.excludeCreatureTypes)
+  ? power.excludeCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+  : [];
+ if (!targetTypes.length && !excludeTypes.length) return true;
+ const actorTypes = new Set(actorCreatureTypes(profile, session));
+ if (targetTypes.length && !targetTypes.some(t => actorTypes.has(t))) return false;
+ if (excludeTypes.length && excludeTypes.some(t => actorTypes.has(t))) return false;
+ return true;
+}
+function _formatCreatureTypesTargetLabel(types) {
+ const clean = (Array.isArray(types) ? types : [])
+  .map(t => String(t || "").trim().toLowerCase())
+  .filter(Boolean);
+ if (!clean.length) return "Allies";
+ const first = clean[0].charAt(0).toUpperCase() + clean[0].slice(1);
+ if (clean.length === 1) return first;
+ if (clean.length === 2) return first + " or " + clean[1];
+ return first + ", " + clean.slice(1, -1).join(", ") + ", or " + clean[clean.length - 1];
+}
+function resolvePowerDefaultTargetMode(power, profile, session = null) {
+ const scope = String(power?.targetScope || "any");
+ const targetCreatureTypes = Array.isArray(power?.targetCreatureTypes)
+  ? power.targetCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+  : [];
+ const casterEligible = powerBiologyEligibleForSelf(power, profile, session);
+ const allyTargetLabel = _formatCreatureTypesTargetLabel(targetCreatureTypes);
+ if (scope === "selfOrAllies") {
+  return {
+   defaultMode: casterEligible ? "self" : "allies",
+   casterEligible,
+   targetCreatureTypes,
+   allyTargetLabel
+  };
+ }
+ return {
+  defaultMode: scope,
+  casterEligible,
+  targetCreatureTypes,
+  allyTargetLabel
+ };
+}
+function formatInnatePowerRecharge(r) {
+ const k = String(r || "").trim().toLowerCase();
+ return k === "short" ? "Short Rest" : (k === "shortorlong" || k === "short_or_long" || k === "any" ? "Short or Long Rest" : "Long Rest");
+}
+function formatSinglePowerCadence(profile, session, p, pre = null) {
+ if (!p?.name) return "";
+ const key = normalizeName(p.name);
+ const gp = (pre?.grantedByName || resolveGrantedPowers(profile, session).byName)?.get(key);
+ if (gp?.freeCasts > 0) return gp.freeCasts + "/" + formatInnatePowerRecharge(gp.recharge);
+ if (gp?.atWill) return "At-will";
+ const sb = pre?.sbInnateUses !== undefined ? pre.sbInnateUses : (isStatblockProfile(profile) ? statblockInnateCastingUses(profile, session) : null);
+ const e = sb?.byName?.get(key);
+ if (e?.max > 0) return e.max + "/day";
+ if (sb?.atWillSet?.has(key)) return "At-will";
+ const o = powerCastOptions(profile, session, p);
+ if (areCastOptionsInnateOnly(o)) {
+  if (o.some(x => x?.isInnateAtWill)) return "At-will";
+  const fc = o.find(x => x?.freeCastId && x.freeMax > 0);
+  if (fc) return fc.freeMax + "/Long Rest";
+ }
+ return "";
 }

@@ -22,6 +22,20 @@ function dominantHitDieSize(profile, session = null) {
   return profile?.hitDie || 8;
 }
 
+function isWeaponCompatibleWithStandardAmmo(rule, params, ammoRule = null) {
+ if (!rule || rule.category !== "Weapon" || !params) return false;
+ if (ammoRule) {
+  const req = weaponAmmoRequirement(rule);
+  return Boolean(req && isInventoryItemCompatibleAmmo(ammoRule, req));
+ }
+ const fam = String(params.ammoFamily || "").trim();
+ if (!fam) return false;
+ if (fam === "powerGenerator") {
+  return normalizeName(weaponStandardAmmoSpec(rule)?.ammoName || "") === "power generator" ||
+   (Boolean(params.launcher) && normalizeName(rule.name || "") === normalizeName(params.launcher));
+ }
+ return isWeaponCompatibleWithSpecializedAmmo(rule, /^(arrow|bolt|dart)$/i.test(fam) ? { projectileType: fam.toLowerCase() } : params);
+}
 function isWeaponCompatibleWithPoison(wRule, params = null, item = null) {
   if (!wRule || wRule.category !== "Weapon") return false;
   const cls = String(wRule.classification || "");
@@ -240,6 +254,30 @@ function consumableSpec(rule) {
       note: ammoNote
     };
   }
+  const stdAmmo = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "standardAmmo");
+  if (stdAmmo) {
+    const p = stdAmmo.params || {};
+    const fam = String(p.ammoFamily || "");
+    const ammoNote = fam === "powerCell"
+      ? "Load into a compatible power-cell blaster."
+      : fam === "slugCartridge"
+        ? "Load into a compatible kinetic slug-cartridge blaster."
+        : fam === "powerGenerator"
+          ? ("Load into a compatible " + (p.launcher || "blaster cannon").toLowerCase() + " (10 minutes of continuous fire).")
+          : (p.launcher
+            ? ("Load into a compatible " + p.launcher.toLowerCase() + ".")
+            : ("Load into a compatible " + (fam || "ranged") + " weapon."));
+    return {
+      verb: "Load",
+      combat: null,
+      selfAllowed: false,
+      weaponTarget: true,
+      standardAmmo: p,
+      durationSpec: stdAmmo.durationSpec || null,
+      maxUses: 1,
+      note: ammoNote
+    };
+  }
   const areaAmmo = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "areaAmmo");
   if (areaAmmo) {
     const p = areaAmmo.params || {};
@@ -396,14 +434,25 @@ function useConsumableItem(itemId, options = {}) {
           rules: rule?.description || ""
         });
       }
-    } else if (spec.specializedAmmo && targetItemId) {
+    } else if ((spec.specializedAmmo || spec.standardAmmo) && targetItemId) {
       const targetWep = next.equipped.find(entry => entry.id === targetItemId);
       if (targetWep) {
         targetWep.loadedAmmo = item.name;
-        if (spec.specializedAmmo.ammoFamily === "powerCell" || spec.specializedAmmo.projectileType) {
-          const aw = activeWeaponRule(targetWep);
-          const wp = aw.rule ? weaponPropertyProfile(aw.rule.properties) : null;
-          if (wp?.reload > 0) setWeaponLoadedShots(targetWep, aw.modalModeName, wp.reload);
+        const aw = activeWeaponRule(targetWep);
+        const wp = aw.rule ? weaponPropertyProfile(aw.rule.properties) : null;
+        if (wp?.reload > 0) {
+          const ammoP = spec.specializedAmmo || spec.standardAmmo;
+          if (spec.specializedAmmo) {
+            if (ammoP.ammoFamily === "powerCell" || ammoP.projectileType) {
+              setWeaponLoadedShots(targetWep, aw.modalModeName, wp.reload);
+            }
+          } else if (ammoP.shotsPerUnit === 1) {
+            const curLoaded = weaponLoadedShots(targetWep, wp.reload, aw.modalModeName);
+            const nextLoaded = curLoaded < wp.reload ? Math.min(wp.reload, curLoaded + 1) : wp.reload;
+            setWeaponLoadedShots(targetWep, aw.modalModeName, nextLoaded);
+          } else {
+            setWeaponLoadedShots(targetWep, aw.modalModeName, wp.reload);
+          }
         }
       }
     } else if (target === "self") {
@@ -568,7 +617,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   const item = (session.equipped || []).find(entry => entry.id === itemId);
   const rule = item && itemRule(item.name, item);
   const spec = consumableSpec(rule);
-  if (!item || !spec) return;
+  if (!item || !spec || item.stored) return;
   if ((spec.deployableSpec || spec.timerDeployableSpec) && typeof ensureDeployablesLoaded === "function") ensureDeployablesLoaded().catch(() => {});
 
   const droidSelf = isDroidOrConstruct(profile);
@@ -887,6 +936,10 @@ function openConsumableDialog(itemId, trigger, options = {}) {
         if (isWeaponCompatibleWithSpecializedAmmo(wRule, spec.specializedAmmo)) {
           targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
         }
+      } else if (spec.standardAmmo) {
+        if (isWeaponCompatibleWithStandardAmmo(wRule, spec.standardAmmo, rule)) {
+          targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
+        }
       } else if (spec.poisonEligible) {
         if (isWeaponCompatibleWithPoison(wRule, spec.poison, eq)) {
           targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
@@ -906,7 +959,9 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       ? ((spec.targetClassifications || []).includes("Lightweapon") ? "Other lightweapon" : "Other vibroweapon / handwraps")
       : spec.specializedAmmo
         ? (spec.specializedAmmo.projectileType ? "Other compatible weapon / launcher" : "Other compatible blaster")
-        : spec.areaAmmo
+        : spec.standardAmmo
+          ? (spec.standardAmmo.launcher ? ("Other compatible " + spec.standardAmmo.launcher.toLowerCase()) : ((spec.standardAmmo.ammoFamily === "powerCell" || spec.standardAmmo.ammoFamily === "slugCartridge") ? "Other compatible blaster" : "Other compatible weapon"))
+          : spec.areaAmmo
           ? "Area / targets"
           : spec.poisonEligible
             ? "Other vibroweapon / slug / dart / arrow"

@@ -391,6 +391,7 @@ function compactCharacterForQr(input) {
     if (k in s) delete s[k];
   }
 
+  for (const arr of [p.selectedFeats, s.feats]) if (Array.isArray(arr)) for (const f of arr) { const r = f && typeof featRule === "function" ? featRule(f.name) : null; const ct = r?.rules || r?.description || r?.summary || ""; if (ct && f.rules === ct) delete f.rules; }
   // Strip duplicate session.feats when equal to profile.selectedFeats
   if (Object.prototype.hasOwnProperty.call(s, "feats") &&
       Array.isArray(p.selectedFeats) &&

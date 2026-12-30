@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2563";
+const SW5E_APP_VERSION = "v2728";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -1871,6 +1871,7 @@ normalizeEquipmentEntry(it);
 return it;
 });
 _clampSingleActiveFocusList(out);
+_sanitizeEquipmentContainers(out);
 return out;
 }
 function normalizeCompanionSession(c, idx = 0, ownerProfile = null, ownerSession = null) {
@@ -2296,8 +2297,29 @@ function itemStackQuantity(it){if(!it||typeof it!=="object")return 0;const r=it.
 function itemEquippedQty(it){if(!it||typeof it!=="object"||it.stored)return 0;const q=itemStackQuantity(it);if(q<=0)return 0;const e=it.equippedQty;return(e!==undefined&&e!==null&&e!==""&&typeof e!=="boolean"&&Number.isFinite(Number(e)))?Math.max(0,Math.min(q,Math.trunc(Number(e)))):(it.equipped===true?1:0);}
 function _normalizeItemHoldingOneHand(it){if(!it||typeof it!=="object")return it;if(it.holdingOneHand!==undefined)it.holdingOneHand=it.holdingOneHand===true;if(it.holdingOneHand===true){if(it.stored===true||!it.equipped||itemEquippedQty(it)<=0){it.holdingOneHand=false;}else {const a=activeWeaponRule(it)?.rule;if(!a||a.category!=="Weapon"||!weaponPropertyProfile(a.properties).twoHanded)it.holdingOneHand=false;}}return it;}
 function setItemEquippedQty(it,n){if(!it||typeof it!=="object")return 0;const c=Math.max(0,Math.min(itemStackQuantity(it),Number.isFinite(Number(n))?Math.trunc(Number(n)):0));if(c>0)it.stored=false;it.equippedQty=c;it.equipped=c>0;_normalizeItemHoldingOneHand(it);return c;}
-function normalizeEquipmentEntry(it,prev=null){if(!it||typeof it!=="object")return it;const q=itemStackQuantity(it);if(it.stored===true||q<=0){it.equippedQty=0;it.equipped=false;return _normalizeItemHoldingOneHand(it);}const h=it.equippedQty!==undefined&&it.equippedQty!==null&&it.equippedQty!==""&&typeof it.equippedQty!=="boolean"&&Number.isFinite(Number(it.equippedQty));if(prev){if(it.equippedQty!==prev.equippedQty&&h){it.equippedQty=Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty))));it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}if(Boolean(it.equipped)!==Boolean(prev.equipped)){it.equippedQty=it.equipped===true?Math.max(1,Math.min(q,prev.equippedQty>0?prev.equippedQty:1)):0;it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}}it.equippedQty=h?Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty)))):(it.equipped===true?1:0);it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}
-function normalizeEquippedQuantities(s,m=null){for(const it of(s?.equipped||[]))if(it&&typeof it==="object")normalizeEquipmentEntry(it,m?m.get(it)||null:null);_clampSingleActiveFocusList(s?.equipped);}
+function _sanitizeEquipmentContainers(list){
+if(!Array.isArray(list))return;
+const byId=new Map();
+for(const it of list)if(it&&typeof it==="object"&&typeof it.id==="string"&&it.id.trim())byId.set(it.id.trim(),it);
+const toClear=[];
+for(const it of list){
+if(!it||typeof it!=="object")continue;
+const cid=typeof it.containerId==="string"?it.containerId.trim():"";
+if(!cid||it.stored===true||!byId.has(cid)||cid===it.id){toClear.push(it);continue;}
+const seen=new Set(it.id?[it.id]:[]);
+let cur=cid,cyclic=false;
+while(cur){if(seen.has(cur)){cyclic=true;break;}seen.add(cur);const p=byId.get(cur);cur=p&&typeof p.containerId==="string"?p.containerId.trim():"";}
+if(cyclic){toClear.push(it);continue;}
+it.containerId=cid;
+const pIdx=Number.isInteger(it.pocketIndex)&&it.pocketIndex>=0?it.pocketIndex:0;
+const comps=containerCompartments(byId.get(cid));
+if(!comps.length){toClear.push(it);continue;}
+it.pocketIndex=pIdx>=comps.length?0:pIdx;
+}
+for(const it of toClear){delete it.containerId;delete it.pocketIndex;}
+}
+function normalizeEquipmentEntry(it,prev=null){if(!it||typeof it!=="object")return it;it.stored=Boolean(it.stored);if(it.weaponLoad!==undefined){if(_isPlainSessionObj(it.weaponLoad)){const wl={};for(const[k,v]of Object.entries(it.weaponLoad)){const n=Number(v);if(typeof k==="string"&&Number.isInteger(n)&&n>=0)wl[k]=n;}if(Object.keys(wl).length)it.weaponLoad=wl;else delete it.weaponLoad;}else{delete it.weaponLoad;}}if(it.loadedAmmo!==undefined){const la=typeof it.loadedAmmo==="string"?it.loadedAmmo.trim():"";if(la)it.loadedAmmo=la;else delete it.loadedAmmo;}if(it.containerId!==undefined){const cid=typeof it.containerId==="string"?it.containerId.trim():"";if(cid){it.containerId=cid;it.pocketIndex=Number.isInteger(it.pocketIndex)&&it.pocketIndex>=0?it.pocketIndex:0;}else{delete it.containerId;delete it.pocketIndex;}}else if(it.pocketIndex!==undefined){delete it.pocketIndex;}const q=itemStackQuantity(it);if(it.stored===true){delete it.containerId;delete it.pocketIndex;it.equippedQty=0;it.equipped=false;return _normalizeItemHoldingOneHand(it);}if(q<=0){it.equippedQty=0;it.equipped=false;return _normalizeItemHoldingOneHand(it);}const h=it.equippedQty!==undefined&&it.equippedQty!==null&&it.equippedQty!==""&&typeof it.equippedQty!=="boolean"&&Number.isFinite(Number(it.equippedQty));if(prev){if(it.equippedQty!==prev.equippedQty&&h){it.equippedQty=Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty))));it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}if(Boolean(it.equipped)!==Boolean(prev.equipped)){it.equippedQty=it.equipped===true?Math.max(1,Math.min(q,prev.equippedQty>0?prev.equippedQty:1)):0;it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}}it.equippedQty=h?Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty)))):(it.equipped===true?1:0);it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}
+function normalizeEquippedQuantities(s,m=null){for(const it of(s?.equipped||[]))if(it&&typeof it==="object")normalizeEquipmentEntry(it,m?m.get(it)||null:null);_clampSingleActiveFocusList(s?.equipped);_sanitizeEquipmentContainers(s?.equipped);}
 function _nRA(r){if(typeof normalizeReadiedAction==="function")return normalizeReadiedAction(r);if(!_isPlainSessionObj(r))return null;const t=v=>String(v||"").trim(),ip=r.kind==="power"||r.isPower===true||!!t(r.powerName),tr=t(r.trigger),ac=t(r.actionName||r.powerName||r.weaponName||r.actionGrantName||r.standardActionId);if(!tr&&!ac)return null;const pn=t(r.powerName||ac),cl=_isFiniteNum(r.castLevel??r.level)?Math.max(0,Math.trunc(r.castLevel??r.level)):0,cid=t(r.concentrationId||r.concentrationName||("Readied: "+pn));return{...r,kind:ip?"power":(["weapon","actionGrant","standard"].includes(r.kind)?r.kind:((r.weaponId||r.weaponName)?"weapon":((r.actionGrantId||r.actionGrantName)?"actionGrant":"standard"))),trigger:tr||"When triggered",actionName:ip?pn:ac,setAtRound:_isFiniteNum(r.setAtRound)?Math.max(0,Math.trunc(r.setAtRound)):0,isPower:ip,...(ip?{powerName:pn,castLevel:cl,powerRequiresConcentration:!!r.powerRequiresConcentration,powerPreSpent:r.powerPreSpent!==undefined?!!r.powerPreSpent:cl>=1,concentrationId:cid,concentrationName:t(r.concentrationName||cid)}:{powerPreSpent:false,concentrationId:""})};}
 function _nHA(h){if(typeof normalizeHelpAdvantage==="function")return normalizeHelpAdvantage(h);if(!_isPlainSessionObj(h))return null;const k=String(h.kind||"").trim();if(k!=="weaponAttack"&&k!=="abilityCheck")return null;return{kind:k,source:typeof h.source==="string"&&h.source.trim()?h.source.trim():"Help",targetName:typeof h.targetName==="string"?h.targetName.trim():"",grantedRound:_isFiniteNum(h.grantedRound)?Math.max(1,Math.trunc(h.grantedRound)):1,expiresAt:typeof h.expiresAt==="string"&&h.expiresAt.trim()?h.expiresAt.trim():"startOfOwnNextTurn",consumed:!!h.consumed};}
 function _nTEv(raw){const src=_isPlainSessionObj(raw)?raw:{},o={};if(typeof VALID_TURN_CONDITION_TOKENS!=="undefined"&&Array.isArray(VALID_TURN_CONDITION_TOKENS)){for(const k of VALID_TURN_CONDITION_TOKENS)o[k]=Boolean(src[k]);return o;}for(const[k,v]of Object.entries(src))if(k)o[k]=Boolean(v);return o;}
@@ -2310,40 +2332,24 @@ function applySharedSessionDefaults(session) {
  session[k] = _nn(session[k]);
  }
  session.exhaustion = Math.min(6, _nn(session.exhaustion));
- if (typeof session.inspiration !== "boolean") session.inspiration = false;
- if (typeof session.knockedOut !== "boolean") session.knockedOut = false;
+ for (const k of ["inspiration","knockedOut","classImprovementEnabled","reckless"]) if (typeof session[k] !== "boolean") session[k] = false;
+ if (typeof session.binderOpen !== "boolean") session.binderOpen = false;
  if (typeof session.trackEquipmentConsumption !== "boolean") session.trackEquipmentConsumption = true;
  session.encumbranceMode = normalizeEncumbranceMode(session.encumbranceMode);
- if (typeof session.classImprovementEnabled !== "boolean") session.classImprovementEnabled = false;
- if (typeof session.reckless !== "boolean") session.reckless = false;
  session.ignorePrerequisites = normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);
  session.ignoreHandLimits = normalizeIgnoreHandLimitsOverride(session.ignoreHandLimits);
  session.handCapacityOverride = normalizeHandCapacityOverride(session.handCapacityOverride);
- if (typeof session.binderOpen !== "boolean") session.binderOpen = false;
  session.binderTab = normalizeBinderTab(session.binderTab);
- if (typeof session.tempSource !== "string") session.tempSource = "";
+ for (const k of ["tempSource","approach","concentration","sizeOverride","classChoice","channelForceChoice",
+ "signaturePower","forceAffinity","startingClassToolChoice"]) if (typeof session[k] !== "string") session[k] = "";
  session.tempHpSource = session.temp > 0 ? _normalizeStateTempHpSource(session.tempHpSource) : null;
  if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
- if (typeof session.approach !== "string") session.approach = "";
- if (typeof session.concentration !== "string") session.concentration = "";
- if (typeof session.sizeOverride !== "string") session.sizeOverride = "";
- if (typeof session.classChoice !== "string") session.classChoice = "";
- if (typeof session.channelForceChoice !== "string") session.channelForceChoice = "";
- if (typeof session.signaturePower !== "string") session.signaturePower = "";
- if (typeof session.forceAffinity !== "string") session.forceAffinity = "";
  session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
  if (session.rage === undefined) session.rage = null;
  session.equipped = _sanitizeEquippedList(session.equipped);
- if (!Array.isArray(session.feats)) session.feats = [];
- if (!Array.isArray(session.powers)) session.powers = [];
- if (!Array.isArray(session.maneuvers)) session.maneuvers = [];
- if (!Array.isArray(session.fightingStyles)) session.fightingStyles = [];
- if (!Array.isArray(session.fightingMasteries)) session.fightingMasteries = [];
- if (!Array.isArray(session.lightsaberForms)) session.lightsaberForms = [];
- if (!Array.isArray(session.weaponFocuses)) session.weaponFocuses = [];
- if (!Array.isArray(session.weaponSupremacies)) session.weaponSupremacies = [];
- if (!Array.isArray(session.classOptions)) session.classOptions = [];
- if (!Array.isArray(session.multiclassImprovements)) session.multiclassImprovements = [];
+ for (const k of ["feats","powers","maneuvers","fightingStyles","fightingMasteries","lightsaberForms",
+ "weaponFocuses","weaponSupremacies","classOptions","multiclassImprovements","consumableEffects","levelHistory"])
+ if (!Array.isArray(session[k])) session[k] = [];
  if (!Array.isArray(session.effects)) {
  session.effects = [];
  } else {
@@ -2394,8 +2400,7 @@ function applySharedSessionDefaults(session) {
  session.effects = session.effects.filter((_, i) => !dropIndices.has(i));
  }
  }
- if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];
- if (!Array.isArray(session.levelHistory)) session.levelHistory = [];
+
  session.faction = normalizeFactionSkin(session.faction);
  session.customPalette = normalizeCustomPalette(session.customPalette);
  session.factionSymbol = normalizeFactionSymbol(session.factionSymbol);
@@ -2438,35 +2443,26 @@ function applySharedSessionDefaults(session) {
  }
  return raw;
  };
- session.classOptionChoices = _normalizeChoiceMapArrays(session.classOptionChoices);
- session.combatOptionChoices = _normalizeChoiceMapArrays(session.combatOptionChoices);
- session.speciesTraitChoices = _normalizeChoiceMapArrays(session.speciesTraitChoices);
- session.backgroundChoices = _normalizeChoiceMapArrays(session.backgroundChoices);
- session.archetypeFeatureChoices = _normalizeChoiceMapArrays(session.archetypeFeatureChoices);
- if (!_isPlainSessionObj(session.multiclassProficiencyChoices)) session.multiclassProficiencyChoices = {};
- if (typeof session.startingClassToolChoice !== "string") session.startingClassToolChoice = "";
- if (!_isPlainSessionObj(session.abilityAdjustments)) session.abilityAdjustments = {};
- if (!_isPlainSessionObj(session.skillOverrides)) session.skillOverrides = {};
- if (!_isPlainSessionObj(session.statModifiers)) session.statModifiers = {};
+ for (const k of ["classOptionChoices", "combatOptionChoices", "speciesTraitChoices", "backgroundChoices", "archetypeFeatureChoices"]) {
+  session[k] = _normalizeChoiceMapArrays(session[k]);
+ }
+ for (const k of ["multiclassProficiencyChoices", "abilityAdjustments", "skillOverrides", "statModifiers", "restRollValues"]) {
+  if (!_isPlainSessionObj(session[k])) session[k] = {};
+ }
  session.elementOverrides = normalizeElementOverrides(session.elementOverrides);
- if (!_isPlainSessionObj(session.restRollValues)) session.restRollValues = {};
  session.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);
  session.tempMaxPoolReductions = normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);
- if (session.infusedItem !== undefined && session.infusedItem !== null && !_isPlainSessionObj(session.infusedItem)) {
- session.infusedItem = null;
+ if (session.infusedItem != null && !_isPlainSessionObj(session.infusedItem)) {
+  session.infusedItem = null;
  }
  if (session.statblockState !== undefined && !_isPlainSessionObj(session.statblockState)) {
- session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
+  session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
  }
  if (!_isPlainSessionObj(session.death)) {
- session.death = { successes: 0, failures: 0 };
+  session.death = { successes: 0, failures: 0 };
  } else {
- session.death.successes = _isFiniteNum(session.death.successes)
- ? Math.max(0, Math.min(3, Math.trunc(session.death.successes)))
- : 0;
- session.death.failures = _isFiniteNum(session.death.failures)
- ? Math.max(0, Math.min(3, Math.trunc(session.death.failures)))
- : 0;
+  session.death.successes = _isFiniteNum(session.death.successes) ? Math.max(0, Math.min(3, Math.trunc(session.death.successes))) : 0;
+  session.death.failures = _isFiniteNum(session.death.failures) ? Math.max(0, Math.min(3, Math.trunc(session.death.failures))) : 0;
  }
  session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
  session.portrait = normalizePortraitConfig(session.portrait);
@@ -2515,7 +2511,49 @@ if(!profile.training||typeof profile.training!=="object")profile.training={...pr
 if(!profile.explicitTraining)profile.explicitTraining={};
 profile.characteristics=normalizeCharacteristics(profile.characteristics);
 if(typeof profile.notes !=="string")profile.notes="";
-if(!Array.isArray(profile.customLanguages))profile.customLanguages=[];
+ const _canonLang = typeof canonicalizeLanguageName === "function" ? canonicalizeLanguageName : v => String(v || "").trim();
+ const _normLangList = arr => {
+  const out = [];
+  const seen = new Set();
+  for (const item of (Array.isArray(arr) ? arr : [])) {
+   const canon = _canonLang(item);
+   const key = canon.toLowerCase();
+   if (canon && !seen.has(key)) {
+    seen.add(key);
+    out.push(canon);
+   }
+  }
+  return out;
+ };
+ profile.customLanguages = _normLangList(profile.customLanguages);
+ for (const [k, v] of Object.entries(session.backgroundChoices || {})) {
+  if (k.startsWith("lang:")) session.backgroundChoices[k] = _normLangList(v);
+ }
+ for (const map of [session.speciesTraitChoices, session.archetypeFeatureChoices]) {
+  for (const [k, v] of Object.entries(map || {})) {
+   if (/language/i.test(k)) map[k] = _normLangList(v);
+  }
+ }
+ const _ovLangs = profile.creationProvenance?.overlapReplacements?.languages;
+ if (_isPlainSessionObj(_ovLangs)) {
+  for (const [k, v] of Object.entries(_ovLangs)) {
+   if (typeof v === "string") _ovLangs[k] = _canonLang(v);
+  }
+ }
+ if (typeof SW5E_CLASS_OPTIONS !== "undefined") {
+  for (const [k, v] of Object.entries(session.classOptionChoices || {})) {
+   const opt = SW5E_CLASS_OPTIONS.find(o => o.name.toLowerCase() === k.toLowerCase());
+   if (opt?.choiceSpec?.kind === "languages") session.classOptionChoices[k] = _normLangList(v);
+  }
+ }
+ if (typeof featRule === "function") {
+  for (const feat of (session.feats || [])) {
+   if (featRule(feat?.name)?.extraChoiceSpec?.kind === "languages") {
+    if (Array.isArray(feat.multiChoice)) feat.multiChoice = _normLangList(feat.multiChoice);
+    if (typeof feat.choice === "string" && feat.choice.trim()) feat.choice = _canonLang(feat.choice);
+   }
+  }
+ }
 if(!Array.isArray(profile.customProficiencies))profile.customProficiencies=[];
 if(typeof profile.speciesHalfHumanParent==="string"){
 const hhTrim=profile.speciesHalfHumanParent.trim();
@@ -2524,17 +2562,9 @@ else delete profile.speciesHalfHumanParent;
 }else if(profile.speciesHalfHumanParent !==undefined){
 delete profile.speciesHalfHumanParent;
 }
-if(_isPlainSessionObj(profile.speciesAsi)){
-const cleanAsi={};
-for(const ab of ["Strength","Dexterity","Constitution","Intelligence","Wisdom","Charisma"]){
-const v=Number(profile.speciesAsi[ab]);
-if(Number.isFinite(v)&& v > 0)cleanAsi[ab]=Math.round(v);
-}
-if(Object.keys(cleanAsi).length)profile.speciesAsi=cleanAsi;
-else delete profile.speciesAsi;
-}else if(profile.speciesAsi !==undefined){
-delete profile.speciesAsi;
-}
+const _nAM=o=>{if(!_isPlainSessionObj(o))return;const c={};for(const[k,x]of Object.entries(o)){const v=+x;if(/^(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)$/.test(k)&&Number.isFinite(v)&&v>0)c[k]=Math.round(v);}return Object.keys(c).length?c:0;};
+for(const f of["speciesAsi","featAsi"]){const r=_nAM(profile[f]);if(r)profile[f]=r;else delete profile[f];}
+const cp=profile.creationProvenance;if(_isPlainSessionObj(cp)){if(cp.hpProgression?.hpMode==="average")cp.hpProgression.hpMode="fixed";if(_isPlainSessionObj(cp.backgroundSwaps)){const bs=cp.backgroundSwaps;if(_isPlainSessionObj(bs.slotSwaps)){for(const[sk,sv]of Object.entries(bs.slotSwaps)){if(Array.isArray(sv)){const clean=sv.filter(e=>e&&typeof e.value==="string"&&e.value.trim()).map(e=>({kind:e.kind==="language"?"language":"tool",value:e.kind==="language"?_canonLang(e.value):e.value.trim()}));if(clean.length)bs.slotSwaps[sk]=clean;else delete bs.slotSwaps[sk];}else if(sv?.kind==="language"&&typeof sv.value==="string")sv.value=_canonLang(sv.value);}if(!Object.keys(bs.slotSwaps).length)delete bs.slotSwaps;}if(Array.isArray(bs.removedLanguages)){bs.removedLanguages=_normLangList(bs.removedLanguages);if(!bs.removedLanguages.length)delete bs.removedLanguages;}if(Array.isArray(bs.removedTools)){bs.removedTools=bs.removedTools.filter(x=>typeof x==="string"&&x.trim());if(!bs.removedTools.length)delete bs.removedTools;}if(_isPlainSessionObj(bs.skills)&&!Object.keys(bs.skills).length)delete bs.skills;if(!Object.keys(bs).length)delete cp.backgroundSwaps;}else delete cp.backgroundSwaps;}else delete profile.creationProvenance;
 if(_isPlainSessionObj(profile.backgroundFeature)){
 const bfName=typeof profile.backgroundFeature.name==="string"?profile.backgroundFeature.name.trim():"";
 if(bfName){
@@ -2611,6 +2641,7 @@ for(const item of session.equipped){
 delete item.defensiveActive;
 delete item.direActive;
 }
+for(const a of [session.feats,profile.selectedFeats]){if(!Array.isArray(a))continue;for(const f of a){if(!f||typeof f!=="object"||String(f.rules||"").trim())continue;const r=typeof featRule==="function"?featRule(f.name):null;const t=f.description||f.summary||r?.rules||r?.description||r?.summary||"";if(t)f.rules=t;}}
 if(typeof reconcileCharacterChoices==="function")reconcileCharacterChoices(profile,session,{markReconciled:true});
 return character;
 }
@@ -4043,6 +4074,28 @@ endConcentration(character.session, "", { reason: "concentrationBreak", profile:
 return character;
 });
 }
+const _UNDO_ACRONYMS = {
+  hp: "HP",
+  ac: "AC",
+  dc: "DC",
+  xp: "XP",
+  cr: "CR",
+  gm: "GM",
+  json: "JSON",
+  sw5e: "SW5e",
+  pc: "PC",
+  pcs: "PCs",
+  npc: "NPC",
+  npcs: "NPCs"
+};
+function formatUndoNotice(label, fallback = "change") {
+  const raw = String(label == null ? "" : label).trim();
+  const fb = String(fallback == null ? "" : fallback).trim() || "change";
+  let body = raw ? raw.replace(/^(?:gained|took(?:\s+(?:a|an))?)(?:\s+|$)/i, "").trim() : "";
+  if (!body) body = fb;
+  body = body.toLowerCase().replace(/\b(hp|ac|dc|xp|cr|gm|json|sw5e|pcs|pc|npcs|npc)\b/g, m => _UNDO_ACRONYMS[m] || m);
+  return "Undid " + body;
+}
 function undo() {
 const previous = app.history.pop();
 if (!previous) return;
@@ -4060,7 +4113,7 @@ const prevSlot = previousSlotId ? app.slots.find(s => s.id === previousSlotId) :
 app.activeSlotId = prevSlot ? prevSlot.id : null;
 app.character = prevSlot ? prevSlot.character : (previousCharacter || null);
 if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
-notice = "Undid " + previous.label.toLowerCase();
+notice = formatUndoNotice(previous.label);
 save();
 if (typeof render === "function") render();
 return;
@@ -4072,7 +4125,7 @@ if (typeof snap.theme === "string") {
 app.theme = normalizeBaseTheme(snap.theme, Boolean(snap.light));
 app.light = app.theme === "light";
 }
-notice = "Undid " + previous.label.toLowerCase();
+notice = formatUndoNotice(previous.label);
 save();
 if (typeof render === "function") render({ full: true });
 return;
@@ -4081,7 +4134,7 @@ if (previous.globalRulesUndo) {
 const snap = previous.globalRulesUndo;
 app.globalRules = normalizeGlobalRules(snap.globalRules);
 if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
-notice = "Undid " + previous.label.toLowerCase();
+notice = formatUndoNotice(previous.label);
 save();
 if (typeof render === "function") render({ full: true });
 return;
@@ -4105,7 +4158,7 @@ carryForwardCharacterAuditCache(currentChar, restoredChar);
 }
 const themeChanged = typeof previous.previousTheme === "string";
 const renderScope = themeChanged ? { full: true } : classifyRenderScope(currentChar, restoredChar);
-notice = "Undid " + previous.label.toLowerCase();
+notice = formatUndoNotice(previous.label);
 let needSlotSave = false;
 if (previous.gmStatblockUndo || previous.gmEncounterUndo) {
 const gmUndoRes = _restoreGmUndoOnFullSheetUndo(previous);
@@ -4129,14 +4182,25 @@ scheduleSave();
 }
 if (typeof render === "function") render(renderScope);
 }
+const _EXPORT_TRANSIENT_UI_RE = /^(?:binderOpen|binderTab|combatTab|_last(?:ConcentrationPrompt|TempHpEndedNotice|ZeroHpPrompt)|.*(?:Drawer|Filter)(?:Open|State|Query|Tab|Mode)?)$/;
+function _hasExportCasting(p, s) {
+if (s?.highLevelCasting && Object.values(s.highLevelCasting).some(Boolean)) return true;
+if (typeof castingStats === "function") { const c = castingStats(p, s); if ((c?.maxForceLevel || 0) > 0 || (c?.maxTechLevel || 0) > 0 || (c?.forceMax || 0) > 0 || (c?.techMax || 0) > 0) return true; }
+if (typeof characterClasses === "function") { for (const e of characterClasses(p, s)) { const ct = e?.record?.casterType || "", at = e?.archetypeRecord?.casterType || e?.archetypeRecord?.casting?.type || ""; if (ct === "Force" || ct === "Tech" || at === "Force" || at === "Tech") return true; } }
+return false;
+}
+function sanitizeCharacterForExport(ch) {
+const c = _bCl(ch), s = c?.session;
+if (!s || typeof s !== "object") return c;
+normalizeEquippedQuantities(s);
+for (const k of Object.keys(s)) if (_EXPORT_TRANSIENT_UI_RE.test(k)) delete s[k];
+if ("highLevelCasting" in s && !_hasExportCasting(c.profile, s)) delete s.highLevelCasting;
+if (Array.isArray(s.companions)) for (const cm of s.companions) if (cm?.highLevelCasting && !Object.values(cm.highLevelCasting).some(Boolean) && !cm.casting && !cm.forcePoints && !cm.techPoints) delete cm.highLevelCasting;
+return c;
+}
 function exportStateJSON() {
 if (!app.character) return "";
-return JSON.stringify({
-format: "sw5e-character-viewer-backup",
-schema: 1,
-exportedAt: new Date().toISOString(),
-character: app.character
-}, null, 2);
+return JSON.stringify({ format: "sw5e-character-viewer-backup", schema: 1, exportedAt: new Date().toISOString(), character: sanitizeCharacterForExport(app.character) }, null, 2);
 }
 /* ---------- Pass 7.19a: Full-Library Backup Schema & Namespace Registry ---------- */
 const FULL_LIBRARY_EXPORT_FORMAT = "sw5e-character-viewer-library";
@@ -4446,7 +4510,7 @@ return "sw5e-library-backup-" + d.toISOString().slice(0, 10) + ".json";
 }
 function exportFullLibraryObject(opts = {}) {
 _ensureSlotsState(); syncActiveSlot();
-const slots = app.slots.filter(s => !_isReadOnlyCatalogSlot(s)).map(s => ({ id: String(s.id), name: String(s.name || _slotDisplayName(s.character)), updatedAt: String(s.updatedAt || ""), character: _bCl(s.character) }));
+const slots = app.slots.filter(s => !_isReadOnlyCatalogSlot(s)).map(s => ({ id: String(s.id), name: String(s.name || _slotDisplayName(s.character)), updatedAt: String(s.updatedAt || ""), character: sanitizeCharacterForExport(s.character) }));
 const namespaces = {};
 for (const [k, d] of _appStateBackupNamespaces) { try { const v = d.exportData(opts); if (v !== undefined) namespaces[k] = _bCl(v); } catch {} }
 return { format: FULL_LIBRARY_EXPORT_FORMAT, schema: FULL_LIBRARY_EXPORT_SCHEMA, appVersion: typeof SW5E_APP_VERSION === "string" ? SW5E_APP_VERSION : "", exportedAt: new Date().toISOString(), activeSlotId: slots.some(s => s.id === app.activeSlotId) ? app.activeSlotId : null, slots, preferences: _normalizePrefsSnap(app), namespaces };
@@ -4504,7 +4568,7 @@ const d = _appStateBackupNamespaces.get(item?.key); if (!d) continue;
 try { d.restoreUndoSnapshot ? d.restoreUndoSnapshot(_bCl(item.snapshot)) : d.importData(_bCl(item.snapshot), { mode: "replace", fromUndo: true }); } catch {}
 }
 if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
-notice = "Undid " + String(label || "full library import").toLowerCase();
+notice = formatUndoNotice(label, "full library import");
 save();
 if (typeof render === "function") render({ full: true });
 else if (typeof applyThemeAttributes === "function") applyThemeAttributes();

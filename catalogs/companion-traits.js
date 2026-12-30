@@ -236,7 +236,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "beast",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one 2nd-level force power (cast 1/LR without force points; Wisdom or Charisma).",
+    "summary": "Learns one 2nd-level force power (cast once per Long Rest without force points; Wisdom or Charisma).",
     "text": "Learns one 2nd-level force power and can cast it at 2nd level once per long rest without expending force points (Wisdom or Charisma based on alignment).",
     "effects": [
       {
@@ -270,7 +270,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 2nd-level force power at 2nd level without force points (1/LR; Wisdom or Charisma)."
+        "summary": "Cast chosen 2nd-level force power at 2nd level without force points (once per Long Rest; Wisdom or Charisma)."
       },
       {
         "type": "contextualNote",
@@ -279,7 +279,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Force"
         },
-        "text": "Cast chosen 2nd-level force power 1/LR without force points (Wisdom or Charisma)."
+        "text": "Cast chosen 2nd-level force power once per Long Rest without force points (Wisdom or Charisma)."
       }
     ],
     "prerequisite": {
@@ -328,7 +328,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "beast",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one at-will (delayed scaling) and one 1st-level force power (1/LR; Wisdom or Charisma).",
+    "summary": "Learns one at-will (delayed scaling) and one 1st-level force power (once per Long Rest; Wisdom or Charisma).",
     "text": "Learns one at-will force power (scales at 11th and 17th level) and one 1st-level force power castable once per long rest without force points (Wisdom or Charisma by alignment).",
     "effects": [
       {
@@ -362,7 +362,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 1st-level force power without force points (1/LR; Wisdom or Charisma by alignment)."
+        "summary": "Cast chosen 1st-level force power without force points (once per Long Rest; Wisdom or Charisma by alignment)."
       },
       {
         "type": "contextualNote",
@@ -371,7 +371,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Force"
         },
-        "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
+        "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power once per Long Rest (Wisdom or Charisma)."
       }
     ],
     "choiceSpec": {
@@ -1059,7 +1059,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Utility",
     "source": "Expanded Content",
     "summary": "Class I (9th level): bonus action analyze target within 60 ft. (Intelligence attacks or ally +½ Intelligence mod).",
-    "text": "As a bonus action, analyze a visible target within 60 feet for 1 minute: use Intelligence for finesse/blaster attacks against hostile targets, or grant a friendly target +½ Intelligence modifier (min +1) on one roll (1/SR per ally).",
+    "text": "As a bonus action, analyze a visible target within 60 feet for 1 minute: use Intelligence for finesse/blaster attacks against hostile targets, or grant a friendly target +½ Intelligence modifier (min +1) on one roll (once per Short Rest per ally).",
     "effects": [
       {
         "type": "actionGrant",
@@ -1091,7 +1091,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Offense",
     "source": "Expanded Content",
-    "summary": "Dual arm cannons (2 charges/LR, +1 per repeat up to 4): cast Overload at 1 charge/level.",
+    "summary": "Dual arm cannons (2 charges per Long Rest, +1 per repeat up to 4): cast Overload at 1 charge/level.",
     "text": "Installs dual arm cannons with 2 charges (regains all after a long rest). As an action, spend 1 charge per level to cast the Overload tech power using the companion's tech save DC. Repeatable up to 4 charges.",
     "effects": [
       {
@@ -1159,7 +1159,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Back-Up Protocol",
         "mode": "auto",
         "resourceId": "comp:backup-protocol",
-        "note": "Drop to 1 HP instead of 0 HP (1/LR)."
+        "note": "Drop to 1 HP instead of 0 HP (once per Long Rest)."
       }
     ]
   },
@@ -1185,8 +1185,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Utility",
     "source": "Expanded Content",
-    "summary": "Class III: reaction (1/SR) to grant a visible ally advantage on one check, attack, or save.",
-    "text": "As a reaction when a visible ally makes an ability check, attack roll, or saving throw, grant them advantage on the roll (1/SR).",
+    "summary": "Class III: reaction (once per Short Rest) to grant a visible ally advantage on one check, attack, or save.",
+    "text": "As a reaction when a visible ally makes an ability check, attack roll, or saving throw, grant them advantage on the roll (once per Short Rest).",
     "effects": [
       {
         "type": "resourcePool",
@@ -1277,6 +1277,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Emergency Mode",
         "resolutionKind": "delegated",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "targetScope": "hostile",
         "triggerEvent": "onTakeDamage",
         "reactionPhase": "damagePhase",
@@ -1296,7 +1297,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Defense",
     "source": "Expanded Content",
-    "summary": "1 charge/LR (+1 per repeat up to 3): action to cast Energy Shield tech power.",
+    "summary": "1 charge per Long Rest (+1 per repeat up to 3): action to cast Energy Shield tech power.",
     "text": "Installs an energy shield with 1 charge (regains all after a long rest; repeatable up to 3 charges). As an action, spend 1 charge to cast the Energy Shield tech power.",
     "effects": [
       {
@@ -1395,8 +1396,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Offense",
     "source": "Expanded Content",
-    "summary": "At-will Jet of Flame (unscaled) + 1 charge/LR (+1 per repeat up to 3) for Flame Sweep.",
-    "text": "As an action, cast Jet of Flame (no higher-level scaling) or spend 1+ charges (1/LR, repeatable up to 3) to cast Flame Sweep using companion tech save DC.",
+    "summary": "At-will Jet of Flame (unscaled) + 1 charge per Long Rest (+1 per repeat up to 3) for Flame Sweep.",
+    "text": "As an action, cast Jet of Flame (no higher-level scaling) or spend 1+ charges (once per Long Rest, repeatable up to 3) to cast Flame Sweep using companion tech save DC.",
     "effects": [
       {
         "type": "resourcePool",
@@ -1558,7 +1559,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Offense",
     "source": "Expanded Content",
-    "summary": "Class IV (9th level): learns 2 Fighter maneuvers and gains 2d4 superiority dice (SR/LR).",
+    "summary": "Class IV (9th level): learns 2 Fighter maneuvers and gains 2d4 superiority dice (Short or Long Rest).",
     "text": "Learns two maneuvers available to Fighters (DC 8 + Proficiency Bonus + Strength or Dexterity modifier) and gains 2d4 superiority dice recharging on a short or long rest.",
     "effects": [
       {
@@ -1673,7 +1674,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Utility",
     "source": "Expanded Content",
-    "summary": "Class III (9th level): advantage on Performance; bonus action ally +Charisma mod (Charisma mod/LR).",
+    "summary": "Class III (9th level): advantage on Performance; bonus action ally +Charisma mod (Charisma mod per Long Rest).",
     "text": "Grants advantage on Charisma (Performance) checks and a bonus action (Charisma modifier uses per long rest) to grant an ally within 30 feet +Charisma modifier (min +1) to their next attack, check, or save.",
     "effects": [
       {
@@ -2006,7 +2007,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Offense",
     "source": "Expanded Content",
-    "summary": "1 charge/LR (+1 per repeat up to 3): action to cast Hold Droid or Paralyze Humanoid.",
+    "summary": "1 charge per Long Rest (+1 per repeat up to 3): action to cast Hold Droid or Paralyze Humanoid.",
     "text": "Installs a stun ray with 1 charge (regains all after a long rest; repeatable up to 3 charges). As an action, spend 1 charge to cast Hold Droid or Paralyze Humanoid using companion tech save DC.",
     "effects": [
       {
@@ -2066,7 +2067,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one at-will (delayed scaling) and one 1st-level tech power (1/LR; Intelligence).",
+    "summary": "Learns one at-will (delayed scaling) and one 1st-level tech power (once per Long Rest; Intelligence).",
     "text": "Learns one at-will tech power (scales at 11th and 17th level) and one 1st-level tech power castable once per long rest without tech points (Intelligence).",
     "effects": [
       {
@@ -2100,7 +2101,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 1st-level tech power without tech points (1/LR; Intelligence)."
+        "summary": "Cast chosen 1st-level tech power without tech points (once per Long Rest; Intelligence)."
       },
       {
         "type": "contextualNote",
@@ -2109,7 +2110,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Tech"
         },
-        "text": "1 at-will tech power (scales 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
+        "text": "1 at-will tech power (scales 11th/17th) and 1st-level tech power once per Long Rest (Intelligence)."
       }
     ],
     "choiceSpec": {
@@ -2133,7 +2134,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one 2nd-level tech power (cast 1/LR without tech points; Intelligence).",
+    "summary": "Learns one 2nd-level tech power (cast once per Long Rest without tech points; Intelligence).",
     "text": "Learns one 2nd-level tech power castable at 2nd level once per long rest without tech points (Intelligence).",
     "effects": [
       {
@@ -2167,7 +2168,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 2nd-level tech power at 2nd level without tech points (1/LR; Intelligence)."
+        "summary": "Cast chosen 2nd-level tech power at 2nd level without tech points (once per Long Rest; Intelligence)."
       },
       {
         "type": "contextualNote",
@@ -2176,7 +2177,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Tech"
         },
-        "text": "Cast chosen 2nd-level tech power 1/LR without tech points (Intelligence)."
+        "text": "Cast chosen 2nd-level tech power once per Long Rest without tech points (Intelligence)."
       }
     ],
     "prerequisite": {
@@ -2386,7 +2387,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Defense",
     "source": "Expanded Content",
-    "summary": "1/SR: spend 1 minute devouring a beast or humanoid corpse to gain Constitution mod temp HP.",
+    "summary": "Once per Short Rest: spend 1 minute devouring a beast or humanoid corpse to gain Constitution mod temp HP.",
     "text": "Once per short or long rest, spending 1 minute devouring a beast or humanoid corpse grants temporary hit points equal to its Constitution modifier.",
     "effects": [
       {
@@ -2519,7 +2520,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Utility",
     "source": "Expanded Content",
-    "summary": "1/SR (no action): add 1d4 to its own or a visible ally's check, attack, or save.",
+    "summary": "Once per Short Rest (no action): add 1d4 to its own or a visible ally's check, attack, or save.",
     "text": "Once per short or long rest (no action required), roll 1d4 and add it to an ability check, attack roll, or saving throw made by the companion or a creature that can see and understand it.",
     "effects": [
       {
@@ -2617,7 +2618,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Utility",
     "source": "Expanded Content",
-    "summary": "Reroll 1s on Persuasion; 1/SR treat d20 ≤ 9 on Charisma check as 10 (no effect on droids/constructs).",
+    "summary": "Reroll 1s on Persuasion; once per Short Rest treat d20 ≤ 9 on Charisma check as 10 (no effect on droids/constructs).",
     "text": "Rerolls natural 1s on Charisma (Persuasion) checks and once per short or long rest can treat a d20 roll of 9 or lower on a Charisma check as 10 (no effect on droids or constructs).",
     "effects": [
       {
@@ -2708,7 +2709,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one 2nd-level force power (cast 1/LR without force points; Wisdom or Charisma).",
+    "summary": "Learns one 2nd-level force power (cast once per Long Rest without force points; Wisdom or Charisma).",
     "text": "Learns one 2nd-level force power castable at 2nd level once per long rest without force points (Wisdom or Charisma by alignment).",
     "effects": [
       {
@@ -2742,7 +2743,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 2nd-level force power at 2nd level without force points (1/LR; Wisdom or Charisma)."
+        "summary": "Cast chosen 2nd-level force power at 2nd level without force points (once per Long Rest; Wisdom or Charisma)."
       },
       {
         "type": "contextualNote",
@@ -2751,7 +2752,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Force"
         },
-        "text": "Cast chosen 2nd-level force power 1/LR without force points (Wisdom or Charisma)."
+        "text": "Cast chosen 2nd-level force power once per Long Rest without force points (Wisdom or Charisma)."
       }
     ],
     "prerequisite": {
@@ -2800,7 +2801,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one at-will (delayed scaling) and one 1st-level force power (1/LR; Wisdom or Charisma).",
+    "summary": "Learns one at-will (delayed scaling) and one 1st-level force power (once per Long Rest; Wisdom or Charisma).",
     "text": "Learns one at-will force power (scales at 11th and 17th level) and one 1st-level force power castable once per long rest without force points (Wisdom or Charisma by alignment).",
     "effects": [
       {
@@ -2834,7 +2835,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 1st-level force power without force points (1/LR; Wisdom or Charisma by alignment)."
+        "summary": "Cast chosen 1st-level force power without force points (once per Long Rest; Wisdom or Charisma by alignment)."
       },
       {
         "type": "contextualNote",
@@ -2843,7 +2844,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Force"
         },
-        "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
+        "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power once per Long Rest (Wisdom or Charisma)."
       }
     ],
     "choiceSpec": {
@@ -2890,7 +2891,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Utility",
     "source": "Expanded Content",
-    "summary": "5th level (1/SR): action to grant allies advantage on attacks vs enemies within 10 ft. until next turn.",
+    "summary": "5th level (once per Short Rest): action to grant allies advantage on attacks vs enemies within 10 ft. until next turn.",
     "text": "Once per short or long rest, as an action distract nearby foes so allies have advantage on attack rolls against enemies within 10 feet that can see the companion until the end of its next turn.",
     "effects": [
       {
@@ -2986,7 +2987,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Mobility",
     "source": "Expanded Content",
-    "summary": "1/SR: bonus action to turn invisible until start of next turn (ends on attack/damage/save).",
+    "summary": "Once per Short Rest: bonus action to turn invisible until start of next turn (ends on attack/damage/save).",
     "text": "Once per short or long rest, as a bonus action turn invisible until the start of its next turn or until it attacks, rolls damage, or forces a saving throw.",
     "effects": [
       {
@@ -3512,7 +3513,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Defense",
     "source": "Expanded Content",
-    "summary": "5th level (1/LR): dropping to 0 HP (not killed outright) drops to 1 HP instead.",
+    "summary": "5th level (once per Long Rest): dropping to 0 HP (not killed outright) drops to 1 HP instead.",
     "text": "Once per long rest, when reduced to 0 hit points without being killed outright, drops to 1 hit point instead.",
     "effects": [
       {
@@ -3527,7 +3528,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Second Heart",
         "mode": "auto",
         "resourceId": "comp:second-heart",
-        "note": "Drop to 1 HP instead of 0 HP (1/LR)."
+        "note": "Drop to 1 HP instead of 0 HP (once per Long Rest)."
       }
     ],
     "prerequisite": {
@@ -3559,7 +3560,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one 2nd-level tech power (cast 1/LR without tech points; Intelligence; wristpad).",
+    "summary": "Learns one 2nd-level tech power (cast once per Long Rest without tech points; Intelligence; wristpad).",
     "text": "Learns one 2nd-level tech power castable at 2nd level once per long rest without tech points (Intelligence; requires wristpad).",
     "effects": [
       {
@@ -3593,7 +3594,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 2nd-level tech power at 2nd level without tech points (1/LR; Intelligence; requires wristpad)."
+        "summary": "Cast chosen 2nd-level tech power at 2nd level without tech points (once per Long Rest; Intelligence; requires wristpad)."
       },
       {
         "type": "contextualNote",
@@ -3602,7 +3603,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Tech"
         },
-        "text": "Cast chosen 2nd-level tech power 1/LR without tech points (Intelligence)."
+        "text": "Cast chosen 2nd-level tech power once per Long Rest without tech points (Intelligence)."
       }
     ],
     "prerequisite": {
@@ -3630,7 +3631,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns one at-will (delayed scaling) and one 1st-level tech power (1/LR; Intelligence; wristpad).",
+    "summary": "Learns one at-will (delayed scaling) and one 1st-level tech power (once per Long Rest; Intelligence; wristpad).",
     "text": "Learns one at-will tech power (scales at 11th and 17th level) and one 1st-level tech power castable once per long rest without tech points (Intelligence; requires wristpad).",
     "effects": [
       {
@@ -3664,7 +3665,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast chosen 1st-level tech power without tech points (1/LR; Intelligence; requires wristpad)."
+        "summary": "Cast chosen 1st-level tech power without tech points (once per Long Rest; Intelligence; requires wristpad)."
       },
       {
         "type": "contextualNote",
@@ -3673,7 +3674,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "castingScope": {
           "powerType": "Tech"
         },
-        "text": "1 at-will tech power (scales at 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
+        "text": "1 at-will tech power (scales at 11th/17th) and 1st-level tech power once per Long Rest (Intelligence)."
       }
     ],
     "choiceSpec": {
@@ -3918,7 +3919,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "recoverAmount": 60,
           "perUnusedHours": 12
         },
-        "rechargeNote": "1 hr per 12 hrs unused (+5 min SR / +40 min LR)"
+        "rechargeNote": "1 hr per 12 hrs unused (+5 min Short Rest / +40 min Long Rest)"
       },
       {
         "type": "actionGrant",
@@ -4480,7 +4481,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "tracker_droid",
     "category": "Casting",
     "source": "Expanded Content",
-    "summary": "Learns the Alarm tech power (cast 1/LR without tech points; Intelligence).",
+    "summary": "Learns the Alarm tech power (cast once per Long Rest without tech points; Intelligence).",
     "text": "Learns the Alarm tech power and can cast it once per long rest without spending tech points (Intelligence).",
     "effects": [
       {
@@ -4515,7 +4516,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Cast a Power"
         ],
-        "summary": "Cast Alarm tech power without tech points (1/LR)."
+        "summary": "Cast Alarm tech power without tech points (once per Long Rest)."
       },
       {
         "type": "grantPower",
@@ -4686,7 +4687,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "turret",
     "category": "Barrier",
     "source": "Expanded Content",
-    "summary": "5th level (1/SR): action 1-min barrier (5/10/15 ft. radius); tech powers fired out gain +½ Intelligence mod damage.",
+    "summary": "5th level (once per Short Rest): action 1-min barrier (5/10/15 ft. radius); tech powers fired out gain +½ Intelligence mod damage.",
     "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot radius barrier for 1 minute (bonus action to end). Tech powers cast from inside against targets outside gain +½ creator Intelligence modifier (rounded up) to damage.",
     "effects": [
       {
@@ -4849,7 +4850,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "turret",
     "category": "Barrier",
     "source": "Expanded Content",
-    "summary": "5th level (1/SR): action 1-min lightly obscured barrier (5/10/15 ft.); −10 Perception from outside.",
+    "summary": "5th level (once per Short Rest): action 1-min lightly obscured barrier (5/10/15 ft.); −10 Perception from outside.",
     "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot lightly obscured barrier for 1 minute (bonus action to end). Outside Wisdom (Perception) checks to detect anything inside take a −10 penalty.",
     "effects": [
       {
@@ -5184,7 +5185,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "turret",
     "category": "Barrier",
     "source": "Expanded Content",
-    "summary": "5th level (1/SR): action 1-min barrier (5/10/15 ft.); incoming ranged weapon attacks have disadvantage.",
+    "summary": "5th level (once per Short Rest): action 1-min barrier (5/10/15 ft.); incoming ranged weapon attacks have disadvantage.",
     "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot barrier for 1 minute (bonus action to end). Ranged weapon attacks passing from outside through the barrier have disadvantage.",
     "effects": [
       {
@@ -5280,7 +5281,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "turret",
     "category": "Barrier",
     "source": "Expanded Content",
-    "summary": "5th level (1/SR): action 1-min barrier (5/10/15 ft.); allies heal + gain temp HP equal to Intelligence mod (up to half max HP).",
+    "summary": "5th level (once per Short Rest): action 1-min barrier (5/10/15 ft.); allies heal + gain temp HP equal to Intelligence mod (up to half max HP).",
     "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot barrier for 1 minute (bonus action to end). Friendly creatures entering or starting their turn inside regain HP (up to half max HP) and gain temp HP equal to your Intelligence modifier.",
     "effects": [
       {
@@ -5373,6 +5374,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Sentry Overwatch",
         "resolutionKind": "delegated",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "any",
         "targetScope": "hostile",
         "cadence": "unlimited",
         "summary": "When linked Alarm triggers, immediately make up to {prof} weapon attacks against triggering creature(s)."
@@ -5453,6 +5455,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Suppressing Fire",
         "resolutionKind": "delegated",
         "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
         "targetScope": "hostile",
         "cadence": "unlimited",
         "durationSpec": {

@@ -1954,7 +1954,9 @@ function _qbFillEquipment(draft, cls, buildProfile, rng = null, hasExplicitSeed 
         pickedName = cur;
       } else {
         const orderedBgGear = _qbShuffleDeterministic(gr.options, rng, hasExplicitSeed);
-        pickedName = orderedBgGear.find(o => profSet.has(_qbNorm(o)) && (!usedBgChoices || !usedBgChoices.has(o)))
+        const bgPickedSet = new Set(Object.values(draft?.background?.selectedTools || {}).flat().map(_qbNorm).filter(Boolean));
+        pickedName = orderedBgGear.find(o => bgPickedSet.has(_qbNorm(o)) && (!usedBgChoices || !usedBgChoices.has(o)))
+          || orderedBgGear.find(o => profSet.has(_qbNorm(o)) && (!usedBgChoices || !usedBgChoices.has(o)))
           || (!hasExplicitSeed && gr.defaultValue && gr.options.includes(gr.defaultValue) && (!usedBgChoices || !usedBgChoices.has(gr.defaultValue)) ? gr.defaultValue : "")
           || orderedBgGear.find(o => !usedBgChoices || !usedBgChoices.has(o))
           || gr.defaultValue

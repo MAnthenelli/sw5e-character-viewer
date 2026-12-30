@@ -220,10 +220,10 @@ function renderSkills(profile, session) {
       const skTw = resolveImportTweakStatDelta(profile, session, "skill:" + name);
       let sbSkillDelta = 0;
       if (profile?.isStatblock && profile.statblock?.skills && Number.isFinite(profile.statblock.skills[name])) {
-        const baseCalc = modifier(profile.scores?.[effAb] ?? 10) + rank * (profile.proficiency || 2);
+        const baseCalc = modifier(profile.scores?.[effAb] ?? 10) + Math.floor(rank * (profile.proficiency || 2));
         sbSkillDelta = profile.statblock.skills[name] - baseCalc;
       }
-      const baseSkillVal = effectiveModifier(profile, session, effAb, c) + rank * profile.proficiency + ledByForceBonus + effectBonus + sbSkillDelta;
+      const baseSkillVal = effectiveModifier(profile, session, effAb, c) + Math.floor(rank * profile.proficiency) + ledByForceBonus + effectBonus + sbSkillDelta;
       const value = (skTw.override !== null && skTw.override !== undefined) ? (skTw.override + manualMod) : (baseSkillVal + (skTw.bonus || 0) + manualMod);
       const isSkillAdjusted = Boolean(manualMod || skTw.hasActive);
       const mode = checkMode(profile, session, ability, name, armor);
@@ -240,11 +240,11 @@ function renderSkills(profile, session) {
       const label = appendText(main, "span", name);
       label.className = "skillTitleLine";
       if (!group) appendText(label, "small", ability.slice(0, 3).toUpperCase()).className = "skillAbility";
-      if (rank) {
+      if (rank >= 1) {
         const mark = appendText(label, "small", rank === 2 ? "E" : "P");
         mark.className = "skillTraining" + (rank === 2 ? " is-exp" : "");
         mark.setAttribute("aria-hidden", "true");
-      } else if (ledByForceBonus > 0) {
+      } else if (rank > 0 || ledByForceBonus > 0) {
         const mark = appendText(label, "small", "½");
         mark.className = "skillTraining is-half";
         mark.setAttribute("aria-hidden", "true");

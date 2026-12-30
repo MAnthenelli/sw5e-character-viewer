@@ -226,7 +226,7 @@ function _crAllLanguagesList() {
   if (typeof SW5E_LANGUAGES !== "undefined" && Array.isArray(SW5E_LANGUAGES) && SW5E_LANGUAGES.length) {
     return [...SW5E_LANGUAGES];
   }
-  return ["Galactic Basic", "Binary", "Bocce", "Bothese", "Catharese", "Dosh", "Durese", "Huttese", "Jawaese", "Mando'a", "Rodian", "Shyriiwook", "Sith", "Twi'leki", "Zabraki"];
+  return ["Galactic Basic", "Binary", "Bocce", "Bothese", "Catharese", "Dosh", "Durese", "Huttese", "Jawaese", "Mando'a", "Rodese", "Shyriiwook", "Sith", "Twi'leki", "Zabraki"];
 }
 
 const CREATOR_EQUIPMENT_PACKS = Object.freeze([
@@ -454,6 +454,7 @@ function createEmptyCreatorDraft() {
   return {
     step: 1,
     ignorePrerequisites: null,
+    portrait: null,
     identity: {
       name: "",
       alignment: "",
@@ -496,8 +497,22 @@ function createEmptyCreatorDraft() {
     },
     background: {
       name: "",
+      isCustom: false,
+      customName: "",
+      customFeatureMode: "borrow",
+      customFeatureSourceBg: "",
+      customFeatureName: "",
+      customFeatureText: "",
+      customProfSlots: [],
+      customEquipSourceBg: "",
+      customEquipText: "",
+      customEquipCredits: 0,
       skills: [],
       skillReplacements: {},
+      skillSwaps: {},
+      slotSwaps: {},
+      fixedToolSwaps: {},
+      fixedLanguageSwaps: {},
       selectedTools: {},
       fixedToolReplacements: {},
       fixedLanguageReplacements: {},
@@ -543,7 +558,8 @@ function createEmptyCreatorDraft() {
       packChoices: {},
       subChoices: {},
       shopCart: {},
-      shopPacks: {}
+      shopPacks: {},
+      shopItemState: {}
     }
   };
 }
@@ -786,12 +802,18 @@ function setCreatorClassLevel(draft, className, newLevel) {
   const entries = creatorClassEntries(draft);
   const target = entries.find(e => _crNorm(e.name) === _crNorm(className));
   if (!target) return false;
+  const prevTotal = entries.reduce((s, e) => s + e.levels, 0);
   const otherTotal = entries.filter(e => e !== target).reduce((s, e) => s + e.levels, 0);
   const maxAllowed = Math.max(1, CREATOR_MAX_LEVEL - otherTotal);
   const clamped = Math.max(1, Math.min(maxAllowed, Math.round(Number(newLevel) || 1)));
   const p = _ensureProgressionDraft(draft);
   const hit = p.classes.find(e => _crNorm(e.name) === _crNorm(target.name));
   if (hit) hit.levels = clamped;
+  if (prevTotal <= 1 && creatorTotalLevel(draft) > 1) {
+    const bgSt = _ensureBackgroundDraft(draft);
+    bgSt.rolledWealthCredits = null;
+    bgSt.rolledWealthDice = [];
+  }
   _pruneCreatorProgressionState(draft);
   return true;
 }
@@ -832,6 +854,11 @@ function addCreatorMulticlass(draft, className, levels = 1) {
     multiclassSkill: "",
     multiclassTool: ""
   });
+  if (total <= 1 && creatorTotalLevel(draft) > 1) {
+    const bgSt = _ensureBackgroundDraft(draft);
+    bgSt.rolledWealthCredits = null;
+    bgSt.rolledWealthDice = [];
+  }
   _pruneCreatorProgressionState(draft);
   return { ok: true, reason: "" };
 }
@@ -1114,6 +1141,11 @@ function creatorCumulativeAbilityScores(draft, excludeAsiSlotKey = "") {
 function _creatorFeatAbilityOptions(feat) {
   if (!feat) return [];
   const allAbs = _crAbilitiesList();
+  if (Array.isArray(feat.attributes) && feat.attributes.length) {
+    if (feat.attributes.some(a => _crNorm(a) === "any")) return [...allAbs];
+    const fromAttrs = feat.attributes.filter(a => allAbs.includes(a));
+    if (fromAttrs.length) return fromAttrs;
+  }
   const out = [];
   for (const e of (Array.isArray(feat.effects) ? feat.effects : [])) {
     if (!e || e.type !== "abilityBonus") continue;
@@ -1393,18 +1425,45 @@ function _creatorKnownLanguagesList(draft, opts = null) {
       for (const p of picked) add(p);
     }
   }
-  if (opts?.includeBackground && draft?.background?.name) {
-    const bg = _crFindBackground(draft.background.name);
-    if (bg) {
-      const fixed = backgroundFixedGrants(bg);
-      for (const l of fixed.languages) add(l);
-      for (const [orig, rep] of Object.entries(draft.background?.fixedLanguageReplacements || {})) {
-        if (opts?.excludeBgReplacement && orig === opts.excludeBgReplacement) continue;
-        if (rep) add(rep);
+  if (opts?.includeBackground && draft?.background) {
+    const bgSt = draft.background;
+    if (bgSt.isCustom) {
+      for (const slot of (bgSt.customProfSlots || [])) {
+        if (slot && slot.kind === "language" && slot.value) add(slot.value);
       }
-      for (const [slotKey, arr] of Object.entries(draft.background?.selectedLanguages || {})) {
-        if (opts?.excludeBgSlot && slotKey === opts.excludeBgSlot) continue;
-        if (Array.isArray(arr)) for (const l of arr) add(l);
+    } else if (bgSt.name) {
+      const bg = _crFindBackground(bgSt.name);
+      if (bg) {
+        const fixed = backgroundFixedGrants(bg);
+        const fLangSwaps = bgSt.fixedLanguageSwaps || {};
+        const fToolSwaps = bgSt.fixedToolSwaps || {};
+        const sSwaps = bgSt.slotSwaps || {};
+        for (const l of fixed.languages) {
+          if (fLangSwaps[l]?.value) continue;
+          add(l);
+        }
+        for (const [orig, rep] of Object.entries(bgSt.fixedLanguageReplacements || {})) {
+          if (opts?.excludeBgReplacement && orig === opts.excludeBgReplacement) continue;
+          if (fLangSwaps[orig]?.value) continue;
+          if (rep) add(rep);
+        }
+        for (const sw of Object.values(fLangSwaps)) {
+          if (sw && sw.kind === "language" && sw.value) add(sw.value);
+        }
+        for (const sw of Object.values(fToolSwaps)) {
+          if (sw && sw.kind === "language" && sw.value) add(sw.value);
+        }
+        for (const [slotKey, swRaw] of Object.entries(sSwaps)) {
+          if (opts?.excludeBgSlot && slotKey === opts.excludeBgSlot) continue;
+          const entries = Array.isArray(swRaw) ? swRaw : (swRaw?.value ? [swRaw] : []);
+          for (const sw of entries) {
+            if (sw && sw.kind === "language" && sw.value) add(sw.value);
+          }
+        }
+        for (const [slotKey, arr] of Object.entries(bgSt.selectedLanguages || {})) {
+          if (opts?.excludeBgSlot && slotKey === opts.excludeBgSlot) continue;
+          if (Array.isArray(arr)) for (const l of arr) add(l);
+        }
       }
     }
   }
@@ -1973,8 +2032,22 @@ function _ensureBackgroundDraft(draft) {
   }
   const bg = draft.background;
   if (typeof bg.name !== "string") bg.name = "";
+  bg.isCustom = Boolean(bg.isCustom);
+  if (typeof bg.customName !== "string") bg.customName = "";
+  if (bg.customFeatureMode !== "custom") bg.customFeatureMode = "borrow";
+  if (typeof bg.customFeatureSourceBg !== "string") bg.customFeatureSourceBg = "";
+  if (typeof bg.customFeatureName !== "string") bg.customFeatureName = "";
+  if (typeof bg.customFeatureText !== "string") bg.customFeatureText = "";
+  if (!Array.isArray(bg.customProfSlots)) bg.customProfSlots = [];
+  if (typeof bg.customEquipSourceBg !== "string") bg.customEquipSourceBg = "";
+  if (typeof bg.customEquipText !== "string") bg.customEquipText = "";
+  if (!Number.isFinite(Number(bg.customEquipCredits)) || Number(bg.customEquipCredits) < 0) bg.customEquipCredits = 0;
   if (!Array.isArray(bg.skills)) bg.skills = [];
   if (!bg.skillReplacements || typeof bg.skillReplacements !== "object") bg.skillReplacements = {};
+  if (!bg.skillSwaps || typeof bg.skillSwaps !== "object") bg.skillSwaps = {};
+  if (!bg.slotSwaps || typeof bg.slotSwaps !== "object") bg.slotSwaps = {};
+  if (!bg.fixedToolSwaps || typeof bg.fixedToolSwaps !== "object") bg.fixedToolSwaps = {};
+  if (!bg.fixedLanguageSwaps || typeof bg.fixedLanguageSwaps !== "object") bg.fixedLanguageSwaps = {};
   if (!bg.selectedTools || typeof bg.selectedTools !== "object") bg.selectedTools = {};
   if (!bg.fixedToolReplacements || typeof bg.fixedToolReplacements !== "object") bg.fixedToolReplacements = {};
   if (!bg.fixedLanguageReplacements || typeof bg.fixedLanguageReplacements !== "object") bg.fixedLanguageReplacements = {};
@@ -2262,6 +2335,7 @@ function toggleBackgroundSkill(draft, skillName) {
     list.splice(idx, 1);
     bgState.skills = list;
     delete bgState.skillReplacements[skillName];
+    delete bgState.skillSwaps[skillName];
     return true;
   }
   if (list.length >= 2) return false;
@@ -2325,6 +2399,183 @@ function setBackgroundFixedLanguageReplacement(draft, overlappedLang, replacemen
     if (k !== overlappedLang && _crNorm(v) === repNorm) return false;
   }
   bgState.fixedLanguageReplacements[overlappedLang] = replacementLang;
+  return true;
+}
+
+function toggleCustomBackgroundSkill(draft, skillName) {
+  const bgState = _ensureBackgroundDraft(draft);
+  if (!bgState || !bgState.isCustom) return false;
+  const allSkills = _crAllSkillsList();
+  if (!allSkills.includes(skillName)) return false;
+  const list = [...new Set(bgState.skills.filter(s => allSkills.includes(s)))];
+  const idx = list.indexOf(skillName);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    bgState.skills = list;
+    return true;
+  }
+  if (list.length >= 2) return false;
+  list.push(skillName);
+  bgState.skills = list;
+  return true;
+}
+
+function setCustomBackgroundProfSlot(draft, index, kind, value) {
+  const bgState = _ensureBackgroundDraft(draft);
+  if (!bgState || !bgState.isCustom) return false;
+  const idx = index === 1 ? 1 : 0;
+  const normKind = kind === "language" ? "language" : "tool";
+  const slots = [0, 1].map(i => {
+    const cur = bgState.customProfSlots[i];
+    return (cur && typeof cur === "object")
+      ? { kind: cur.kind === "language" ? "language" : "tool", value: String(cur.value || "").trim() }
+      : { kind: i === 0 ? "tool" : "language", value: "" };
+  });
+  const cleanVal = String(value || "").trim();
+  if (cleanVal) {
+    const pool = normKind === "language" ? _crAllLanguagesList() : _crAllToolsList();
+    const valNorm = _crNorm(cleanVal);
+    if (!pool.some(p => _crNorm(p) === valNorm)) return false;
+    const other = slots[idx === 0 ? 1 : 0];
+    if (other.kind === normKind && other.value && _crNorm(other.value) === valNorm) return false;
+  }
+  slots[idx] = { kind: normKind, value: cleanVal };
+  bgState.customProfSlots = slots;
+  return true;
+}
+
+function resolveCustomBackgroundFeature(bgState) {
+  if (!bgState || !bgState.isCustom) return { name: "", text: "" };
+  if (bgState.customFeatureMode === "custom") {
+    return {
+      name: String(bgState.customFeatureName || "").trim(),
+      text: String(bgState.customFeatureText || "").trim()
+    };
+  }
+  const srcBg = _crFindBackground(bgState.customFeatureSourceBg);
+  if (srcBg && srcBg.featureName) {
+    return { name: srcBg.featureName, text: srcBg.featureText || "" };
+  }
+  return { name: "", text: "" };
+}
+
+function setBackgroundSkillSwap(draft, origSkill, newSkill) {
+  const bgState = _ensureBackgroundDraft(draft);
+  if (!bgState || bgState.isCustom || !origSkill) return false;
+  const bg = _crFindBackground(bgState.name);
+  if (!bg || !Array.isArray(bg.skills) || !bg.skills.includes(origSkill)) return false;
+  const clean = String(newSkill || "").trim();
+  if (!clean || clean === origSkill) {
+    delete bgState.skillSwaps[origSkill];
+    return true;
+  }
+  const allSkills = _crAllSkillsList();
+  if (!allSkills.includes(clean)) return false;
+  const activeOther = new Set();
+  for (const sk of bgState.skills) {
+    if (sk === origSkill) continue;
+    activeOther.add(bgState.skillSwaps[sk] || bgState.skillReplacements[sk] || sk);
+  }
+  if (activeOther.has(clean)) return false;
+  bgState.skillSwaps[origSkill] = clean;
+  delete bgState.skillReplacements[origSkill];
+  return true;
+}
+
+function _bgSlotSwapEntries(raw) {
+  if (Array.isArray(raw)) return raw.filter(e => e && e.value);
+  if (raw && typeof raw === "object" && raw.value) return [raw];
+  return [];
+}
+
+function setBackgroundSlotSwap(draft, slotKey, kind, value, swapIndex = 0) {
+  const bgState = _ensureBackgroundDraft(draft);
+  if (!bgState || bgState.isCustom || !slotKey) return false;
+  const bg = _crFindBackground(bgState.name);
+  const spec = bg ? creatorBackgroundChoiceSpecs(bg).find(s => s.slotKey === slotKey) : null;
+  const maxCount = Math.max(1, Number(spec?.count) || 1);
+  const idx = Math.max(0, Math.min(maxCount - 1, Number(swapIndex) || 0));
+  const curEntries = _bgSlotSwapEntries(bgState.slotSwaps[slotKey]).map(e => ({ kind: e.kind === "language" ? "language" : "tool", value: e.value }));
+  const cleanVal = String(value || "").trim();
+  if (!cleanVal) {
+    if (maxCount === 1 || swapIndex === -1) {
+      delete bgState.slotSwaps[slotKey];
+      return true;
+    }
+    if (idx < curEntries.length) curEntries.splice(idx, 1);
+    if (!curEntries.length) delete bgState.slotSwaps[slotKey];
+    else bgState.slotSwaps[slotKey] = curEntries;
+    return true;
+  }
+  const normKind = kind === "language" ? "language" : "tool";
+  const pool = normKind === "language" ? _crAllLanguagesList() : _crAllToolsList();
+  const valNorm = _crNorm(cleanVal);
+  if (!pool.some(p => _crNorm(p) === valNorm)) return false;
+  // Prevent duplicate across other swapped slots or other entries in this slot
+  for (const [sk, swRaw] of Object.entries(bgState.slotSwaps)) {
+    const entries = _bgSlotSwapEntries(swRaw);
+    for (let i = 0; i < entries.length; i++) {
+      if (sk === slotKey && i === idx) continue;
+      if (entries[i].kind === normKind && _crNorm(entries[i].value) === valNorm) return false;
+    }
+  }
+  const otherBucket = normKind === "language" ? bgState.selectedLanguages : bgState.selectedTools;
+  for (const [sk, arr] of Object.entries(otherBucket || {})) {
+    if (sk === slotKey) continue;
+    if (Array.isArray(arr) && arr.some(v => _crNorm(v) === valNorm)) return false;
+  }
+  const nextEntries = [...curEntries];
+  if (idx < nextEntries.length) nextEntries[idx] = { kind: normKind, value: cleanVal };
+  else if (nextEntries.length < maxCount) nextEntries.push({ kind: normKind, value: cleanVal });
+  else nextEntries[maxCount - 1] = { kind: normKind, value: cleanVal };
+  // Critical cleanup: trim or remove unused default kit/tool/language from the swapped slot
+  const remCount = Math.max(0, maxCount - nextEntries.length);
+  if (remCount === 0) {
+    delete bgState.selectedTools[slotKey];
+    delete bgState.selectedLanguages[slotKey];
+  } else {
+    if (Array.isArray(bgState.selectedTools[slotKey])) {
+      bgState.selectedTools[slotKey] = bgState.selectedTools[slotKey].filter(v => !(normKind === "tool" && _crNorm(v) === valNorm)).slice(0, remCount);
+      if (!bgState.selectedTools[slotKey].length) delete bgState.selectedTools[slotKey];
+    }
+    if (Array.isArray(bgState.selectedLanguages[slotKey])) {
+      bgState.selectedLanguages[slotKey] = bgState.selectedLanguages[slotKey].filter(v => !(normKind === "language" && _crNorm(v) === valNorm)).slice(0, remCount);
+      if (!bgState.selectedLanguages[slotKey].length) delete bgState.selectedLanguages[slotKey];
+    }
+  }
+  bgState.slotSwaps[slotKey] = maxCount === 1 ? nextEntries[0] : nextEntries;
+  return true;
+}
+
+function setBackgroundFixedToolSwap(draft, origTool, kind, value) {
+  const bgState = _ensureBackgroundDraft(draft);
+  if (!bgState || bgState.isCustom || !origTool) return false;
+  const cleanVal = String(value || "").trim();
+  if (!cleanVal) {
+    delete bgState.fixedToolSwaps[origTool];
+    return true;
+  }
+  const normKind = kind === "language" ? "language" : "tool";
+  const pool = normKind === "language" ? _crAllLanguagesList() : _crAllToolsList();
+  if (!pool.some(p => _crNorm(p) === _crNorm(cleanVal))) return false;
+  delete bgState.fixedToolReplacements[origTool];
+  bgState.fixedToolSwaps[origTool] = { kind: normKind, value: cleanVal };
+  return true;
+}
+
+function setBackgroundFixedLanguageSwap(draft, origLang, kind, value) {
+  const bgState = _ensureBackgroundDraft(draft);
+  if (!bgState || bgState.isCustom || !origLang) return false;
+  const cleanVal = String(value || "").trim();
+  if (!cleanVal) {
+    delete bgState.fixedLanguageSwaps[origLang];
+    return true;
+  }
+  const normKind = kind === "language" ? "language" : "tool";
+  const pool = normKind === "language" ? _crAllLanguagesList() : _crAllToolsList();
+  if (!pool.some(p => _crNorm(p) === _crNorm(cleanVal))) return false;
+  delete bgState.fixedLanguageReplacements[origLang];
+  bgState.fixedLanguageSwaps[origLang] = { kind: normKind, value: cleanVal };
   return true;
 }
 
@@ -2811,43 +3062,64 @@ function creatorStepValidation(draft, stepNum) {
   if (stepNum === 4) {
     const issues = [];
     const bgState = _ensureBackgroundDraft(draft);
-    const bg = _crFindBackground(bgState?.name);
-    if (!bg) {
-      issues.push("Choose a background");
-      return { valid: false, issues };
-    }
-    const validSkills = (bgState.skills || []).filter(s => Array.isArray(bg.skills) && bg.skills.includes(s));
-    if (validSkills.length < 2) {
-      const rem = 2 - validSkills.length;
-      issues.push("Select " + rem + " more background skill" + (rem === 1 ? "" : "s"));
-    }
-    const ov = backgroundOverlapSummary(draft);
-    for (const item of ov.overlappingSkills) {
-      if (item.needsReplacement) {
-        issues.push("Choose a replacement skill for overlapping " + item.skill);
+    if (bgState.isCustom) {
+      const allSkills = _crAllSkillsList();
+      const validCustomSkills = [...new Set((bgState.skills || []).filter(s => allSkills.includes(s)))];
+      if (validCustomSkills.length < 2) {
+        const rem = 2 - validCustomSkills.length;
+        issues.push("Select " + rem + " more custom background skill" + (rem === 1 ? "" : "s"));
       }
-    }
-    for (const item of ov.overlappingFixedTools) {
-      if (item.needsReplacement) {
-        issues.push("Choose a replacement tool for overlapping " + item.tool);
+      const filledProfs = (bgState.customProfSlots || []).slice(0, 2).filter(s => s && s.value);
+      if (filledProfs.length < 2) {
+        const rem = 2 - filledProfs.length;
+        issues.push("Choose " + rem + " more tool or language proficienc" + (rem === 1 ? "y" : "ies"));
       }
-    }
-    for (const item of (ov.overlappingFixedLanguages || [])) {
-      if (item.needsReplacement) {
-        issues.push("Choose a replacement language for overlapping " + item.language);
+      const cf = resolveCustomBackgroundFeature(bgState);
+      if (!cf.name) {
+        issues.push("Choose or enter a Custom Background feature");
       }
-    }
-    const specs = creatorBackgroundChoiceSpecs(bg);
-    for (const spec of specs) {
-      const bucket = spec.category === "language" ? bgState.selectedLanguages : bgState.selectedTools;
-      const optSet = spec.options.length ? new Set(spec.options.map(_crNorm)) : null;
-      const picked = Array.isArray(bucket[spec.slotKey])
-        ? bucket[spec.slotKey].filter(v => v && (!optSet || optSet.has(_crNorm(v))))
-        : [];
-      const distinct = [...new Set(picked.map(_crNorm))];
-      if (distinct.length < spec.count) {
-        const rem = spec.count - distinct.length;
-        issues.push("Choose " + rem + " more " + (spec.category === "language" ? "language" : "tool") + (rem === 1 ? "" : "s"));
+    } else {
+      const bg = _crFindBackground(bgState?.name);
+      if (!bg) {
+        issues.push("Choose a background");
+        return { valid: false, issues };
+      }
+      const validSkills = (bgState.skills || []).filter(s => Array.isArray(bg.skills) && bg.skills.includes(s));
+      if (validSkills.length < 2) {
+        const rem = 2 - validSkills.length;
+        issues.push("Select " + rem + " more background skill" + (rem === 1 ? "" : "s"));
+      }
+      const ov = backgroundOverlapSummary(draft);
+      for (const item of ov.overlappingSkills) {
+        if (item.needsReplacement && !bgState.skillSwaps?.[item.skill]) {
+          issues.push("Choose a replacement skill for overlapping " + item.skill);
+        }
+      }
+      for (const item of ov.overlappingFixedTools) {
+        if (item.needsReplacement && !bgState.fixedToolSwaps?.[item.tool]?.value) {
+          issues.push("Choose a replacement tool for overlapping " + item.tool);
+        }
+      }
+      for (const item of (ov.overlappingFixedLanguages || [])) {
+        if (item.needsReplacement && !bgState.fixedLanguageSwaps?.[item.language]?.value) {
+          issues.push("Choose a replacement language for overlapping " + item.language);
+        }
+      }
+      const specs = creatorBackgroundChoiceSpecs(bg);
+      for (const spec of specs) {
+        const swapCount = _bgSlotSwapEntries(bgState.slotSwaps?.[spec.slotKey]).length;
+        const needCount = Math.max(0, spec.count - swapCount);
+        if (needCount === 0) continue;
+        const bucket = spec.category === "language" ? bgState.selectedLanguages : bgState.selectedTools;
+        const optSet = spec.options.length ? new Set(spec.options.map(_crNorm)) : null;
+        const picked = Array.isArray(bucket[spec.slotKey])
+          ? bucket[spec.slotKey].filter(v => v && (!optSet || optSet.has(_crNorm(v))))
+          : [];
+        const distinct = [...new Set(picked.map(_crNorm))];
+        if (distinct.length < needCount) {
+          const rem = needCount - distinct.length;
+          issues.push("Choose " + rem + " more " + (spec.category === "language" ? "language" : "tool") + (rem === 1 ? "" : "s"));
+        }
       }
     }
     const feat = _crFindFeat(bgState.featName);
@@ -3352,6 +3624,7 @@ function _buildCreatorBasePreview(draft) {
       instanceId: "feat-0",
       name: bgFeat.name,
       source: bg?.name || "Background",
+      rules: bgFeat.rules || bgFeat.description || bgFeat.summary || "",
       abilityChoice: bgState.featAbilityChoice || (fMeta.abilityOptions.length === 1 ? fMeta.abilityOptions[0] : ""),
       choice: bgState.featChoice || ""
     };
@@ -3377,6 +3650,7 @@ function _buildCreatorBasePreview(draft) {
           instanceId: "feat-" + selectedFeats.length,
           name: fRec.name,
           source: sInfo.label,
+          rules: fRec.rules || fRec.description || fRec.summary || "",
           abilityChoice: sl.featAbilityChoice || (abOpts.length === 1 ? abOpts[0] : ""),
           choice: sl.featChoice || ""
         };
@@ -3881,23 +4155,54 @@ function _creatorStep5SpecUncached(draft) {
       // Include already-selected Step 5 fighting styles (plus styles/masteries granted by nested class option choices) when calculating downstream forms/maneuvers
       const grantedStyles = _creatorGrantedPoolValuesFromClassOptionChoices(draft, "fightingStyles");
       const grantedMasteries = _creatorGrantedPoolValuesFromClassOptionChoices(draft, "fightingMasteries");
-      const withStylesSession = {
+      const stylesFromFeats = [];
+      const masteriesFromFeats = [];
+      const formsFromFeats = [];
+      if (typeof featRule === "function" && typeof featChoiceKind === "function") {
+        for (const f of (preview.session.feats || [])) {
+          const fRec = featRule(f?.name);
+          const fKind = fRec ? featChoiceKind(fRec) : "";
+          const pick = String(f?.choice || "").trim();
+          const picks = Array.isArray(f?.multiChoice) && f.multiChoice.length
+            ? f.multiChoice.map(x => String(x || "").trim()).filter(Boolean)
+            : (pick ? [pick] : []);
+          if (!picks.length) continue;
+          if (fKind === "fightingStyle") stylesFromFeats.push(...picks);
+          else if (fKind === "fightingMastery") masteriesFromFeats.push(...picks);
+          else if (fKind === "lightsaberForm") formsFromFeats.push(...picks);
+        }
+      }
+      const baseCombatSession = {
         ...preview.session,
-        fightingStyles: [...new Set([...(preview.session.fightingStyles || []), ...(pState?.fightingStyles || []), ...grantedStyles])],
-        fightingMasteries: [...new Set([...(preview.session.fightingMasteries || []), ...(pState?.fightingMasteries || []), ...grantedMasteries])]
+        fightingStyles: [...new Set([...(preview.session.fightingStyles || []), ...stylesFromFeats])],
+        fightingMasteries: [...new Set([...(preview.session.fightingMasteries || []), ...masteriesFromFeats])],
+        lightsaberForms: [...new Set([...(preview.session.lightsaberForms || []), ...formsFromFeats])]
       };
+      const withStylesSession = {
+        ...baseCombatSession,
+        fightingStyles: [...new Set([...baseCombatSession.fightingStyles, ...(pState?.fightingStyles || []), ...grantedStyles])],
+        fightingMasteries: [...new Set([...baseCombatSession.fightingMasteries, ...(pState?.fightingMasteries || []), ...grantedMasteries])]
+      };
+      const auditCtx = typeof _buildAuditContext === "function" ? _buildAuditContext(preview.profile, baseCombatSession) : undefined;
+      const priorAuditItems = [];
+      if (auditCtx) {
+        if (typeof auditFeatBudgetAndChoices === "function") priorAuditItems.push(...(auditFeatBudgetAndChoices(preview.profile, baseCombatSession, auditCtx) || []));
+        if (typeof auditCustomizationChoices === "function") priorAuditItems.push(...(auditCustomizationChoices(preview.profile, baseCombatSession, auditCtx) || []));
+        if (typeof auditCombatOptionGrantChecks === "function") priorAuditItems.push(...(auditCombatOptionGrantChecks(preview.profile, baseCombatSession, auditCtx) || []));
+      }
       if (typeof auditFightingStyleChecks === "function") {
-        const stItems = auditFightingStyleChecks(preview.profile, preview.session) || [];
+        const stItems = auditFightingStyleChecks(preview.profile, baseCombatSession, auditCtx, priorAuditItems) || [];
         const miss = stItems.find(it => it.id === "fightingStyles");
         if (miss) fightingStyleCap = Number(miss.count) || 0;
       }
       if (typeof auditFightingMasteryChecks === "function") {
-        const mItems = auditFightingMasteryChecks(preview.profile, preview.session) || [];
+        const mItems = auditFightingMasteryChecks(preview.profile, baseCombatSession, auditCtx, priorAuditItems) || [];
         const miss = mItems.find(it => it.id === "fightingMasteries");
         if (miss) fightingMasteryCap = Number(miss.count) || 0;
       }
       if (typeof auditLightsaberFormChecks === "function") {
-        const lfItems = auditLightsaberFormChecks(preview.profile, withStylesSession) || [];
+        const lfCtx = typeof _buildAuditContext === "function" ? _buildAuditContext(preview.profile, withStylesSession) : undefined;
+        const lfItems = auditLightsaberFormChecks(preview.profile, withStylesSession, lfCtx, priorAuditItems) || [];
         const miss = lfItems.find(it => it.id === "lightsaberForms");
         if (miss) lightsaberFormCap = Number(miss.count) || 0;
       }
@@ -4177,7 +4482,7 @@ function creatorVisibleSteps(draft) {
     (spec.innateBonus?.force?.length > 0) ||
     (spec.innateBonus?.tech?.length > 0)
   );
-  const dyn5 = showStep5 ? creatorStep5DynamicLabels(spec) : null;
+  const dyn5 = showStep5 ? creatorStep5DynamicLabels(creatorStep5Spec({ ...draft, powersAndOptions: null })) : null;
   const archClasses = creatorArchetypeClasses(draft);
   const showStep7 = archClasses.length > 0;
   const asiSlots = creatorAsiSlotList(draft);
@@ -4547,6 +4852,7 @@ function _ensureGearDraft(draft) {
   if (!g.subChoices || typeof g.subChoices !== "object") g.subChoices = {};
   if (!g.shopCart || typeof g.shopCart !== "object") g.shopCart = {};
   if (!g.shopPacks || typeof g.shopPacks !== "object") g.shopPacks = {};
+  if (!g.shopItemState || typeof g.shopItemState !== "object") g.shopItemState = {};
   return g;
 }
 
@@ -4651,6 +4957,7 @@ function _buildCreatorProficiencyPreview(draft) {
       instanceId: "feat-0",
       name: bgFeat.name,
       source: bgState?.name || "Background",
+      rules: bgFeat.rules || bgFeat.description || bgFeat.summary || "",
       abilityChoice: bgState.featAbilityChoice || "",
       choice: bgState.featChoice || "",
       ...(Array.isArray(bgState.featMultiChoice) && bgState.featMultiChoice.length ? { multiChoice: [...bgState.featMultiChoice] } : {})
@@ -4949,8 +5256,9 @@ function _resolveBackgroundEquipmentChoicePool(spec, draft = null) {
     if (profMatches.length) finalOpts = profMatches;
   }
   finalOpts = [...finalOpts].sort((a, b) => a.localeCompare(b));
+  const bgPickedSet = new Set(Object.values(draft?.background?.selectedTools || {}).flat().map(_crNorm).filter(Boolean));
   const profPreferred = spec.preferProficient !== false
-    ? finalOpts.find(o => profSet.has(_crNorm(o)))
+    ? (finalOpts.find(o => bgPickedSet.has(_crNorm(o))) || finalOpts.find(o => profSet.has(_crNorm(o))))
     : "";
   return {
     options: finalOpts,
@@ -5121,18 +5429,31 @@ function creatorStartingWealthBudget(draft) {
   const cls = _crFindClass(draft?.classL1?.name);
   const bgState = _ensureBackgroundDraft(draft);
   const formula = parseStartingWealthFormula(cls?.startingWealthVariant);
-  if (bgState && bgState.rolledWealthCredits !== null && Number.isFinite(Number(bgState.rolledWealthCredits))) {
-    return {
-      budget: Math.max(0, Math.floor(Number(bgState.rolledWealthCredits))),
-      sourceLabel: bgState.rolledWealthDice?.length
-        ? ("Rolled (" + bgState.rolledWealthDice.join(" + ") + ")")
-        : "Custom / Average",
-      formula
-    };
+  const level = creatorTotalLevel(draft);
+  const phbBase = phbWealthByLevel(level);
+  const speciesBonus = startingCreditsPerLevelProfBonus({ species: draft?.species?.name || "", level }, null);
+  let baseBudget = 0;
+  let sourceLabel = "Unset";
+  const hasStaleL1Roll = level > 1 && Array.isArray(bgState?.rolledWealthDice) && bgState.rolledWealthDice.length > 0;
+  if (!hasStaleL1Roll && bgState && bgState.rolledWealthCredits !== null && Number.isFinite(Number(bgState.rolledWealthCredits))) {
+    baseBudget = Math.max(0, Math.floor(Number(bgState.rolledWealthCredits)));
+    sourceLabel = bgState.rolledWealthDice?.length
+      ? ("Rolled (" + bgState.rolledWealthDice.join(" + ") + ")")
+      : "Custom / Average";
+  } else if (level > 1) {
+    baseBudget = phbBase;
+    sourceLabel = "Level " + level + " Wealth (Player's Handbook Ch. 5)";
+  } else if (formula) {
+    baseBudget = formula.avg;
+    sourceLabel = "Average (" + formula.label + ")";
   }
   return {
-    budget: formula ? formula.avg : 0,
-    sourceLabel: formula ? ("Average (" + formula.label + ")") : "Unset",
+    budget: baseBudget + speciesBonus,
+    baseBudget,
+    speciesBonus,
+    phbBase,
+    level,
+    sourceLabel,
     formula
   };
 }
@@ -5179,6 +5500,7 @@ function adjustCreatorShopItem(draft, itemName, delta) {
   }
   if (next === 0) delete gState.shopCart[item.name];
   else gState.shopCart[item.name] = next;
+  _pruneCreatorShopItemState(draft);
   return { ok: true, quantity: next, remaining: creatorShopRemaining(draft) };
 }
 
@@ -5200,14 +5522,220 @@ function adjustCreatorShopPack(draft, packName, delta) {
   }
   if (next === 0) delete gState.shopPacks[pack.name];
   else gState.shopPacks[pack.name] = next;
+  _pruneCreatorShopItemState(draft);
   return { ok: true, quantity: next, remaining: creatorShopRemaining(draft) };
+}
+
+function _pruneCreatorShopItemState(draft) {
+  const gState = _ensureGearDraft(draft);
+  if (!gState || !gState.shopItemState) return;
+  const present = new Set();
+  for (const [name, qty] of Object.entries(gState.shopCart || {})) {
+    if ((Math.floor(Number(qty) || 0)) > 0) {
+      const it = _crFindEquipment(name);
+      if (it) present.add(it.name);
+    }
+  }
+  for (const [packName, qty] of Object.entries(gState.shopPacks || {})) {
+    if ((Math.floor(Number(qty) || 0)) > 0) {
+      const pk = _crFindEquipmentPack(packName);
+      if (pk) {
+        for (const pi of pk.items) {
+          const it = _crFindEquipment(pi.name);
+          if (it) present.add(it.name);
+        }
+      }
+    }
+  }
+  for (const key of Object.keys(gState.shopItemState)) {
+    if (!present.has(key)) {
+      delete gState.shopItemState[key];
+      continue;
+    }
+    const st = gState.shopItemState[key];
+    if (st && st.containerName && !present.has(st.containerName)) {
+      delete st.containerName;
+      delete st.pocketIndex;
+    }
+  }
+}
+
+function _crContainerCompLabel(comp, compCount) {
+  if (!comp || compCount <= 1) return "";
+  if (comp.kind === "hiddenPocket") return "Hidden pocket";
+  if (comp.kind === "bulkStorage") return "Main";
+  if (comp.kind === "ammoSlot") return "Ammo slots";
+  if (comp.kind === "weaponHolster") return "Holster";
+  return "Pocket " + (comp.pocketIndex + 1);
+}
+
+function _crFormatCompOccupancy(comp, occ) {
+  if (!comp || !occ) return "";
+  if (occ.maxPockets !== null && comp.kind !== "ammoSlot") {
+    const base = occ.usedPockets + " / " + occ.maxPockets + (occ.maxPockets === 1 ? " pocket" : " pockets");
+    return occ.maxWeightLb !== null ? (base + " (" + occ.usedWeightLb + " / " + occ.maxWeightLb + " lb)") : base;
+  }
+  if (occ.maxAmmoSlots !== null) {
+    return occ.usedAmmoSlots + " / " + occ.maxAmmoSlots + " ammo slots";
+  }
+  if (occ.maxWeightLb !== null) {
+    return occ.usedWeightLb + " / " + occ.maxWeightLb + " lb";
+  }
+  return occ.children.length + (occ.children.length === 1 ? " item" : " items");
+}
+
+function _crFormatCompConstraints(comp) {
+  if (!comp) return "";
+  const parts = [];
+  if (comp.maxItemWeightLb !== null) {
+    parts.push((comp.maxItemWeightExclusive ? "< " : "≤ ") + comp.maxItemWeightLb + " lb/item");
+  }
+  if (comp.ammoFamily) {
+    const fams = [comp.ammoFamily, ...(comp.alternateAmmo || []).map(a => a.ammoFamily)].filter(Boolean);
+    parts.push(fams.join(" / "));
+  } else if (comp.allowedCategories?.length) {
+    parts.push(comp.allowedCategories.join(", ") + " only");
+  }
+  if (comp.hiddenInvestigationDc !== null) {
+    parts.push("DC " + comp.hiddenInvestigationDc + " Investigation");
+  }
+  return parts.join(" · ");
+}
+
+function _crFormatContainerSummary(item, session) {
+  if (!item || typeof item !== "object" || item.stored === true) return "";
+  const comps = containerCompartments(item);
+  if (!comps.length) return "";
+  const active = activeContainers(session).find(c => c.containerId && c.containerId === item.id);
+  if (!active) return "Equip to use pockets";
+  const occ = containerOccupancy(item, session);
+  if (comps.length === 1) return _crFormatCompOccupancy(comps[0], occ.compartments[0]);
+  return occ.compartments.map((co, i) => {
+    const lbl = _crContainerCompLabel(comps[i], comps.length);
+    return (lbl ? (lbl + ": ") : "") + _crFormatCompOccupancy(comps[i], co);
+  }).join(" · ");
+}
+
+function _crFormatItemContainerLabel(item, session) {
+  if (!item || typeof item !== "object" || item.stored === true || !item.containerId) return "";
+  const list = session?.equipped || [];
+  const parent = list.find(e => e && e.id === item.containerId);
+  if (!parent) return "";
+  const comps = containerCompartments(parent);
+  const pIdx = Number.isInteger(item.pocketIndex) && item.pocketIndex >= 0 && item.pocketIndex < comps.length ? item.pocketIndex : 0;
+  const comp = comps[pIdx] || comps[0] || null;
+  const parts = [];
+  if (comps.length > 1) {
+    const lbl = _crContainerCompLabel(comp, comps.length);
+    if (lbl) parts.push(lbl);
+  }
+  const byId = new Map(list.filter(e => e && e.id).map(e => [e.id, e]));
+  let ancestorStored = parent.stored === true;
+  const seen = new Set([item.id, parent.id].filter(Boolean));
+  for (let cur = parent.containerId; cur && !ancestorStored;) {
+    if (seen.has(cur)) break;
+    seen.add(cur);
+    const anc = byId.get(cur);
+    if (!anc) break;
+    if (anc.stored === true) { ancestorStored = true; break; }
+    cur = anc.containerId;
+  }
+  if (ancestorStored) parts.push("stored off-person");
+  else if (comp?.requiresEquipped && !(parent.equipped === true && !(parent.equippedQty != null && Number(parent.equippedQty) <= 0))) parts.push("unequipped");
+  return "In " + parent.name + (parts.length ? (" (" + parts.join(", ") + ")") : "");
+}
+
+function _openCreatorContainerPickerModal(draft, item, session, trigger, onSaved) {
+  if (!draft || !item || item.stored === true) return;
+  const gState = _ensureGearDraft(draft);
+  const containers = (session?.equipped || []).filter(c => c && c.id && c.id !== item.id && c.stored !== true && containerCompartments(c).length > 0);
+  if (!containers.length && !item.containerId) return;
+  const { dialog, form, body, confirm } = createModalFrame("Container placement · " + item.name, trigger, { size: "reading" });
+  confirm.textContent = "Save placement";
+  const intro = appendText(body, "p", "Place " + item.name + " in an on-person container pocket or carry it loose. On-person containers still count toward carried weight unless exempted by the container — use Store off-person to drop carried weight.");
+  intro.className = "muted";
+  const statusEl = appendText(body, "p", "");
+  statusEl.className = "muted";
+  const listEl = appendText(body, "div", "");
+  listEl.className = "directChips has-summaries";
+  let selected = item.containerId ? { containerId: item.containerId, containerName: (containers.find(c => c.id === item.containerId)?.name || ""), pocketIndex: Number.isInteger(item.pocketIndex) && item.pocketIndex >= 0 ? item.pocketIndex : 0 } : null;
+  if (selected && !selected.containerName) selected = null;
+  const describeSelected = () => {
+    if (!selected) return "Selected: On person (loose)";
+    const par = containers.find(c => c.id === selected.containerId);
+    if (!par) return "Selected: On person (loose)";
+    const comps = containerCompartments(par);
+    const comp = comps[selected.pocketIndex] || comps[0];
+    const lbl = _crContainerCompLabel(comp, comps.length);
+    return "Selected: " + par.name + (lbl ? (" · " + lbl) : "");
+  };
+  const renderOptions = () => {
+    statusEl.textContent = describeSelected();
+    listEl.replaceChildren();
+    const looseBtn = document.createElement("button");
+    looseBtn.type = "button";
+    looseBtn.dataset.containerTarget = "loose";
+    looseBtn.setAttribute("aria-pressed", String(selected === null));
+    appendText(looseBtn, "span", "On person (loose)").className = "pickerChipLabel";
+    appendText(looseBtn, "span", "Carried on your character outside any container").className = "pickerRowSub";
+    looseBtn.addEventListener("click", () => {
+      selected = null;
+      renderOptions();
+    });
+    listEl.append(looseBtn);
+    for (const cItem of containers) {
+      const comps = containerCompartments(cItem);
+      for (const comp of comps) {
+        const fit = canPlaceItemInContainer(item, cItem, session, comp.pocketIndex);
+        const occ = containerOccupancy(cItem, session, comp.pocketIndex).compartments[0];
+        const occText = _crFormatCompOccupancy(comp, occ);
+        const constraintText = _crFormatCompConstraints(comp);
+        const isCurrent = Boolean(selected && selected.containerId === cItem.id && selected.pocketIndex === comp.pocketIndex);
+        const compLbl = _crContainerCompLabel(comp, comps.length);
+        const title = cItem.name + (compLbl ? (" · " + compLbl) : "");
+        const subParts = [occText, constraintText].filter(Boolean);
+        if (!fit.ok) subParts.push("Unavailable: " + fit.reason);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.containerId = String(cItem.id);
+        btn.dataset.containerName = String(cItem.name);
+        btn.dataset.pocketIndex = String(comp.pocketIndex);
+        btn.setAttribute("aria-pressed", String(isCurrent));
+        if (!fit.ok && !isCurrent) btn.disabled = true;
+        appendText(btn, "span", title).className = "pickerChipLabel";
+        appendText(btn, "span", subParts.join(" · ")).className = "pickerRowSub";
+        btn.addEventListener("click", () => {
+          if (!fit.ok) return;
+          selected = { containerId: cItem.id, containerName: cItem.name, pocketIndex: comp.pocketIndex };
+          renderOptions();
+        });
+        listEl.append(btn);
+      }
+    }
+  };
+  renderOptions();
+  form.addEventListener("submit", ev => {
+    ev.preventDefault();
+    dialog.close();
+    const st = gState.shopItemState[item.name] || (gState.shopItemState[item.name] = {});
+    if (!selected) {
+      delete st.containerName;
+      delete st.pocketIndex;
+    } else {
+      st.containerName = selected.containerName;
+      st.pocketIndex = selected.pocketIndex;
+      st.stored = false;
+    }
+    if (typeof onSaved === "function") onSaved();
+  });
+  dialog.showModal();
 }
 
 function resolveCreatorStartingGear(draft) {
   const gState = _ensureGearDraft(draft);
   const bgState = _ensureBackgroundDraft(draft);
   const cls = _crFindClass(draft?.classL1?.name);
-  const bg = _crFindBackground(bgState?.name);
+  const bg = bgState?.isCustom ? _crFindBackground(bgState?.customEquipSourceBg) : _crFindBackground(bgState?.name);
   const mode = bgState?.equipmentMode === "wealth" ? "wealth" : "pack";
 
   const mergedCatalog = new Map(); // normName -> { name, quantity, item }
@@ -5223,6 +5751,7 @@ function resolveCreatorStartingGear(draft) {
 
   const classLines = parseClassEquipmentLines(cls);
   const bgParsed = parseBackgroundEquipment(bg, draft);
+  const speciesBonus = startingCreditsPerLevelProfBonus({ species: draft?.species?.name || "", level: creatorTotalLevel(draft) }, null);
   let credits = 0;
   let budget = 0;
   let spent = 0;
@@ -5261,7 +5790,17 @@ function resolveCreatorStartingGear(draft) {
       if (chosen) addCatalog(chosen, gr.quantity || 1);
     }
     for (const ci of bgParsed.customItems) customList.push({ name: ci.name, quantity: ci.quantity || 1 });
-    credits = bgParsed.credits;
+    if (bgState?.isCustom && !bg) {
+      const cText = String(bgState.customEquipText || "").trim();
+      if (cText) {
+        for (const piece of cText.split(",").map(s => s.trim()).filter(Boolean)) {
+          customList.push({ name: piece, quantity: 1 });
+        }
+      }
+      credits = Math.max(0, Math.floor(Number(bgState.customEquipCredits) || 0)) + speciesBonus;
+    } else {
+      credits = bgParsed.credits + speciesBonus;
+    }
   } else {
     const wb = creatorStartingWealthBudget(draft);
     budget = wb.budget;
@@ -5280,36 +5819,74 @@ function resolveCreatorStartingGear(draft) {
     }
   }
 
-  // Auto-equip first armor, first shield, and weapons for immediate Play View readiness
+  // Auto-equip first armor, first shield, weapons, and requiresEquipped containers for immediate Play View readiness
   let equippedArmor = false;
   let equippedShield = false;
   const items = [];
+  const itemByName = new Map();
   let idx = 0;
+  const shopState = mode === "wealth" ? (gState?.shopItemState || {}) : {};
   for (const entry of mergedCatalog.values()) {
     const it = entry.item;
+    const st = shopState[entry.name] || null;
+    const stored = mode === "wealth" && st?.stored === true;
+    const reqEquipContainer = mode === "wealth" && containerCompartments({ name: entry.name }).some(c => c.requiresEquipped);
     let equipped = false;
-    if (it.category === "Armor") {
-      if (creatorIsArmorProficient(draft, it)) {
-        if (it.armor === "Shield") {
-          if (!equippedShield) { equipped = true; equippedShield = true; }
-        } else if (!equippedArmor) {
-          equipped = true;
-          equippedArmor = true;
+    if (!stored) {
+      if (it.category === "Armor") {
+        if (creatorIsArmorProficient(draft, it)) {
+          if (it.armor === "Shield") {
+            if (!equippedShield) { equipped = true; equippedShield = true; }
+          } else if (!equippedArmor) {
+            equipped = true;
+            equippedArmor = true;
+          }
         }
+      } else if (it.category === "Weapon") {
+        equipped = true;
+      } else if (mode === "wealth" && reqEquipContainer) {
+        equipped = st?.equipped !== false;
       }
-    } else if (it.category === "Weapon") {
-      equipped = true;
     }
-    items.push({
+    const row = {
       id: "creator-item-" + (idx++),
       name: entry.name,
       quantity: entry.quantity,
       equipped,
+      stored,
       damageBonus: 0,
       damageOverride: null,
       attackBonus: 0,
       toHitOverride: null
-    });
+    };
+    items.push(row);
+    itemByName.set(entry.name, row);
+  }
+  if (mode === "wealth") {
+    const tempSession = { equipped: items };
+    const savedParentStates = [];
+    for (const row of items) {
+      const comps = containerCompartments(row);
+      if (!comps.length) continue;
+      const needsEquipTemp = comps.some(c => c.requiresEquipped) && row.equipped !== true;
+      if (row.stored === true || needsEquipTemp) {
+        savedParentStates.push({ row, stored: row.stored, equipped: row.equipped });
+        row.stored = false;
+        if (needsEquipTemp) row.equipped = true;
+      }
+    }
+    for (const row of items) {
+      const st = shopState[row.name];
+      if (!st || st.stored === true || !st.containerName) continue;
+      const parent = itemByName.get(st.containerName);
+      if (!parent || parent.id === row.id) continue;
+      const pIdx = Number.isInteger(st.pocketIndex) && st.pocketIndex >= 0 ? st.pocketIndex : 0;
+      assignItemToContainer(tempSession, row.id, parent.id, pIdx);
+    }
+    for (const saved of savedParentStates) {
+      saved.row.stored = saved.stored;
+      saved.row.equipped = saved.equipped;
+    }
   }
   for (const ci of customList) {
     items.push({
@@ -5317,6 +5894,7 @@ function resolveCreatorStartingGear(draft) {
       name: ci.name,
       quantity: ci.quantity,
       equipped: false,
+      stored: false,
       damageBonus: 0,
       damageOverride: null,
       attackBonus: 0,
@@ -5338,6 +5916,7 @@ function resolveCreatorStartingGear(draft) {
     credits,
     budget,
     spent,
+    speciesBonus,
     remaining: mode === "wealth" ? (budget - spent) : credits,
     classLines,
     bgParsed
@@ -5370,9 +5949,20 @@ function creatorCarryingSummary(character, draft = null) {
   const capacity = Math.floor(str * 15 * sizeMult);
   const maxLoad = capacity * 2;
   const items = character?.session?.equipped || (draft ? resolveCreatorStartingGear(draft).items : []);
+  const byId = new Map(items.filter(e => e && e.id).map(e => [e.id, e]));
   let carriedRaw = 0;
   for (const eq of items) {
-    if (eq.stored) continue;
+    let storedDeep = eq.stored === true;
+    const seen = new Set([eq.id].filter(Boolean));
+    for (let cur = eq.containerId; cur && !storedDeep;) {
+      if (seen.has(cur)) break;
+      seen.add(cur);
+      const anc = byId.get(cur);
+      if (!anc) break;
+      if (anc.stored === true) { storedDeep = true; break; }
+      cur = anc.containerId;
+    }
+    if (storedDeep) continue;
     const rule = _crFindEquipment(eq.name) || eq.customRule;
     const wt = Number(rule?.weight) || 0;
     carriedRaw += wt * Math.max(1, Number(eq.quantity) || 1);
@@ -5437,20 +6027,32 @@ function buildCreatorCharacter(draft) {
     scoreOverrides[ab] = null;
   }
 
-  // Skills: starting class + secondary multiclass + background + overlap replacements + Step 5 expertise
+  // Skills: starting class + secondary multiclass + species (fixed & choices) + background + overlap replacements + feat grants + Step 5 expertise
   const allSkills = _crAllSkillsList();
   const baseTraining = {};
   const explicitTraining = {};
   const profSet = new Set();
+  const featExpSet = new Set();
   for (const sk of (draft.classL1?.skills || [])) if (allSkills.includes(sk)) profSet.add(sk);
   for (const e of entries) {
     if (!e.isStarting && e.multiclassSkill && allSkills.includes(e.multiclassSkill)) profSet.add(e.multiclassSkill);
   }
-  if (bg && Array.isArray(bg.skills)) {
+  for (const sk of creatorSpeciesGrantedSkills(draft)) {
+    if (allSkills.includes(sk)) profSet.add(sk);
+  }
+  if (bgState.isCustom) {
     for (const sk of (bgState.skills || [])) {
-      if (bg.skills.includes(sk)) profSet.add(sk);
+      if (allSkills.includes(sk)) profSet.add(sk);
     }
-    for (const rep of Object.values(bgState.skillReplacements || {})) {
+  } else if (bg && Array.isArray(bg.skills)) {
+    for (const sk of (bgState.skills || [])) {
+      if (!bg.skills.includes(sk)) continue;
+      const swapped = bgState.skillSwaps?.[sk];
+      if (swapped && allSkills.includes(swapped)) profSet.add(swapped);
+      else profSet.add(sk);
+    }
+    for (const [origSk, rep] of Object.entries(bgState.skillReplacements || {})) {
+      if (bgState.skillSwaps?.[origSk]) continue;
       if (allSkills.includes(rep)) profSet.add(rep);
     }
   }
@@ -5471,7 +6073,30 @@ function buildCreatorCharacter(draft) {
   const activeClassOptions = totalOptCap > 0 ? pState.classOptions.slice(0, totalOptCap) : [];
   const activeSkillExpertise = pSpec.skillExpertiseCap > 0 ? pState.skillExpertise.slice(0, pSpec.skillExpertiseCap) : [];
   const draftProfSkills = _crBuildMeta.draftProfSkills;
-  const expSet = new Set(activeSkillExpertise.filter(sk => allSkills.includes(sk) && (profSet.has(sk) || draftProfSkills.has(sk))));
+  // Apply feat-granted skill proficiencies & upgradeToExpertise after non-feat base proficiencies
+  const _applyFeatSkillGrants = (fRec, fChoice, fMulti) => {
+    if (!fRec) return;
+    for (const eff of (Array.isArray(fRec.effects) ? fRec.effects : [])) {
+      if (eff && eff.type === "proficiency" && eff.kind === "skill" && eff.target && allSkills.includes(eff.target)) {
+        if (eff.upgradeToExpertise && profSet.has(eff.target)) featExpSet.add(eff.target);
+        else profSet.add(eff.target);
+      }
+    }
+    if (fChoice && allSkills.includes(fChoice)) profSet.add(fChoice);
+    for (const mc of (Array.isArray(fMulti) ? fMulti : [])) {
+      if (mc && allSkills.includes(mc)) profSet.add(mc);
+    }
+  };
+  _applyFeatSkillGrants(_crFindFeat(bgState?.featName), bgState?.featChoice, bgState?.featMultiChoice);
+  for (const sInfo of creatorAsiSlotList(draft)) {
+    const sl = prog?.asiSlots?.[sInfo.key];
+    if (!sl || sl.mode !== "feat" || !sl.featName) continue;
+    _applyFeatSkillGrants(_crFindFeat(sl.featName), sl.featChoice, sl.featMultiChoice);
+  }
+  const expSet = new Set([
+    ...activeSkillExpertise.filter(sk => allSkills.includes(sk) && (profSet.has(sk) || draftProfSkills.has(sk))),
+    ...featExpSet
+  ]);
   for (const sk of allSkills) {
     if (expSet.has(sk)) {
       baseTraining[sk] = 2;
@@ -5493,8 +6118,8 @@ function buildCreatorCharacter(draft) {
     const featObj = {
       instanceId: "feat-0",
       name: bgFeat.name,
-      source: bg?.name || "Background",
-      rules: bgFeat.description || "",
+      source: bgState.isCustom ? (String(bgState.customName || "").trim() || "Custom Background") : (bg?.name || "Background"),
+      rules: bgFeat.rules || bgFeat.description || bgFeat.summary || "",
       abilityChoice: bgState.featAbilityChoice || (fMeta.abilityOptions.length === 1 ? fMeta.abilityOptions[0] : ""),
       choice: bgState.featChoice || ""
     };
@@ -5585,14 +6210,45 @@ function buildCreatorCharacter(draft) {
     }
   }
 
-  // Background choices map (tools & languages keyed by spec.slotKey)
+  // Background choices map (tools & languages keyed by spec.slotKey, customN, or swap:*)
   const backgroundChoices = {};
-  if (bg) {
+  const customBgName = bgState.isCustom ? (String(bgState.customName || "").trim() || "Custom Background") : "";
+  const customBgFeature = bgState.isCustom ? resolveCustomBackgroundFeature(bgState) : null;
+  if (bgState.isCustom) {
+    (bgState.customProfSlots || []).slice(0, 2).forEach((slot, i) => {
+      if (!slot || !slot.value) return;
+      const prefix = slot.kind === "language" ? "lang:custom" : "tool:custom";
+      backgroundChoices[prefix + (i + 1)] = [slot.value];
+    });
+  } else if (bg) {
+    const activeSlotSwaps = bgState.slotSwaps || {};
+    const specByKey = new Map(creatorBackgroundChoiceSpecs(bg).map(s => [s.slotKey, s]));
     for (const [k, arr] of Object.entries(bgState.selectedTools || {})) {
-      if (Array.isArray(arr) && arr.length) backgroundChoices[k] = [...arr];
+      const cap = Math.max(0, (specByKey.get(k)?.count || 1) - _bgSlotSwapEntries(activeSlotSwaps[k]).length);
+      if (cap <= 0) continue;
+      const clean = Array.isArray(arr) ? arr.filter(Boolean).slice(0, cap) : [];
+      if (clean.length) backgroundChoices[k] = clean;
     }
     for (const [k, arr] of Object.entries(bgState.selectedLanguages || {})) {
-      if (Array.isArray(arr) && arr.length) backgroundChoices[k] = [...arr];
+      const cap = Math.max(0, (specByKey.get(k)?.count || 1) - _bgSlotSwapEntries(activeSlotSwaps[k]).length);
+      if (cap <= 0) continue;
+      const clean = Array.isArray(arr) ? arr.filter(Boolean).slice(0, cap) : [];
+      if (clean.length) backgroundChoices[k] = clean;
+    }
+    for (const [sk, swRaw] of Object.entries(activeSlotSwaps)) {
+      const entries = _bgSlotSwapEntries(swRaw);
+      const swTools = entries.filter(e => e.kind !== "language").map(e => e.value);
+      const swLangs = entries.filter(e => e.kind === "language").map(e => e.value);
+      if (swTools.length) backgroundChoices["tool:swap:" + sk] = swTools;
+      if (swLangs.length) backgroundChoices["lang:swap:" + sk] = swLangs;
+    }
+    for (const [origTool, sw] of Object.entries(bgState.fixedToolSwaps || {})) {
+      if (!sw || !sw.value) continue;
+      backgroundChoices[(sw.kind === "language" ? "lang:swap:fixed:" : "tool:swap:fixed:") + _crNorm(origTool)] = [sw.value];
+    }
+    for (const [origLang, sw] of Object.entries(bgState.fixedLanguageSwaps || {})) {
+      if (!sw || !sw.value) continue;
+      backgroundChoices[(sw.kind === "language" ? "lang:swap:fixed:" : "tool:swap:fixed:") + _crNorm(origLang)] = [sw.value];
     }
   }
 
@@ -5661,6 +6317,136 @@ function buildCreatorCharacter(draft) {
   const profBonus = Math.floor((totalLevel - 1) / 4) + 2;
   const startXp = _CREATOR_LEVEL_XP[Math.max(0, Math.min(19, totalLevel - 1))] || 0;
 
+  // Creation provenance (v1, sparse: omit empty arrays/objects for compact JSON/QR payloads)
+  const speciesAsi = {};
+  const allocBaseScores = {};
+  for (const ab of allAbs) {
+    const row = abBd.rows.find(r => r.ability === ab);
+    allocBaseScores[ab] = row && row.base !== null && row.base !== undefined ? row.base : 10;
+    const sb = Math.round(Number(row?.speciesBonus) || 0);
+    if (sb > 0) speciesAsi[ab] = sb;
+  }
+  const provAbilityAlloc = {
+    mode: abBd.mode || "pointBuy",
+    baseScores: allocBaseScores
+  };
+  if (Array.isArray(draft.abilities?.rolledPool) && draft.abilities.rolledPool.length > 0) {
+    provAbilityAlloc.rolledPool = draft.abilities.rolledPool.map(r => (r && typeof r === "object" ? { ...r } : r));
+  }
+  const provAsiSlots = {};
+  for (const sInfo of creatorAsiSlotList(draft)) {
+    const sl = prog?.asiSlots?.[sInfo.key];
+    if (!sl || typeof sl !== "object") continue;
+    const compact = {};
+    for (const k of ["mode", "asiSplit", "plus2", "plus1a", "plus1b", "featName", "featAbilityChoice"]) {
+      const v = sl[k];
+      if (v !== undefined && v !== null && v !== "") compact[k] = v;
+    }
+    if (Object.keys(compact).length) provAsiSlots[sInfo.key] = compact;
+  }
+  const provGear = {
+    equipmentMode: bgState?.equipmentMode === "wealth" ? "wealth" : "pack"
+  };
+  const rwRaw = bgState?.rolledWealthCredits;
+  if (rwRaw !== null && rwRaw !== undefined && rwRaw !== "" && Number.isFinite(Number(rwRaw))) {
+    provGear.rolledWealthCredits = Number(rwRaw);
+  }
+  if (Array.isArray(bgState?.rolledWealthDice) && bgState.rolledWealthDice.length > 0) {
+    provGear.rolledWealthDice = [...bgState.rolledWealthDice];
+  }
+  if (draft.gear?.packChoices && typeof draft.gear.packChoices === "object" && Object.keys(draft.gear.packChoices).length > 0) {
+    provGear.packChoices = { ...draft.gear.packChoices };
+  }
+  if (draft.gear?.subChoices && typeof draft.gear.subChoices === "object" && Object.keys(draft.gear.subChoices).length > 0) {
+    provGear.subChoices = { ...draft.gear.subChoices };
+  }
+  const grantedItemKeys = [...new Set(
+    (Array.isArray(gearRes.items) ? gearRes.items : [])
+      .map(it => _crNorm(it?.name || ""))
+      .filter(Boolean)
+  )];
+  if (grantedItemKeys.length > 0) {
+    provGear.grantedItemKeys = grantedItemKeys;
+  }
+  const provHpRolls = {};
+  for (const e of entries) {
+    for (let lvl = 1; lvl <= e.levels; lvl++) {
+      if (e.isStarting && lvl === 1) continue;
+      const rKey = e.name + ":" + lvl;
+      const rawR = prog?.hpRolls?.[rKey];
+      if (rawR !== null && rawR !== undefined && rawR !== "" && Number.isFinite(Number(rawR))) {
+        provHpRolls[rKey] = Math.round(Number(rawR));
+      }
+    }
+  }
+  const provHp = {
+    hpMode: prog.hpMode === "roll" ? "roll" : "fixed"
+  };
+  if (Object.keys(provHpRolls).length > 0) {
+    provHp.hpRolls = provHpRolls;
+  }
+  const provOverlaps = {};
+  if (bgState?.skillReplacements && typeof bgState.skillReplacements === "object" && Object.keys(bgState.skillReplacements).length > 0) {
+    provOverlaps.skills = { ...bgState.skillReplacements };
+  }
+  if (bgState?.fixedToolReplacements && typeof bgState.fixedToolReplacements === "object" && Object.keys(bgState.fixedToolReplacements).length > 0) {
+    provOverlaps.tools = { ...bgState.fixedToolReplacements };
+  }
+  if (bgState?.fixedLanguageReplacements && typeof bgState.fixedLanguageReplacements === "object" && Object.keys(bgState.fixedLanguageReplacements).length > 0) {
+    provOverlaps.languages = { ...bgState.fixedLanguageReplacements };
+  }
+  const provBgSwaps = {};
+  if (bgState?.isCustom) {
+    provBgSwaps.customBackground = true;
+    const cSkills = (bgState.skills || []).filter(s => allSkills.includes(s)).slice(0, 2);
+    if (cSkills.length) provBgSwaps.customSkills = cSkills;
+  } else {
+    if (bgState?.skillSwaps && Object.keys(bgState.skillSwaps).length > 0) {
+      provBgSwaps.skills = { ...bgState.skillSwaps };
+    }
+    if (bgState?.slotSwaps && Object.keys(bgState.slotSwaps).length > 0) {
+      provBgSwaps.slotSwaps = {};
+      for (const [k, v] of Object.entries(bgState.slotSwaps)) {
+        if (Array.isArray(v)) {
+          const clean = _bgSlotSwapEntries(v).map(e => ({ kind: e.kind === "language" ? "language" : "tool", value: e.value }));
+          if (clean.length) provBgSwaps.slotSwaps[k] = clean;
+        } else if (v && v.value) {
+          provBgSwaps.slotSwaps[k] = { kind: v.kind === "language" ? "language" : "tool", value: v.value };
+        }
+      }
+      if (!Object.keys(provBgSwaps.slotSwaps).length) delete provBgSwaps.slotSwaps;
+    }
+    const remTools = Object.keys(bgState?.fixedToolSwaps || {}).filter(k => bgState.fixedToolSwaps[k]?.value);
+    if (remTools.length) provBgSwaps.removedTools = remTools;
+    const remLangs = Object.keys(bgState?.fixedLanguageSwaps || {}).filter(k => bgState.fixedLanguageSwaps[k]?.value);
+    if (remLangs.length) provBgSwaps.removedLanguages = remLangs;
+  }
+  const creationProvenance = {
+    version: 1,
+    abilityAllocation: provAbilityAlloc,
+    speciesAsiOptionIndex: Number(draft.species?.asiOptionIndex) || 0,
+    ...(Object.keys(provAsiSlots).length ? { asiSlots: provAsiSlots } : {}),
+    featPoolMode: bgState?.featPoolMode === "all" ? "all" : "table",
+    startingGear: provGear,
+    hpProgression: provHp,
+    ...(Object.keys(provOverlaps).length ? { overlapReplacements: provOverlaps } : {}),
+    ...(Object.keys(provBgSwaps).length ? { backgroundSwaps: provBgSwaps } : {})
+  };
+
+  // Derive compact featAsi provenance map (parallel to speciesAsi; NOT added to baseScores because computeEffectiveScores()/effect-engine apply feat ASIs dynamically)
+  const featAsi = {};
+  for (const fObj of selectedFeats) {
+    const fRec = _crFindFeat(fObj.name);
+    const abEff = Array.isArray(fRec?.effects) ? fRec.effects.find(e => e && e.type === "abilityBonus") : null;
+    if (!fObj.abilityChoice && abEff) {
+      const cand = abEff.ability === "$choice" ? fObj.choice : abEff.ability;
+      if (cand && allAbs.includes(cand)) fObj.abilityChoice = cand;
+    }
+    if (fObj.abilityChoice && allAbs.includes(fObj.abilityChoice)) {
+      featAsi[fObj.abilityChoice] = (featAsi[fObj.abilityChoice] || 0) + (Number(abEff?.value) || 1);
+    }
+  }
+
   const idGen = typeof newID === "function" ? newID : (() => "creator-" + Date.now());
   const profile = {
     id: idGen(),
@@ -5670,12 +6456,16 @@ function buildCreatorCharacter(draft) {
     level: totalLevel,
     species: sp.name,
     ...(speciesHalfHumanParent ? { speciesHalfHumanParent } : {}),
+    ...(Object.keys(speciesAsi).length ? { speciesAsi } : {}),
+    ...(Object.keys(featAsi).length ? { featAsi } : {}),
     speciesTraits: [
       ...(Array.isArray(sp.traits) ? sp.traits.map(t => t.name) : []),
       ...(inheritedHeritageTrait && !(Array.isArray(sp.traits) && sp.traits.some(t => _crNorm(t.name) === _crNorm(inheritedHeritageTrait))) ? [inheritedHeritageTrait] : [])
     ],
-    background: bg?.name || "",
-    backgroundFeature: bg?.featureName ? { name: bg.featureName, text: bg.featureText || "" } : null,
+    background: bgState.isCustom ? customBgName : (bg?.name || ""),
+    backgroundFeature: bgState.isCustom
+      ? (customBgFeature?.name ? { name: customBgFeature.name, text: customBgFeature.text || "" } : null)
+      : (bg?.featureName ? { name: bg.featureName, text: bg.featureText || "" } : null),
     className: startEntry.name,
     ...(startArch ? { approach: startArch } : {}),
     classes: classesArr,
@@ -5693,6 +6483,7 @@ function buildCreatorCharacter(draft) {
       isFixedHitPoints: prog.hpMode !== "roll",
       abilityScoreMethod: abBd.mode || "pointBuy"
     },
+    creationProvenance,
     training: { ...baseTraining },
     proficiency: profBonus,
     attacks: maxAttacks,
@@ -5771,7 +6562,8 @@ function buildCreatorCharacter(draft) {
     speciesTraitChoices,
     startingClassToolChoice,
     backgroundChoices,
-    sizeOverride
+    sizeOverride,
+    ...(draft.portrait ? { portrait: normalizePortraitConfig(draft.portrait) } : {})
   };
 
   for (const fObj of selectedFeats) {
@@ -5825,22 +6617,136 @@ function buildCreatorCharacter(draft) {
   return character;
 }
 
+function _creatorFeatAuditStep(item, draft) {
+  if (!draft) return 4;
+  const fn = _crNorm(item?.featName || "");
+  if (!fn) return 4;
+  const bgMatch = _crNorm(draft.background?.featName || "") === fn;
+  const slots = draft.progression?.asiSlots && typeof draft.progression.asiSlots === "object"
+    ? Object.values(draft.progression.asiSlots)
+    : [];
+  const asiMatch = slots.some(sl => sl && sl.mode === "feat" && _crNorm(sl.featName || "") === fn);
+  if (asiMatch && !bgMatch) return 8;
+  if (asiMatch && bgMatch) {
+    const m = String(item?.id || "").match(/^feat-(\d+)-/i);
+    if (m && Number(m[1]) > 0) return 8;
+  }
+  return 4;
+}
+
 function _mapAuditKindToCreatorStep(item, draft = null) {
   const kind = String(item?.kind || "");
   if (kind === "speciesChoice" || kind === "speciesTrait" || kind === "speciesTraitStale") return 1;
+  if (kind === "skillSource") {
+    const id = String(item?.id || "");
+    if (/^skillSrc-species/i.test(id) || item?.spec?.speciesTraitName) return 1;
+    if (/^skillSrc-background/i.test(id)) return 4;
+    return 2;
+  }
   if (kind === "skills" || kind === "explicitSkills") return 2;
   if (kind === "archetype" || kind === "archetypeFeatureChoice") return 7;
   if (kind === "asiSlot") return 8;
   if ((kind === "featBudgetUnder" || kind === "featBudgetOver") && draft && creatorAsiSlotList(draft).length > 0) return 8;
-  if (kind === "backgroundChoice" || kind === "backgroundChoiceStale" || kind === "backgroundFeat" || kind === "feat" || kind === "featChoice" || kind === "featBudgetUnder" || kind === "featBudgetOver" || kind === "featOver") return 4;
+  if (kind === "feat" || kind === "featChoice" || kind === "featOver") return _creatorFeatAuditStep(item, draft);
+  if (kind === "backgroundChoice" || kind === "backgroundChoiceStale" || kind === "backgroundFeat" || kind === "featBudgetUnder" || kind === "featBudgetOver") return 4;
   if (kind === "powers" || kind === "forceAffinity" || kind === "channelForceChoice" || kind === "classCapstoneChoice" || kind === "fightingStyle" || kind === "fightingMastery" || kind === "lightsaberForm" || kind === "lightsaberForms" || kind === "maneuvers" || kind === "knownManeuvers" || kind === "classOptions" || kind === "classCustomizations" || kind === "classOptionGrant" || kind === "combatOption" || kind === "combatOptionAdd" || kind === "combatOptionGrant" || kind === "skillExpertise" || kind === "expertiseSkills") return 5;
   return 6;
+}
+
+function _creatorAuditDedupKey(item) {
+  const step = Number(item?.step) || 0;
+  const kind = String(item?.kind || "");
+  const id = String(item?.id || "");
+  const norm = v => _crNorm(String(v || ""));
+  if (kind === "speciesTrait" || kind === "speciesTraitStale" || kind === "speciesChoice") {
+    const tr = id.replace(/^speciesTrait(?:Stale)?-/, "") || String(item?.optionName || item?.title || "").split("·").pop() || id;
+    return step + "|speciesTrait|" + norm(tr);
+  }
+  if (kind === "skillSource") {
+    if (step === 1) {
+      const tr = item?.spec?.speciesTraitName || id.replace(/^skillSrc-species-trait-/i, "") || item?.title || id;
+      return "1|speciesTrait|" + norm(tr);
+    }
+    if (step === 4) return "4|backgroundSkills|";
+    return "2|skills|";
+  }
+  if (kind === "skills" || kind === "explicitSkills") return step + "|skills|";
+  if (kind === "backgroundChoice" || kind === "backgroundChoiceStale") {
+    const cat = /^bgChoice-lang/i.test(id) ? "lang" : (/^bgChoice-tool/i.test(id) ? "tool" : norm(item?.optionName || id));
+    return step + "|backgroundChoice|" + cat;
+  }
+  if (kind === "backgroundFeat") return step + "|backgroundFeat|";
+  if (kind === "featOver") {
+    if (/^featPrereq-/i.test(id)) return step + "|featPrereq|" + norm(item?.featName || id);
+    return step + "|featOver|" + norm(item?.featName || id);
+  }
+  if (kind === "featChoice") return step + "|featChoice|" + norm(item?.featName || id);
+  if (kind === "powers") {
+    const pt = norm(item?.powerType || (/^tech/i.test(id) ? "tech" : (/^force/i.test(id) ? "force" : id)));
+    return step + "|powers|" + pt;
+  }
+  if (kind === "combatOption" || kind === "combatOptionAdd" || kind === "combatOptionGrant") {
+    if (/^fightingStyles(?:Over|Dup)?$/i.test(id)) return step + "|combatOption|fightingstyles";
+    if (/^fightingMasteries(?:Over|Dup)?$/i.test(id)) return step + "|combatOption|fightingmasteries";
+    if (/^lightsaberForms(?:Over|Dup)?$/i.test(id)) return step + "|combatOption|lightsaberforms";
+    if (/^(?:maneuvers|knownManeuvers)(?:Over|Dup)?$/i.test(id)) return step + "|combatOption|maneuvers";
+    return step + "|combatOption|" + norm(item?.optionName || id || item?.optionKey);
+  }
+  if (kind === "skillExpertise" || kind === "expertiseSkills") return step + "|skillExpertise|";
+  if (kind === "classOptions" || kind === "classCustomizations") {
+    return step + "|classOptions|" + norm(item?.poolName || String(item?.id || "").replace(/^classOptions(?:Over)?[:-]/i, "") || item?.optionName || item?.className);
+  }
+  if (kind === "forceAffinity" || kind === "channelForceChoice" || kind === "classCapstoneChoice") return step + "|" + kind + "|";
+  if (kind === "archetype") return step + "|archetype|" + norm(item?.className || item?.optionName || id);
+  if (kind === "archetypeFeatureChoice") return step + "|archetypeFeatureChoice|" + norm(item?.optionName || item?.featureName || id);
+  if (kind === "asiSlot") return step + "|asiSlot|" + norm(item?.slotKey || item?.optionName || id);
+  return step + "|" + norm(kind) + "|" + norm(item?.optionName || item?.featName || item?.optionKey || id);
+}
+
+function _creatorStepIssueDedupKeys(step, detail, draft) {
+  const keys = [];
+  const d = String(detail || "").trim();
+  const norm = v => _crNorm(String(v || ""));
+  let m;
+  if (step === 1) {
+    if ((m = d.match(/^Choose \d+ more for (.+)$/i))) keys.push("1|speciesTrait|" + norm(m[1]));
+    else if ((m = d.match(/^Select (.+)$/i))) keys.push("1|speciesTrait|" + norm(m[1]));
+  } else if (step === 2) {
+    if (/^Select \d+ more class skill/i.test(d)) keys.push("2|skills|");
+  } else if (step === 4) {
+    if (/^Select \d+ more (?:custom )?background skill/i.test(d)) keys.push("4|backgroundSkills|");
+    else if (/^Choose \d+ more tool or language proficienc/i.test(d)) keys.push("4|backgroundChoice|tool", "4|backgroundChoice|lang");
+    else if (/^Choose \d+ more tool/i.test(d)) keys.push("4|backgroundChoice|tool");
+    else if (/^Choose \d+ more language/i.test(d)) keys.push("4|backgroundChoice|lang");
+    else if (/^Background Feat prerequisite unmet/i.test(d)) keys.push("4|featPrereq|" + norm(draft?.background?.featName || ""));
+    else if ((m = d.match(/^(?:Select .+ for|Choose \+1 ability increase for) (.+)$/i))) keys.push("4|featChoice|" + norm(m[1]));
+    else if (/^Choose a Background Feat$/i.test(d)) keys.push("4|backgroundFeat|");
+  } else if (step === 5) {
+    if ((m = d.match(/^(?:Choose|Remove) \d+ (?:more )?(Force|Tech) power/i))) keys.push("5|powers|" + norm(m[1]));
+    else if (/^(?:Choose|Remove) \d+ Fighting Style/i.test(d)) keys.push("5|combatOption|fightingstyles");
+    else if (/^(?:Choose|Remove) \d+ Fighting Master/i.test(d)) keys.push("5|combatOption|fightingmasteries");
+    else if (/^(?:Choose|Remove) \d+ Lightsaber Form/i.test(d)) keys.push("5|combatOption|lightsaberforms");
+    else if (/^(?:Choose|Remove) \d+ Maneuver/i.test(d)) keys.push("5|combatOption|maneuvers");
+    else if (/^(?:Choose|Remove) \d+ (?:more )?Expertise skill/i.test(d)) keys.push("5|skillExpertise|");
+    else if (/^Select Force Affinity/i.test(d)) keys.push("5|forceAffinity|");
+    else if (/^Select Channel the Force/i.test(d)) keys.push("5|channelForceChoice|");
+    else if ((m = d.match(/^(?:Choose|Remove) \d+ (.+)$/i))) keys.push("5|classOptions|" + norm(m[1]));
+  } else if (step === 7) {
+    if ((m = d.match(/^Choose an archetype for (.+)$/i))) keys.push("7|archetype|" + norm(m[1]));
+    else if ((m = d.match(/^Choose (.+) for (.+)$/i))) keys.push("7|archetypeFeatureChoice|" + norm(m[1]));
+  } else if (step === 8) {
+    if ((m = d.match(/^Complete (.+) \(/i))) keys.push("8|asiSlot|" + norm(m[1]));
+    else if ((m = d.match(/^(?:Select .+ for|Choose \+1 ability increase for|Choose \d+ more power\(s\) for) (.+) \([^)]+\)$/i))) keys.push("8|featChoice|" + norm(m[1]));
+    else if ((m = d.match(/^.+ \(([^)]+)\):\s+/))) keys.push("8|featPrereq|" + norm(m[1]));
+  }
+  return keys;
 }
 
 function auditCreatorDraft(draft) {
   const visSteps = creatorVisibleSteps(draft);
   const visByNum = new Map(visSteps.map(s => [s.num, s]));
   const stepIssues = [];
+  const seenAuditKeys = new Set();
   for (const st of visSteps) {
     const s = st.num;
     const val = creatorStepValidation(draft, s);
@@ -5855,6 +6761,7 @@ function auditCreatorDraft(draft) {
           severity: "missing",
           source: "wizard"
         });
+        for (const k of _creatorStepIssueDedupKeys(s, msg, draft)) seenAuditKeys.add(k);
       }
     }
   }
@@ -5874,7 +6781,14 @@ function auditCreatorDraft(draft) {
       };
     });
   }
-  const actionableAudit = auditItems.filter(it => it.severity !== "info");
+  const actionableAudit = [];
+  for (const it of auditItems) {
+    if (it.severity === "info") continue;
+    const dk = _creatorAuditDedupKey(it);
+    if (seenAuditKeys.has(dk)) continue;
+    seenAuditKeys.add(dk);
+    actionableAudit.push(it);
+  }
   const canCreate = stepIssues.length === 0 && Boolean(character);
   return {
     character,
@@ -6331,7 +7245,7 @@ function _renderCreatorStepper() {
 
     const numSpan = document.createElement("span");
     numSpan.className = "creatorStepNum";
-    numSpan.textContent = isComplete ? "✓" : String(st.displayNum);
+    numSpan.textContent = isComplete && !isCurrent ? "✓" : String(st.displayNum);
     const lblSpan = document.createElement("span");
     lblSpan.className = "creatorStepLabel";
     lblSpan.textContent = st.shortTitle;
@@ -6380,7 +7294,8 @@ function _renderCreatorHeaderAndFooter() {
     if (_creatorDraft.species.name) parts.push(_creatorDraft.species.name);
     const clsSum = creatorFormatClassSummary(_creatorDraft);
     if (clsSum) parts.push(clsSum);
-    if (_creatorDraft.background?.name) parts.push(_creatorDraft.background.name);
+    const bgHdrLabel = _creatorDraft.background?.isCustom ? (String(_creatorDraft.background.customName || "").trim() || "Custom Background") : (_creatorDraft.background?.name || "");
+    if (bgHdrLabel) parts.push(bgHdrLabel);
     sub.textContent = parts.join(" · ");
   }
 
@@ -6864,6 +7779,79 @@ function _renderStep1IdentityAndSpecies(body) {
   idHead.textContent = "Character Identity";
   idSec.append(idHead);
 
+  // Portrait Picker (Pass M8p.45a: mirrors #pcSheetPortraitBtn + shared #portraitModal in draft mode)
+  const _creatorPortraitProfile = () => ({
+    name: String(_creatorDraft.identity?.name || "").trim() || "New Character",
+    species: String(_creatorDraft.species?.name || "").trim(),
+    halfHumanParent: String(_creatorDraft.species?.halfHumanParent || "").trim(),
+    className: String(_creatorDraft.classL1?.name || "").trim()
+  });
+  const portraitRow = document.createElement("div");
+  portraitRow.id = "creatorPortraitRow";
+  portraitRow.className = "dashboardFormHead has-portrait";
+  const portraitSlot = document.createElement("div");
+  portraitSlot.id = "creatorPortraitSlot";
+  portraitSlot.className = "pcSheetPortrait";
+  const portraitBtn = document.createElement("button");
+  portraitBtn.type = "button";
+  portraitBtn.id = "creatorPortraitBtn";
+  portraitBtn.className = "pcPortraitTrigger";
+  portraitBtn.setAttribute("aria-haspopup", "dialog");
+  portraitBtn.setAttribute("aria-label", "Choose or adjust character portrait");
+  portraitSlot.append(portraitBtn);
+
+  const portraitMeta = document.createElement("div");
+  const portraitTitle = document.createElement("strong");
+  portraitTitle.textContent = "Portrait";
+  const portraitCaption = document.createElement("div");
+  portraitCaption.id = "creatorPortraitCaption";
+  portraitCaption.className = "muted";
+  portraitMeta.append(portraitTitle, portraitCaption);
+  portraitRow.append(portraitSlot, portraitMeta);
+
+  const _refreshCreatorPortraitSlot = () => {
+    const pProfile = _creatorPortraitProfile();
+    const pData = resolveCharacterPortrait(pProfile, { portrait: _creatorDraft.portrait });
+    portraitBtn.replaceChildren();
+    if (pData) {
+      const portraitEl = createPortraitElement(pData, { variant: "header", decorative: true });
+      if (portraitEl) portraitBtn.append(portraitEl);
+      const srcLabel = pData.resolvedSource === "custom"
+        ? "Custom image"
+        : pData.resolvedSource === "preset"
+          ? ("Preset: " + (pData.sourceName || "Crest"))
+          : pData.resolvedSource === "artwork"
+            ? ("Artwork: " + (pData.sourceName || "Library"))
+            : (pData.sourceName && !pData.isFallback ? ("Auto (" + pData.sourceName + ")") : "Auto (species or class)");
+      portraitCaption.textContent = srcLabel + " · Click portrait to choose or frame";
+      if (pData.pendingSpeciesLoad) {
+        const loader = loadSpeciesFlavorCatalog();
+        if (loader && typeof loader.then === "function") {
+          loader.then(() => {
+            if (portraitBtn.isConnected) _refreshCreatorPortraitSlot();
+          }).catch(() => {});
+        }
+      }
+    } else {
+      portraitCaption.textContent = "Auto (species or class) · Click portrait to choose or frame";
+    }
+  };
+  portraitBtn.addEventListener("click", ev => {
+    const pProfile = _creatorPortraitProfile();
+    openPortraitModal(ev.currentTarget, {
+      actorType: "creator-draft",
+      profile: pProfile,
+      session: { portrait: _creatorDraft.portrait },
+      portrait: _creatorDraft.portrait,
+      onSave: nextCfg => {
+        _creatorDraft.portrait = nextCfg;
+        _refreshCreatorPortraitSlot();
+      }
+    });
+  });
+  _refreshCreatorPortraitSlot();
+  idSec.append(portraitRow);
+
   const idGrid = document.createElement("div");
   idGrid.className = "creatorFieldGrid";
 
@@ -7181,6 +8169,7 @@ function _renderStep1IdentityAndSpecies(body) {
         }
         renderSpeciesListOnly();
         _renderSpeciesDetailPanel(detailWrap);
+        _refreshCreatorPortraitSlot();
         if (typeof _syncCreatorStep1SpeciesFlavor === "function") _syncCreatorStep1SpeciesFlavor();
         _renderCreatorStepper();
         _renderCreatorHeaderAndFooter();
@@ -8113,23 +9102,64 @@ function _renderClassDetailPanel(container) {
   }
 
   // Data-driven handoff note for Step 5 (Powers / Combat Options / Expertise)
-  const step5Spec = creatorStep5Spec(_creatorDraft);
-  if (creatorStep5Relevant(_creatorDraft)) {
-    const labels = creatorStep5DynamicLabels(step5Spec);
-    const step5Num = creatorDisplayStepNumber(_creatorDraft, 5);
+  const visStep5 = creatorVisibleSteps(_creatorDraft).find(s => s.num === 5);
+  if (visStep5) {
+    const step5Num = visStep5.displayNum;
+    const step5Title = visStep5.title;
     const note = document.createElement("p");
     note.id = "creatorClassStep5Handoff";
     note.className = "muted creatorHandoffNote";
-    note.textContent = "Starting Level 1 " + labels.title.toLowerCase() + " for " + cls.name + " will be selected in Step " + step5Num + " (" + labels.title + ").";
+    const lvlLead = startClsLvl > 1 ? ("Level 1–" + startClsLvl + " ") : "Starting Level 1 ";
+    note.textContent = lvlLead + step5Title.toLowerCase() + " for " + cls.name + " will be selected in Step " + step5Num + " (" + step5Title + ").";
     container.append(note);
   }
 }
 
 // ── Step 3: Ability Scores ───────────────────────────────────────────────────
 
+function _creatorStep3RowDisplay(row, cumScores) {
+  if (!row || row.base === null || row.total === null) {
+    return { total: null, featAsiBonus: 0, modifierText: "—", capped: false };
+  }
+  const cumTotal = Number.isFinite(cumScores?.[row.ability]) ? cumScores[row.ability] : row.total;
+  const featAsiBonus = Math.max(0, cumTotal - row.total);
+  const mod = creatorAbilityModifier(cumTotal);
+  return {
+    total: cumTotal,
+    featAsiBonus,
+    modifierText: creatorFormatSigned(mod),
+    capped: Boolean(row.capped)
+  };
+}
+
+function _populateCreatorStep3MathRow(mathRow, row, disp) {
+  mathRow.replaceChildren();
+  const basePart = document.createElement("span");
+  basePart.textContent = "Base " + (row.base !== null ? row.base : "—");
+  const spPart = document.createElement("span");
+  spPart.className = row.speciesBonus > 0 ? "creatorMathBonus" : "muted";
+  spPart.textContent = "Species +" + row.speciesBonus;
+  const totPart = document.createElement("strong");
+  totPart.className = "creatorMathTotal" + (disp.capped ? " is-overcap" : "");
+  totPart.dataset.abilityTotal = row.ability;
+  totPart.textContent = disp.capped
+    ? ("Total " + disp.total + " (capped from " + row.rawTotal + ")")
+    : ("Total " + (disp.total !== null ? disp.total : "—"));
+  mathRow.append(basePart, document.createTextNode(" + "), spPart);
+  if (disp.featAsiBonus > 0) {
+    const featPart = document.createElement("span");
+    featPart.className = "creatorMathBonus";
+    featPart.dataset.abilityFeatAsi = row.ability;
+    featPart.textContent = "Feat/ASI +" + disp.featAsiBonus;
+    mathRow.append(document.createTextNode(" + "), featPart);
+  }
+  mathRow.append(document.createTextNode(" = "), totPart);
+}
+
 function _renderStep3AbilityScores(body) {
   const abState = _ensureAbilitiesDraft(_creatorDraft);
   const bd = creatorAbilityBreakdown(_creatorDraft);
+  const cumScores = creatorCumulativeAbilityScores(_creatorDraft).scores;
   const sp = _crFindSpecies(_creatorDraft.species.name);
   const cls = _crFindClass(_creatorDraft.classL1.name);
 
@@ -8162,7 +9192,7 @@ function _renderStep3AbilityScores(body) {
     const isSel = abState.mode === m.id;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "pickerChip creatorModeBtn" + (isSel ? " is-selected" : "");
+    btn.className = "pickerChip" + (isSel ? " is-selected" : "");
     btn.dataset.abilityMode = m.id;
     btn.setAttribute("aria-pressed", String(isSel));
     btn.textContent = m.label;
@@ -8310,6 +9340,7 @@ function _renderStep3AbilityScores(body) {
   grid.className = "creatorAbilityGrid";
 
   for (const row of bd.rows) {
+    const disp = _creatorStep3RowDisplay(row, cumScores);
     const card = document.createElement("div");
     card.className = "creatorAbilityCard" +
       (row.capped ? " is-overcap" : "") +
@@ -8335,7 +9366,7 @@ function _renderStep3AbilityScores(body) {
     const modBadge = document.createElement("span");
     modBadge.className = "creatorAbilityMod";
     modBadge.dataset.abilityMod = row.ability;
-    modBadge.textContent = row.modifierText;
+    modBadge.textContent = disp.modifierText;
     cHead.append(nameWrap, modBadge);
     card.append(cHead);
 
@@ -8459,21 +9490,10 @@ function _renderStep3AbilityScores(body) {
     }
     card.append(ctrlRow);
 
-    // Equation Line: Base + Species = Total
+    // Equation Line: Base + Species (+ Feat/ASI) = Total
     const mathRow = document.createElement("div");
     mathRow.className = "creatorAbilityMath";
-    const basePart = document.createElement("span");
-    basePart.textContent = "Base " + (row.base !== null ? row.base : "—");
-    const spPart = document.createElement("span");
-    spPart.className = row.speciesBonus > 0 ? "creatorMathBonus" : "muted";
-    spPart.textContent = "Species +" + row.speciesBonus;
-    const totPart = document.createElement("strong");
-    totPart.className = "creatorMathTotal" + (row.capped ? " is-overcap" : "");
-    totPart.dataset.abilityTotal = row.ability;
-    totPart.textContent = row.capped
-      ? ("Total " + row.total + " (capped from " + row.rawTotal + ")")
-      : ("Total " + (row.total !== null ? row.total : "—"));
-    mathRow.append(basePart, document.createTextNode(" + "), spPart, document.createTextNode(" = "), totPart);
+    _populateCreatorStep3MathRow(mathRow, row, disp);
     card.append(mathRow);
 
     grid.append(card);
@@ -8534,7 +9554,7 @@ function _renderStep3AbilityScores(body) {
     const fixedBtn = document.createElement("button");
     fixedBtn.type = "button";
     fixedBtn.id = "creatorHpModeFixed";
-    fixedBtn.className = "pickerChip creatorModeBtn" + (prog.hpMode !== "roll" ? " is-selected" : "");
+    fixedBtn.className = "pickerChip" + (prog.hpMode !== "roll" ? " is-selected" : "");
     fixedBtn.setAttribute("aria-pressed", String(prog.hpMode !== "roll"));
     fixedBtn.textContent = "Fixed Average";
     fixedBtn.addEventListener("click", () => {
@@ -8547,7 +9567,7 @@ function _renderStep3AbilityScores(body) {
     const rollBtn = document.createElement("button");
     rollBtn.type = "button";
     rollBtn.id = "creatorHpModeRoll";
-    rollBtn.className = "pickerChip creatorModeBtn" + (prog.hpMode === "roll" ? " is-selected" : "");
+    rollBtn.className = "pickerChip" + (prog.hpMode === "roll" ? " is-selected" : "");
     rollBtn.setAttribute("aria-pressed", String(prog.hpMode === "roll"));
     rollBtn.textContent = "Rolled HP";
     rollBtn.addEventListener("click", () => {
@@ -8785,14 +9805,18 @@ function _populateCreatorHpBanner(hpEl, bd) {
     const spName = bd.level1Hp.speciesName || "Species";
     const ruleParts = ["d" + bd.level1Hp.hitDie + " max", "Constitution modifier"];
     if (bd.level1Hp.speciesHpBonus > 0) ruleParts.push(spName);
-    if (bd.level1Hp.conMod !== null) {
-      const eqText = bd.level1Hp.firstHpBase + _crSignedTerm(bd.level1Hp.conMod, "Constitution")
+    const conRow = bd.rows.find(r => r.ability === "Constitution");
+    if (conRow && conRow.base !== null) {
+      const cumCon = creatorCumulativeAbilityScores(_creatorDraft).scores.Constitution;
+      const effConMod = creatorAbilityModifier(cumCon);
+      const effHpTotal = Math.max(1, bd.level1Hp.firstHpBase + effConMod + bd.level1Hp.speciesHpBonus);
+      const eqText = bd.level1Hp.firstHpBase + _crSignedTerm(effConMod, "Constitution")
         + (bd.level1Hp.speciesHpBonus > 0 ? _crSignedTerm(bd.level1Hp.speciesHpBonus, spName) : "");
       spec = {
         label: "Level 1 HP",
         rule: ruleParts.join(" + "),
         equation: eqText,
-        total: bd.level1Hp.total + " HP"
+        total: effHpTotal + " HP"
       };
     } else {
       spec = {
@@ -8814,28 +9838,16 @@ function _populateCreatorHpBanner(hpEl, bd) {
 function _syncStep3LiveReadouts(body) {
   if (!body || !_creatorDraft) return;
   const bd = creatorAbilityBreakdown(_creatorDraft);
+  const cumScores = creatorCumulativeAbilityScores(_creatorDraft).scores;
   for (const row of bd.rows) {
+    const disp = _creatorStep3RowDisplay(row, cumScores);
     const card = body.querySelector(`.creatorAbilityCard[data-ability="${row.ability}"]`);
     if (!card) continue;
     card.classList.toggle("is-overcap", Boolean(row.capped));
     const modEl = card.querySelector("[data-ability-mod]");
-    if (modEl) modEl.textContent = row.modifierText;
+    if (modEl) modEl.textContent = disp.modifierText;
     const mathRow = card.querySelector(".creatorAbilityMath");
-    if (mathRow) {
-      mathRow.replaceChildren();
-      const basePart = document.createElement("span");
-      basePart.textContent = "Base " + (row.base !== null ? row.base : "—");
-      const spPart = document.createElement("span");
-      spPart.className = row.speciesBonus > 0 ? "creatorMathBonus" : "muted";
-      spPart.textContent = "Species +" + row.speciesBonus;
-      const totPart = document.createElement("strong");
-      totPart.className = "creatorMathTotal" + (row.capped ? " is-overcap" : "");
-      totPart.dataset.abilityTotal = row.ability;
-      totPart.textContent = row.capped
-        ? ("Total " + row.total + " (capped from " + row.rawTotal + ")")
-        : ("Total " + (row.total !== null ? row.total : "—"));
-      mathRow.append(basePart, document.createTextNode(" + "), spPart, document.createTextNode(" = "), totPart);
-    }
+    if (mathRow) _populateCreatorStep3MathRow(mathRow, row, disp);
   }
   const hpEl = body.querySelector("#creatorL1HpPreview");
   const isHigherLvl = creatorIsMultiLevel(_creatorDraft);
@@ -8983,7 +9995,56 @@ function _renderStep4Background(body) {
     });
     bgCount.textContent = filtered.length + " of " + allBgs.length + " backgrounds";
     listWrap.replaceChildren();
-    if (!filtered.length) {
+    const showCustom = (!srcFilter || srcFilter === "all" || srcFilter === "Player's Handbook") &&
+      (!q || "custom background".includes(q) || "player's handbook".includes(q) || "chapter 4".includes(q));
+    if (showCustom) {
+      const isCustSel = Boolean(bgState.isCustom);
+      const cRow = document.createElement("div");
+      cRow.className = "creatorPickRow" + (isCustSel ? " is-selected" : "");
+      cRow.dataset.background = "Custom Background";
+
+      const cMain = document.createElement("div");
+      cMain.className = "creatorPickMain";
+      const cName = document.createElement("strong");
+      cName.textContent = "Custom Background";
+      const cMeta = document.createElement("small");
+      cMeta.className = "muted";
+      cMeta.textContent = "2 skills · 2 tools/languages · feature · feat · Player's Handbook Ch. 4";
+      cMain.append(cName, cMeta);
+
+      const cBtn = document.createElement("button");
+      cBtn.type = "button";
+      cBtn.className = "pickerSelectBtn";
+      cBtn.dataset.selectCustomBg = "true";
+      cBtn.setAttribute("aria-pressed", String(isCustSel));
+      cBtn.textContent = isCustSel ? "Selected" : "Select";
+      cBtn.addEventListener("click", () => {
+        if (!bgState.isCustom) {
+          const prevEquipMode = bgState.equipmentMode;
+          const prevRolledCredits = bgState.rolledWealthCredits;
+          const prevRolledDice = bgState.rolledWealthDice;
+          _creatorDraft.background = {
+            ...createEmptyCreatorDraft().background,
+            name: "Custom Background",
+            isCustom: true,
+            featPoolMode: "all",
+            customProfSlots: [{ kind: "tool", value: "" }, { kind: "language", value: "" }],
+            equipmentMode: prevEquipMode,
+            rolledWealthCredits: prevRolledCredits,
+            rolledWealthDice: prevRolledDice
+          };
+          const pSt = _ensurePowersDraft(_creatorDraft);
+          pSt.featPowers = [];
+          pSt.lastNotice = "";
+          _pruneCreatorPowersAndOptions(_creatorDraft);
+          _creatorBgFeatQuery = "";
+        }
+        rerenderStep4();
+      });
+      cRow.append(cMain, cBtn);
+      listWrap.append(cRow);
+    }
+    if (!filtered.length && !showCustom) {
       const empty = document.createElement("p");
       empty.className = "muted creatorEmpty";
       empty.textContent = "No backgrounds match that filter.";
@@ -8991,7 +10052,7 @@ function _renderStep4Background(body) {
       return;
     }
     for (const bg of filtered) {
-      const isSelected = _crNorm(bgState.name) === _crNorm(bg.name);
+      const isSelected = !bgState.isCustom && _crNorm(bgState.name) === _crNorm(bg.name);
       const row = document.createElement("div");
       row.className = "creatorPickRow" + (isSelected ? " is-selected" : "");
       row.dataset.background = bg.name;
@@ -9017,7 +10078,7 @@ function _renderStep4Background(body) {
       selectBtn.setAttribute("aria-pressed", String(isSelected));
       selectBtn.textContent = isSelected ? "Selected" : "Select";
       selectBtn.addEventListener("click", () => {
-        if (_crNorm(bgState.name) !== _crNorm(bg.name)) {
+        if (bgState.isCustom || _crNorm(bgState.name) !== _crNorm(bg.name)) {
           const prevEquipMode = bgState.equipmentMode;
           const prevRolledCredits = bgState.rolledWealthCredits;
           const prevRolledDice = bgState.rolledWealthDice;
@@ -9056,15 +10117,343 @@ function _renderStep4Background(body) {
   body.append(bgSec);
 
   renderBgListOnly();
-  _renderBackgroundDetailPanel(detailWrap, rerenderStep4);
+  _renderBackgroundDetailPanel(detailWrap, rerenderStep4, bgSec);
 
   // 2. Starting Equipment vs. Starting Wealth Variant Toggle (SW5e Ch. 4 & 5)
   _renderEquipmentVsWealthSection(body, rerenderStep4);
 }
 
-function _renderBackgroundDetailPanel(container, rerenderStep4) {
-  container.replaceChildren();
+function _renderCustomBackgroundDetailPanel(container, rerenderStep4, featContainer = container) {
   const bgState = _ensureBackgroundDraft(_creatorDraft);
+  const allSkills = _crAllSkillsList();
+  const allTools = _crAllToolsList();
+  const allLangs = _crAllLanguagesList();
+  const allBgs = _crBackgroundCatalog();
+  const ov = backgroundOverlapSummary(_creatorDraft);
+
+  // Header
+  const head = document.createElement("div");
+  head.className = "creatorDetailHead";
+  const titleWrap = document.createElement("div");
+  const h4 = document.createElement("h4");
+  h4.textContent = String(bgState.customName || "").trim() || "Custom Background";
+  const srcTag = document.createElement("small");
+  srcTag.className = "muted";
+  srcTag.textContent = "Custom Background · Player's Handbook Chapter 4";
+  titleWrap.append(h4, srcTag);
+  head.append(titleWrap);
+  container.append(head);
+
+  // Optional custom name
+  const nameBox = document.createElement("div");
+  nameBox.className = "creatorSubBox";
+  const nameLbl = document.createElement("label");
+  nameLbl.className = "creatorChoiceLabel";
+  nameLbl.htmlFor = "creatorCustomBgName";
+  nameLbl.textContent = "Background Name (optional)";
+  const nameInp = document.createElement("input");
+  nameInp.type = "text";
+  nameInp.id = "creatorCustomBgName";
+  nameInp.className = "creatorInlineSearch";
+  nameInp.placeholder = "Custom Background";
+  nameInp.value = bgState.customName || "";
+  nameInp.addEventListener("input", () => {
+    bgState.customName = nameInp.value;
+    h4.textContent = nameInp.value.trim() || "Custom Background";
+  });
+  nameBox.append(nameLbl, nameInp);
+  container.append(nameBox);
+
+  // 2 Skills from all 18 SW5e skills
+  const skBox = document.createElement("div");
+  skBox.className = "creatorSubBox";
+  const skHead = document.createElement("div");
+  skHead.className = "creatorSectionHead";
+  const skTitle = document.createElement("h5");
+  skTitle.textContent = "Skill Proficiencies (Any 2)";
+  const pickedSkills = [...new Set((bgState.skills || []).filter(s => allSkills.includes(s)))];
+  const skBadge = document.createElement("span");
+  skBadge.id = "creatorBgSkillCount";
+  skBadge.className = "creatorSkillCounter" + (pickedSkills.length === 2 ? " is-done" : "");
+  skBadge.textContent = pickedSkills.length + " / 2 selected";
+  skHead.append(skTitle, skBadge);
+  skBox.append(skHead);
+
+  const skHint = document.createElement("p");
+  skHint.className = "muted creatorSubHint";
+  skHint.textContent = "Choose any two distinct skills. Skills already granted by your Species or Class are flagged.";
+  skBox.append(skHint);
+
+  const skGrid = document.createElement("div");
+  skGrid.id = "creatorCustomBgSkills";
+  skGrid.className = "directChips creatorSkillGrid";
+  for (const sk of allSkills) {
+    const isSel = pickedSkills.includes(sk);
+    const existingSrc = ov.existingSkills.get(sk) || "";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pickerChip creatorSkillChip" + (isSel ? " is-selected" : "") + (existingSrc ? " is-overlap" : "");
+    btn.dataset.customBgSkill = sk;
+    btn.setAttribute("aria-pressed", String(isSel));
+    const lbl = document.createElement("span");
+    lbl.className = "pickerChipLabel";
+    lbl.textContent = existingSrc ? (sk + " (" + existingSrc + ")") : sk;
+    btn.append(lbl);
+    if (!isSel && pickedSkills.length >= 2) btn.disabled = true;
+    btn.addEventListener("click", () => {
+      toggleCustomBackgroundSkill(_creatorDraft, sk);
+      rerenderStep4();
+    });
+    skGrid.append(btn);
+  }
+  skBox.append(skGrid);
+  container.append(skBox);
+
+  // 2 Tools or Languages (total = 2, any split)
+  const tlBox = document.createElement("div");
+  tlBox.id = "creatorCustomBgProfSlots";
+  tlBox.className = "creatorSubBox";
+  const tlHead = document.createElement("div");
+  tlHead.className = "creatorSectionHead";
+  const tlTitle = document.createElement("h5");
+  tlTitle.textContent = "Tools or Languages (Total 2)";
+  const slots = [0, 1].map(i => {
+    const cur = bgState.customProfSlots[i];
+    return (cur && typeof cur === "object")
+      ? { kind: cur.kind === "language" ? "language" : "tool", value: String(cur.value || "").trim() }
+      : { kind: i === 0 ? "tool" : "language", value: "" };
+  });
+  const filledCount = slots.filter(s => Boolean(s.value)).length;
+  const tlBadge = document.createElement("span");
+  tlBadge.id = "creatorCustomBgProfCount";
+  tlBadge.className = "creatorSkillCounter" + (filledCount === 2 ? " is-done" : "");
+  tlBadge.textContent = filledCount + " / 2 selected";
+  tlHead.append(tlTitle, tlBadge);
+  tlBox.append(tlHead);
+
+  slots.forEach((slot, idx) => {
+    const other = slots[idx === 0 ? 1 : 0];
+    const slotWrap = document.createElement("div");
+    slotWrap.className = "creatorTraitSpec";
+    slotWrap.dataset.customBgProfSlot = String(idx);
+
+    const rowHead = document.createElement("div");
+    rowHead.className = "creatorModeBar";
+    const sLbl = document.createElement("span");
+    sLbl.className = "creatorChoiceLabel";
+    sLbl.textContent = "Slot " + (idx + 1) + (slot.value ? (": " + slot.value) : "");
+    const kindGroup = document.createElement("div");
+    kindGroup.className = "pickerChips";
+    for (const kOpt of [{ id: "tool", label: "Tool" }, { id: "language", label: "Language" }]) {
+      const kBtn = document.createElement("button");
+      kBtn.type = "button";
+      kBtn.className = "pickerChip" + (slot.kind === kOpt.id ? " is-selected" : "");
+      kBtn.dataset.customProfKind = idx + ":" + kOpt.id;
+      kBtn.setAttribute("aria-pressed", String(slot.kind === kOpt.id));
+      kBtn.textContent = kOpt.label;
+      kBtn.addEventListener("click", () => {
+        if (slot.kind !== kOpt.id) {
+          setCustomBackgroundProfSlot(_creatorDraft, idx, kOpt.id, "");
+          rerenderStep4();
+        }
+      });
+      kindGroup.append(kBtn);
+    }
+    rowHead.append(sLbl, kindGroup);
+    slotWrap.append(rowHead);
+
+    const isLang = slot.kind === "language";
+    const pool = isLang ? allLangs : allTools;
+    const knownMap = isLang ? ov.existingLanguages : ov.existingTools;
+    const picker = _createCreatorChoicePicker({
+      dataset: { customBgProfPicker: String(idx) },
+      ariaLabel: "Custom background slot " + (idx + 1) + " " + (isLang ? "language" : "tool"),
+      label: slot.value ? "" : ("Pick a " + (isLang ? "language" : "tool")),
+      options: pool,
+      selected: slot.value ? [slot.value] : [],
+      kind: isLang ? "language" : "allTools",
+      placeholder: "Search " + (isLang ? "languages" : "tools") + "…",
+      isDisabled: opt => {
+        if (other.kind === slot.kind && other.value && _crNorm(other.value) === _crNorm(opt)) {
+          return "Already selected in the other slot";
+        }
+        const known = knownMap.get(_crNorm(opt));
+        return known ? ("Already granted by " + known.source) : false;
+      },
+      collapsible: pool.length > 14,
+      expandKey: "customBgSlot:" + idx + ":" + slot.kind,
+      defaultExpanded: !slot.value,
+      onChange: val => {
+        setCustomBackgroundProfSlot(_creatorDraft, idx, slot.kind, Array.isArray(val) ? (val[0] || "") : val);
+        rerenderStep4();
+      }
+    });
+    slotWrap.append(picker);
+    tlBox.append(slotWrap);
+  });
+  container.append(tlBox);
+
+  // Feature (Borrow any catalog background feature OR custom text)
+  const featSec = document.createElement("div");
+  featSec.id = "creatorCustomBgFeatureBox";
+  featSec.className = "creatorSubBox";
+  const fHead = document.createElement("div");
+  fHead.className = "creatorSectionHead";
+  const fTitle = document.createElement("h5");
+  fTitle.textContent = "Background Feature";
+  const curFeat = resolveCustomBackgroundFeature(bgState);
+  const fStatus = document.createElement("span");
+  fStatus.id = "creatorCustomBgFeatureStatus";
+  fStatus.className = "creatorSkillCounter" + (curFeat.name ? " is-done" : "");
+  fStatus.textContent = curFeat.name || "Required";
+  fHead.append(fTitle, fStatus);
+  featSec.append(fHead);
+
+  const fModeRow = document.createElement("div");
+  fModeRow.className = "pickerChips";
+  for (const fm of [{ id: "borrow", label: "Borrow Catalog Feature" }, { id: "custom", label: "Custom Feature" }]) {
+    const isSel = bgState.customFeatureMode === fm.id;
+    const fBtn = document.createElement("button");
+    fBtn.type = "button";
+    fBtn.className = "pickerChip" + (isSel ? " is-selected" : "");
+    fBtn.dataset.customFeatMode = fm.id;
+    fBtn.setAttribute("aria-pressed", String(isSel));
+    fBtn.textContent = fm.label;
+    fBtn.addEventListener("click", () => {
+      if (bgState.customFeatureMode !== fm.id) {
+        bgState.customFeatureMode = fm.id;
+        rerenderStep4();
+      }
+    });
+    fModeRow.append(fBtn);
+  }
+  featSec.append(fModeRow);
+
+  if (bgState.customFeatureMode === "borrow") {
+    const bgWithFeat = allBgs.filter(b => b.featureName);
+    const featPicker = _createCreatorChoicePicker({
+      dataset: { customBgFeatureSource: "true" },
+      ariaLabel: "Borrow a background feature",
+      label: bgState.customFeatureSourceBg ? ("Borrowed from " + bgState.customFeatureSourceBg) : "Choose any background feature",
+      options: bgWithFeat.map(b => b.name),
+      selected: bgState.customFeatureSourceBg ? [bgState.customFeatureSourceBg] : [],
+      kind: "feature",
+      placeholder: "Search backgrounds for feature…",
+      getLabel: name => {
+        const rec = _crFindBackground(name);
+        return rec ? (rec.featureName + " (" + rec.name + ")") : name;
+      },
+      collapsible: bgWithFeat.length > 14,
+      expandKey: "customBgFeatBorrow",
+      defaultExpanded: !bgState.customFeatureSourceBg,
+      onChange: val => {
+        bgState.customFeatureSourceBg = Array.isArray(val) ? (val[0] || "") : val;
+        rerenderStep4();
+      }
+    });
+    featSec.append(featPicker);
+    if (curFeat.name && curFeat.text) {
+      _appendCreatorFeatureCard(featSec, curFeat.name, "Borrowed Feature", curFeat.text);
+    }
+  } else {
+    const fnInp = document.createElement("input");
+    fnInp.type = "text";
+    fnInp.id = "creatorCustomBgFeatName";
+    fnInp.className = "creatorInlineSearch";
+    fnInp.placeholder = "Custom feature name";
+    fnInp.setAttribute("aria-label", "Custom feature name");
+    fnInp.value = bgState.customFeatureName || "";
+    fnInp.addEventListener("input", () => {
+      bgState.customFeatureName = fnInp.value;
+      const done = Boolean(fnInp.value.trim());
+      fStatus.textContent = fnInp.value.trim() || "Required";
+      fStatus.className = "creatorSkillCounter" + (done ? " is-done" : "");
+    });
+    const ftArea = document.createElement("textarea");
+    ftArea.id = "creatorCustomBgFeatText";
+    ftArea.className = "creatorInlineSearch";
+    ftArea.rows = 3;
+    ftArea.placeholder = "Describe the custom background feature (work with your GM if needed).";
+    ftArea.setAttribute("aria-label", "Custom feature description");
+    ftArea.value = bgState.customFeatureText || "";
+    ftArea.addEventListener("input", () => {
+      bgState.customFeatureText = ftArea.value;
+    });
+    featSec.append(fnInp, ftArea);
+  }
+  container.append(featSec);
+
+  // Equipment Package (borrowed or custom) in pack mode
+  const eqBox = document.createElement("div");
+  eqBox.id = "creatorCustomBgEquipBox";
+  eqBox.className = "creatorSubBox";
+  const eqTitle = document.createElement("h5");
+  eqTitle.textContent = "Starting Equipment Package";
+  eqBox.append(eqTitle);
+  if (bgState.equipmentMode === "wealth") {
+    const p = document.createElement("p");
+    p.className = "muted creatorSubHint";
+    p.textContent = "Using Starting Wealth credits instead of an equipment package (SW5e Chapter 5).";
+    eqBox.append(p);
+  } else {
+    const eqPicker = _createCreatorChoicePicker({
+      dataset: { customBgEquipSource: "true" },
+      ariaLabel: "Borrow a background equipment package",
+      label: bgState.customEquipSourceBg ? ("Borrowed pack: " + bgState.customEquipSourceBg) : "Optional: borrow a catalog background's equipment package",
+      options: allBgs.map(b => b.name),
+      selected: bgState.customEquipSourceBg ? [bgState.customEquipSourceBg] : [],
+      kind: "equipment",
+      placeholder: "Search backgrounds for gear pack…",
+      collapsible: allBgs.length > 14,
+      expandKey: "customBgEquipBorrow",
+      defaultExpanded: false,
+      onChange: val => {
+        bgState.customEquipSourceBg = Array.isArray(val) ? (val[0] || "") : val;
+        rerenderStep4();
+      }
+    });
+    eqBox.append(eqPicker);
+    if (!bgState.customEquipSourceBg) {
+      const customEqInp = document.createElement("input");
+      customEqInp.type = "text";
+      customEqInp.id = "creatorCustomBgEquipText";
+      customEqInp.className = "creatorInlineSearch";
+      customEqInp.placeholder = "Custom gear items (comma-separated, optional)";
+      customEqInp.setAttribute("aria-label", "Custom background gear items");
+      customEqInp.value = bgState.customEquipText || "";
+      customEqInp.addEventListener("input", () => { bgState.customEquipText = customEqInp.value; });
+      const credInp = document.createElement("input");
+      credInp.type = "number";
+      credInp.id = "creatorCustomBgEquipCredits";
+      credInp.className = "creatorInlineSearch";
+      credInp.min = "0";
+      credInp.step = "1";
+      credInp.placeholder = "Pouch credits (optional)";
+      credInp.setAttribute("aria-label", "Custom background pouch credits");
+      credInp.value = bgState.customEquipCredits ? String(bgState.customEquipCredits) : "";
+      credInp.addEventListener("input", () => {
+        const n = Math.floor(Number(credInp.value) || 0);
+        bgState.customEquipCredits = Math.max(0, n);
+      });
+      eqBox.append(customEqInp, credInp);
+    }
+  }
+  container.append(eqBox);
+
+  // Background Feat (all level-less feats)
+  _renderBackgroundFeatPicker(featContainer || container, null, rerenderStep4);
+}
+
+function _renderBackgroundDetailPanel(container, rerenderStep4, featContainer = container) {
+  container.replaceChildren();
+  if (featContainer && featContainer !== container) {
+    featContainer.querySelector("#creatorBgFeatBox")?.remove();
+  }
+  const bgState = _ensureBackgroundDraft(_creatorDraft);
+  if (bgState.isCustom) {
+    _renderCustomBackgroundDetailPanel(container, rerenderStep4, featContainer);
+    return;
+  }
   const bg = _crFindBackground(bgState.name);
   if (!bg) {
     const empty = document.createElement("div");
@@ -9203,6 +10592,67 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
     }
     skBox.append(repBox);
   }
+  if (pickedSkills.length) {
+    const swBox = document.createElement("div");
+    swBox.id = "creatorBgSkillSwaps";
+    swBox.className = "creatorSubBox";
+    const swHead = document.createElement("h5");
+    swHead.textContent = "Optional Skill Swap (Player's Handbook Ch. 4)";
+    swBox.append(swHead);
+    const allSwSkills = _crAllSkillsList();
+    for (const sk of pickedSkills) {
+      const curSwap = bgState.skillSwaps?.[sk] || "";
+      const activeOther = new Set();
+      for (const oSk of pickedSkills) {
+        if (oSk === sk) continue;
+        activeOther.add(bgState.skillSwaps?.[oSk] || bgState.skillReplacements?.[oSk] || oSk);
+      }
+      const swWrap = document.createElement("div");
+      swWrap.className = "creatorTraitSpec";
+      swWrap.dataset.bgSkillSwap = sk;
+      const swRow = document.createElement("div");
+      swRow.className = "creatorModeBar";
+      const swLbl = document.createElement("span");
+      swLbl.className = "creatorChoiceLabel";
+      swLbl.textContent = curSwap ? (sk + " → " + curSwap) : sk;
+      const swBtn = document.createElement("button");
+      swBtn.type = "button";
+      swBtn.className = "pickerChip" + (curSwap ? " is-selected" : "");
+      swBtn.dataset.toggleSkillSwap = sk;
+      swBtn.textContent = curSwap ? "Reset swap" : "Swap skill";
+      if (curSwap) {
+        swBtn.addEventListener("click", () => {
+          setBackgroundSkillSwap(_creatorDraft, sk, "");
+          rerenderStep4();
+        });
+        swRow.append(swLbl, swBtn);
+        swWrap.append(swRow);
+      } else {
+        swRow.append(swLbl);
+        swWrap.append(swRow);
+        const swPicker = _createCreatorChoicePicker({
+          dataset: { skillSwapPicker: sk },
+          ariaLabel: "Swap skill " + sk + " for another skill",
+          label: "Swap " + sk + " for any other skill",
+          options: allSwSkills.filter(s => s !== sk),
+          selected: [],
+          kind: "skill",
+          placeholder: "Search skills to swap in…",
+          isDisabled: cand => activeOther.has(cand) ? "Already selected" : false,
+          collapsible: true,
+          expandKey: "bgSkillSwap:" + sk,
+          defaultExpanded: false,
+          onChange: val => {
+            setBackgroundSkillSwap(_creatorDraft, sk, Array.isArray(val) ? (val[0] || "") : val);
+            rerenderStep4();
+          }
+        });
+        swWrap.append(swPicker);
+      }
+      swBox.append(swWrap);
+    }
+    skBox.append(swBox);
+  }
   container.append(skBox);
 
   // ── Tools & Languages (Fixed Grants + Choice Specs) ──
@@ -9219,20 +10669,93 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
     if (fixed.tools.length || fixed.languages.length) {
       const fixedWrap = document.createElement("div");
       fixedWrap.className = "creatorAsiSlots";
-      for (const t of fixed.tools) {
-        const overlap = ov.existingTools.get(_crNorm(t));
+      const _appendFixedSwapRow = (fixedType, origName, fSwap, overlap) => {
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "creatorTraitSpec";
+        rowWrap.dataset.bgFixedGrant = fixedType + ":" + origName;
+        const bar = document.createElement("div");
+        bar.className = "creatorModeBar";
         const pill = document.createElement("span");
-        pill.className = "creatorFixedPill" + (overlap ? " is-overlap" : "");
-        pill.textContent = overlap ? (t + " (Overlaps " + overlap.source + ")") : ("Tool: " + t);
-        fixedWrap.append(pill);
-      }
-      for (const l of fixed.languages) {
-        const overlap = ov.existingLanguages.get(_crNorm(l));
-        const pill = document.createElement("span");
-        pill.className = "creatorFixedPill" + (overlap ? " is-overlap" : "");
-        pill.textContent = overlap ? (l + " (Overlaps " + overlap.source + ")") : ("Language: " + l);
-        fixedWrap.append(pill);
-      }
+        pill.className = "creatorFixedPill" + (overlap && !fSwap?.value ? " is-overlap" : "");
+        pill.textContent = fSwap?.value
+          ? (origName + " → " + fSwap.value + " (" + fSwap.kind + ")")
+          : (overlap ? (origName + " (Overlaps " + overlap.source + ")") : ((fixedType === "language" ? "Language: " : "Tool: ") + origName));
+        const swapKey = "bgFixedSwap:" + fixedType + ":" + origName;
+        const actBtn = document.createElement("button");
+        actBtn.type = "button";
+        actBtn.className = "pickerChip" + (fSwap?.value ? " is-selected" : "");
+        if (fSwap?.value) {
+          if (fixedType === "language") actBtn.dataset.resetFixedLangSwap = origName;
+          else actBtn.dataset.resetFixedToolSwap = origName;
+          actBtn.textContent = "Reset swap";
+          actBtn.addEventListener("click", () => {
+            if (fixedType === "language") setBackgroundFixedLanguageSwap(_creatorDraft, origName, fSwap.kind, "");
+            else setBackgroundFixedToolSwap(_creatorDraft, origName, fSwap.kind, "");
+            _creatorExpandedPickers.delete(swapKey);
+            rerenderStep4();
+          });
+        } else {
+          const isOpen = _creatorExpandedPickers.has(swapKey);
+          if (fixedType === "language") actBtn.dataset.swapFixedLang = origName;
+          else actBtn.dataset.swapFixedTool = origName;
+          actBtn.setAttribute("aria-expanded", String(isOpen));
+          actBtn.textContent = isOpen ? "Hide swap options" : "Swap to any tool / language";
+          actBtn.addEventListener("click", () => {
+            if (_creatorExpandedPickers.has(swapKey)) _creatorExpandedPickers.delete(swapKey);
+            else _creatorExpandedPickers.add(swapKey);
+            rerenderStep4();
+          });
+        }
+        bar.append(pill, actBtn);
+        rowWrap.append(bar);
+        if (!fSwap?.value && _creatorExpandedPickers.has(swapKey)) {
+          const curKind = _creatorExpandedPickers.has(swapKey + ":lang") ? "language" : "tool";
+          const kRow = document.createElement("div");
+          kRow.className = "pickerChips";
+          for (const ko of [{ id: "tool", label: "Tool" }, { id: "language", label: "Language" }]) {
+            const kb = document.createElement("button");
+            kb.type = "button";
+            kb.className = "pickerChip" + (curKind === ko.id ? " is-selected" : "");
+            kb.dataset.swapFixedKind = fixedType + ":" + origName + ":" + ko.id;
+            kb.setAttribute("aria-pressed", String(curKind === ko.id));
+            kb.textContent = ko.label;
+            kb.addEventListener("click", () => {
+              if (ko.id === "language") _creatorExpandedPickers.add(swapKey + ":lang");
+              else _creatorExpandedPickers.delete(swapKey + ":lang");
+              rerenderStep4();
+            });
+            kRow.append(kb);
+          }
+          rowWrap.append(kRow);
+          const swPool = curKind === "language" ? _crAllLanguagesList() : _crAllToolsList();
+          const swPicker = _createCreatorChoicePicker({
+            dataset: { bgFixedSwapPicker: fixedType + ":" + origName },
+            ariaLabel: "Swap " + origName + " for any " + curKind,
+            label: "Choose replacement " + curKind,
+            options: swPool,
+            selected: [],
+            kind: curKind === "language" ? "language" : "allTools",
+            placeholder: "Search " + (curKind === "language" ? "languages" : "tools") + "…",
+            collapsible: true,
+            expandKey: swapKey + ":picker:" + curKind,
+            defaultExpanded: true,
+            onChange: val => {
+              const chosen = Array.isArray(val) ? (val[0] || "") : val;
+              const ok = chosen && (fixedType === "language"
+                ? setBackgroundFixedLanguageSwap(_creatorDraft, origName, curKind, chosen)
+                : setBackgroundFixedToolSwap(_creatorDraft, origName, curKind, chosen));
+              if (ok) {
+                _creatorExpandedPickers.delete(swapKey);
+                rerenderStep4();
+              }
+            }
+          });
+          rowWrap.append(swPicker);
+        }
+        fixedWrap.append(rowWrap);
+      };
+      for (const t of fixed.tools) _appendFixedSwapRow("tool", t, bgState.fixedToolSwaps?.[t], ov.existingTools.get(_crNorm(t)));
+      for (const l of fixed.languages) _appendFixedSwapRow("language", l, bgState.fixedLanguageSwaps?.[l], ov.existingLanguages.get(_crNorm(l)));
       tlBox.append(fixedWrap);
     }
 
@@ -9311,22 +10834,53 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
     for (const spec of specs) {
       const isLang = spec.category === "language";
       const bucket = isLang ? bgState.selectedLanguages : bgState.selectedTools;
-      if (!Array.isArray(bucket[spec.slotKey])) bucket[spec.slotKey] = [];
-      const picked = bucket[spec.slotKey].filter(Boolean);
       const knownMap = isLang ? ov.existingLanguages : ov.existingTools;
 
       const specWrap = document.createElement("div");
       specWrap.className = "creatorTraitSpec";
       specWrap.dataset.bgChoiceSlot = spec.slotKey;
+      const activeSwaps = _bgSlotSwapEntries(bgState.slotSwaps?.[spec.slotKey]);
+      const remSlotCount = Math.max(0, spec.count - activeSwaps.length);
+      for (let swIdx = 0; swIdx < activeSwaps.length; swIdx++) {
+        const activeSwap = activeSwaps[swIdx];
+        const swHead = document.createElement("div");
+        swHead.className = "creatorModeBar";
+        const lbl = document.createElement("div");
+        lbl.className = "creatorChoiceLabel";
+        const slotPrefix = spec.count > 1 ? (spec.label + " #" + (swIdx + 1)) : spec.label;
+        lbl.textContent = slotPrefix + " → Swapped to " + activeSwap.value + " (" + activeSwap.kind + "; default cleared)";
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "pickerChip is-selected";
+        resetBtn.dataset.resetSlotSwap = spec.count > 1 ? (spec.slotKey + ":" + swIdx) : spec.slotKey;
+        resetBtn.textContent = "Reset swap";
+        resetBtn.addEventListener("click", () => {
+          setBackgroundSlotSwap(_creatorDraft, spec.slotKey, activeSwap.kind, "", swIdx);
+          rerenderStep4();
+        });
+        swHead.append(lbl, resetBtn);
+        specWrap.append(swHead);
+      }
+      if (remSlotCount === 0) {
+        tlBox.append(specWrap);
+        continue;
+      }
+      if (!Array.isArray(bucket[spec.slotKey])) bucket[spec.slotKey] = [];
+      const picked = bucket[spec.slotKey].filter(Boolean).slice(0, remSlotCount);
       const lbl = document.createElement("div");
       lbl.className = "creatorChoiceLabel";
-      lbl.textContent = spec.label + " (" + picked.length + " / " + spec.count + ")";
+      lbl.textContent = spec.label + " (" + picked.length + " / " + remSlotCount + ")";
       specWrap.append(lbl);
 
       const usedInOtherSlots = new Set();
       for (const [sk, arr] of Object.entries(bucket)) {
         if (sk === spec.slotKey || !Array.isArray(arr)) continue;
         for (const v of arr) if (v) usedInOtherSlots.add(_crNorm(v));
+      }
+      for (const [sk, swRaw] of Object.entries(bgState.slotSwaps || {})) {
+        for (const sw of _bgSlotSwapEntries(swRaw)) {
+          if ((isLang && sw.kind === "language") || (!isLang && sw.kind !== "language")) usedInOtherSlots.add(_crNorm(sw.value));
+        }
       }
       const slotOptions = isLang && typeof resolveSelectableLanguages === "function"
         ? resolveSelectableLanguages(null, null, picked, {
@@ -9335,15 +10889,15 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
           })
         : spec.options;
       const nonOverlapCount = slotOptions.filter(o => !knownMap.has(_crNorm(o)) && !usedInOtherSlots.has(_crNorm(o))).length;
-      const canBlockKnownInChipMode = nonOverlapCount >= spec.count;
+      const canBlockKnownInChipMode = nonOverlapCount >= remSlotCount;
 
       const slotPicker = _createCreatorChoicePicker({
         dataset: { bgSlotPicker: spec.slotKey },
         ariaLabel: spec.label,
-        label: slotOptions.length > 14 ? (spec.label + " (" + picked.length + " / " + spec.count + ")") : "",
+        label: slotOptions.length > 14 ? (spec.label + " (" + picked.length + " / " + remSlotCount + ")") : "",
         options: slotOptions,
         selected: picked,
-        count: spec.count,
+        count: remSlotCount,
         kind: isLang ? "language" : "allTools",
         placeholder: "Search " + (isLang ? "languages" : "tools") + "…",
         getLabel: optName => {
@@ -9358,20 +10912,82 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
         },
         collapsible: slotOptions.length > 14,
         expandKey: "bgSlot:" + spec.slotKey,
-        defaultExpanded: picked.length < spec.count,
+        defaultExpanded: picked.length < remSlotCount,
         onChange: nextVal => {
-          bucket[spec.slotKey] = Array.isArray(nextVal) ? nextVal.filter(Boolean) : (nextVal ? [nextVal] : []);
+          bucket[spec.slotKey] = (Array.isArray(nextVal) ? nextVal.filter(Boolean) : (nextVal ? [nextVal] : [])).slice(0, remSlotCount);
           rerenderStep4();
         }
       });
       specWrap.append(slotPicker);
+
+      // Voluntary Player's Handbook Ch. 4 swap to any tool OR any language
+      const swapKey = "bgSlotSwap:" + spec.slotKey;
+      const swapKindKey = swapKey + ":kind";
+      if (!_creatorExpandedPickers.has(swapKindKey)) _creatorExpandedPickers.add(swapKindKey);
+      const curSwapKind = _creatorExpandedPickers.has(swapKey + ":lang") ? "language" : "tool";
+      const swapBar = document.createElement("div");
+      swapBar.className = "creatorModeBar";
+      const swapToggleBtn = document.createElement("button");
+      swapToggleBtn.type = "button";
+      swapToggleBtn.className = "pickerChip";
+      swapToggleBtn.dataset.swapBgSlot = spec.slotKey;
+      const isSwapOpen = _creatorExpandedPickers.has(swapKey);
+      swapToggleBtn.setAttribute("aria-expanded", String(isSwapOpen));
+      swapToggleBtn.textContent = isSwapOpen ? "Hide swap options" : (spec.count > 1 ? "Swap 1 choice to any tool / language" : "Swap to any tool / language");
+      swapToggleBtn.addEventListener("click", () => {
+        if (_creatorExpandedPickers.has(swapKey)) _creatorExpandedPickers.delete(swapKey);
+        else _creatorExpandedPickers.add(swapKey);
+        rerenderStep4();
+      });
+      swapBar.append(swapToggleBtn);
+      specWrap.append(swapBar);
+      if (isSwapOpen) {
+        const swKindRow = document.createElement("div");
+        swKindRow.className = "pickerChips";
+        for (const ko of [{ id: "tool", label: "Tool" }, { id: "language", label: "Language" }]) {
+          const kb = document.createElement("button");
+          kb.type = "button";
+          kb.className = "pickerChip" + (curSwapKind === ko.id ? " is-selected" : "");
+          kb.dataset.swapSlotKind = spec.slotKey + ":" + ko.id;
+          kb.setAttribute("aria-pressed", String(curSwapKind === ko.id));
+          kb.textContent = ko.label;
+          kb.addEventListener("click", () => {
+            if (ko.id === "language") _creatorExpandedPickers.add(swapKey + ":lang");
+            else _creatorExpandedPickers.delete(swapKey + ":lang");
+            rerenderStep4();
+          });
+          swKindRow.append(kb);
+        }
+        specWrap.append(swKindRow);
+        const swPool = curSwapKind === "language" ? _crAllLanguagesList() : _crAllToolsList();
+        const swPicker = _createCreatorChoicePicker({
+          dataset: { bgSlotSwapPicker: spec.slotKey },
+          ariaLabel: "Swap " + spec.label + " for any " + curSwapKind,
+          label: "Choose replacement " + curSwapKind,
+          options: swPool,
+          selected: [],
+          kind: curSwapKind === "language" ? "language" : "allTools",
+          placeholder: "Search " + (curSwapKind === "language" ? "languages" : "tools") + "…",
+          collapsible: true,
+          expandKey: swapKey + ":picker:" + curSwapKind,
+          defaultExpanded: true,
+          onChange: val => {
+            const chosen = Array.isArray(val) ? (val[0] || "") : val;
+            if (chosen && setBackgroundSlotSwap(_creatorDraft, spec.slotKey, curSwapKind, chosen, activeSwaps.length)) {
+              _creatorExpandedPickers.delete(swapKey);
+              rerenderStep4();
+            }
+          }
+        });
+        specWrap.append(swPicker);
+      }
       tlBox.append(specWrap);
     }
     container.append(tlBox);
   }
 
   // ── Structured Background Feat Picker ──
-  _renderBackgroundFeatPicker(container, bg, rerenderStep4);
+  _renderBackgroundFeatPicker(featContainer || container, bg, rerenderStep4);
 }
 
 function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
@@ -9399,11 +11015,16 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
   modeGroup.setAttribute("role", "radiogroup");
   modeGroup.setAttribute("aria-label", "Background feat pool");
 
-  const tableList = Array.isArray(bg.featOptions) ? bg.featOptions : [];
-  const poolDefs = [
-    { id: "table", label: "Background Table (" + tableList.length + ")" },
-    { id: "all", label: "All Level-1 Feats" }
-  ];
+  const tableList = Array.isArray(bg?.featOptions) ? bg.featOptions : [];
+  if (!bg) bgState.featPoolMode = "all";
+  const poolDefs = bg
+    ? [
+        { id: "table", label: "Background Table (" + tableList.length + ")" },
+        { id: "all", label: "All Level-1 Feats" }
+      ]
+    : [
+        { id: "all", label: "All Level-1 Feats" }
+      ];
   for (const pd of poolDefs) {
     const isSel = bgState.featPoolMode === pd.id;
     const btn = document.createElement("button");
@@ -9617,9 +11238,11 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
     // Feat Non-Power Choice (e.g. Droid Class, Lightsaber Form, Tool, Weapon Category)
     if (fMeta.isPowerChoice) {
       const note = document.createElement("p");
+      note.id = "creatorBgFeatPowerHandoff";
       note.className = "muted creatorSubHint";
-      const step5Disp = creatorDisplayStepNumber(_creatorDraft, 5) || 5;
-      const step5Title = creatorStep5DynamicLabels(creatorStep5Spec(_creatorDraft)).title;
+      const visStep5 = creatorVisibleSteps(_creatorDraft).find(s => s.num === 5);
+      const step5Disp = visStep5 ? visStep5.displayNum : creatorDisplayStepNumber(_creatorDraft, 5);
+      const step5Title = visStep5 ? visStep5.title : creatorStep5DynamicLabels(creatorStep5Spec({ ..._creatorDraft, powersAndOptions: null })).title;
       note.textContent = "Starting powers granted by " + selFeat.name + " will be chosen in Step " + step5Disp + " (" + step5Title + ").";
       prevCard.append(note);
     } else if (fMeta.choiceCount > 0 && fMeta.choiceOptions.length > 0) {
@@ -9682,7 +11305,7 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
 
 function _renderEquipmentVsWealthSection(body, rerenderStep4) {
   const bgState = _ensureBackgroundDraft(_creatorDraft);
-  const bg = _crFindBackground(bgState.name);
+  const bg = bgState.isCustom ? _crFindBackground(bgState.customEquipSourceBg) : _crFindBackground(bgState.name);
   const cls = _crFindClass(_creatorDraft.classL1?.name);
 
   const sec = document.createElement("section");
@@ -9695,6 +11318,7 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
   h3.className = "creatorSectionTitle";
   h3.textContent = "Starting Equipment vs. Starting Wealth";
   const sub = document.createElement("span");
+  sub.id = "creatorEquipmentModeSub";
   sub.className = "muted creatorMetaCount";
   const gearStepDisp = creatorDisplayStepNumber(_creatorDraft, 6) || 6;
   sub.textContent = "SW5e Chapters 4 & 5 · Finalized in Step " + gearStepDisp;
@@ -9735,6 +11359,7 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
   preview.id = "creatorEquipmentPreview";
   preview.className = "creatorEquipPreview";
 
+  const wbStep4 = creatorStartingWealthBudget(_creatorDraft);
   if (bgState.equipmentMode === "pack") {
     const bgCard = document.createElement("div");
     bgCard.className = "creatorEquipBlock";
@@ -9748,6 +11373,13 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
       bgTxt.textContent = bg?.equipment || "Select a background above to preview its starting equipment and credit pouch.";
     }
     bgCard.append(bgLbl, bgTxt);
+    if (wbStep4.speciesBonus > 0) {
+      const spBonusNote = document.createElement("p");
+      spBonusNote.id = "creatorStep4SpeciesBonusNote";
+      spBonusNote.className = "muted creatorSubHint";
+      spBonusNote.textContent = "Species starting credit bonus: +" + wbStep4.speciesBonus.toLocaleString() + " cr stacked at Level " + wbStep4.level + ".";
+      bgCard.append(spBonusNote);
+    }
 
     const clsCard = document.createElement("div");
     clsCard.className = "creatorEquipBlock";
@@ -9770,27 +11402,43 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
     }
     preview.append(bgCard, clsCard);
   } else {
-    const wealthInfo = parseStartingWealthFormula(cls?.startingWealthVariant);
+    const wealthInfo = wbStep4.formula;
+    const isAboveL1 = wbStep4.level > 1;
     const wCard = document.createElement("div");
     wCard.className = "creatorEquipBlock creatorFullSpan";
     const wHead = document.createElement("div");
     wHead.className = "creatorSectionHead";
     const wLbl = document.createElement("strong");
-    wLbl.textContent = cls
-      ? (cls.name + " Starting Wealth: " + (wealthInfo ? wealthInfo.label : (cls.startingWealthVariant || "Class formula")))
-      : "Starting Wealth Variant";
+    wLbl.textContent = isAboveL1
+      ? ("Level " + wbStep4.level + " Starting Wealth")
+      : (cls
+        ? (cls.name + " Starting Wealth: " + (wealthInfo ? wealthInfo.label : (cls.startingWealthVariant || "Class formula")))
+        : "Starting Wealth Variant");
     wHead.append(wLbl);
-    if (wealthInfo) {
+    if (isAboveL1) {
       const rangeTag = document.createElement("span");
       rangeTag.className = "creatorBudgetPill is-active";
-      rangeTag.textContent = "Range " + wealthInfo.min.toLocaleString() + "–" + wealthInfo.max.toLocaleString() + " cr (avg " + wealthInfo.avg.toLocaleString() + " cr)";
+      rangeTag.textContent = "Default " + wbStep4.phbBase.toLocaleString() + " cr"
+        + (wbStep4.speciesBonus > 0 ? (" + " + wbStep4.speciesBonus.toLocaleString() + " cr species bonus") : "");
+      wHead.append(rangeTag);
+    } else if (wealthInfo) {
+      const rangeTag = document.createElement("span");
+      rangeTag.className = "creatorBudgetPill is-active";
+      rangeTag.textContent = "Range " + wealthInfo.min.toLocaleString() + "–" + wealthInfo.max.toLocaleString() + " cr (avg " + wealthInfo.avg.toLocaleString() + " cr)"
+        + (wbStep4.speciesBonus > 0 ? (" + " + wbStep4.speciesBonus.toLocaleString() + " cr species bonus") : "");
       wHead.append(rangeTag);
     }
     wCard.append(wHead);
 
     const note = document.createElement("p");
+    note.id = "creatorWealthStepNote";
     note.className = "muted creatorSubHint";
-    note.textContent = "Per SW5e Chapters 4 & 5, choosing Starting Wealth replaces both your class and background starting equipment packages. You will spend these credits on gear in Step " + gearStepDisp + ".";
+    const baseNote = isAboveL1
+      ? ("Per SW5e Player's Handbook Chapter 5, characters starting above Level 1 default to Wealth by Level (" + wbStep4.phbBase.toLocaleString() + " cr at Level " + wbStep4.level + "), replacing class and background starting equipment packages. You will spend these credits on gear in Step " + gearStepDisp + ".")
+      : ("Per SW5e Chapters 4 & 5, choosing Starting Wealth replaces both your class and background starting equipment packages. You will spend these credits on gear in Step " + gearStepDisp + ".");
+    note.textContent = wbStep4.speciesBonus > 0
+      ? (baseNote + " Your species adds +" + wbStep4.speciesBonus.toLocaleString() + " cr automatically (total budget " + wbStep4.budget.toLocaleString() + " cr).")
+      : baseNote;
     wCard.append(note);
 
     const ctrlRow = document.createElement("div");
@@ -9800,15 +11448,15 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
     crLabel.className = "creatorWealthInputWrap";
     const crSpan = document.createElement("span");
     crSpan.className = "creatorChoiceLabel";
-    crSpan.textContent = "Starting Credits (cr)";
+    crSpan.textContent = wbStep4.speciesBonus > 0 ? "Base Starting Credits (cr)" : "Starting Credits (cr)";
     const crInp = document.createElement("input");
     crInp.type = "number";
     crInp.id = "creatorWealthCreditsInput";
     crInp.className = "creatorScoreInput";
     crInp.min = "0";
-    crInp.max = "100000";
+    crInp.max = "100000000";
     crInp.step = "10";
-    crInp.placeholder = wealthInfo ? String(wealthInfo.avg) : "1500";
+    crInp.placeholder = isAboveL1 ? String(wbStep4.phbBase) : (wealthInfo ? String(wealthInfo.avg) : "1500");
     crInp.value = bgState.rolledWealthCredits !== null ? String(bgState.rolledWealthCredits) : "";
     crInp.addEventListener("change", () => {
       const n = Number.parseInt(crInp.value, 10);
@@ -9819,7 +11467,7 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
     crLabel.append(crSpan, crInp);
     ctrlRow.append(crLabel);
 
-    if (wealthInfo) {
+    if (!isAboveL1 && wealthInfo) {
       const rollBtn = document.createElement("button");
       rollBtn.type = "button";
       rollBtn.id = "creatorRollWealthBtn";
@@ -9844,10 +11492,22 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
         rerenderStep4();
       });
       ctrlRow.append(rollBtn, avgBtn);
+    } else if (isAboveL1 && bgState.rolledWealthCredits !== null) {
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.id = "creatorResetLevelWealthBtn";
+      resetBtn.className = "creatorActionBtn";
+      resetBtn.textContent = "Use Level " + wbStep4.level + " Default (" + wbStep4.phbBase.toLocaleString() + " cr)";
+      resetBtn.addEventListener("click", () => {
+        bgState.rolledWealthCredits = null;
+        bgState.rolledWealthDice = [];
+        rerenderStep4();
+      });
+      ctrlRow.append(resetBtn);
     }
     wCard.append(ctrlRow);
 
-    if (bgState.rolledWealthDice.length && bgState.rolledWealthCredits !== null) {
+    if (!isAboveL1 && bgState.rolledWealthDice.length && bgState.rolledWealthCredits !== null) {
       const log = document.createElement("div");
       log.id = "creatorWealthRollLog";
       log.className = "creatorRollLog";
@@ -10833,7 +12493,7 @@ function _renderStep6GearAndReview(body) {
   gearTitle.textContent = gearRes.mode === "wealth" ? "Starting Credit Shop" : "Starting Equipment Pack";
 
   const modeToggle = document.createElement("div");
-  modeToggle.className = "creatorModeBtns";
+  modeToggle.className = "creatorModeGroup";
   for (const opt of [{ id: "pack", label: "Equipment Pack" }, { id: "wealth", label: "Credit Shop" }]) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -11096,7 +12756,7 @@ function _renderStep6GearAndReview(body) {
     );
     balBar.append(statsWrap);
 
-    if (wb.formula) {
+    if (wb.level <= 1 && wb.formula) {
       const wbBtns = document.createElement("div");
       wbBtns.className = "row wrap";
       const rollBtn = document.createElement("button");
@@ -11122,12 +12782,31 @@ function _renderStep6GearAndReview(body) {
       });
       wbBtns.append(rollBtn, avgBtn);
       balBar.append(wbBtns);
+    } else if (wb.level > 1 && bgState.rolledWealthCredits !== null) {
+      const wbBtns = document.createElement("div");
+      wbBtns.className = "row wrap";
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.id = "creatorStep6ResetLevelWealth";
+      resetBtn.textContent = "Use Level " + wb.level + " Default (" + wb.phbBase.toLocaleString() + " cr)";
+      resetBtn.addEventListener("click", () => {
+        bgState.rolledWealthCredits = null;
+        bgState.rolledWealthDice = [];
+        rerenderStep6();
+      });
+      wbBtns.append(resetBtn);
+      balBar.append(wbBtns);
     }
     gearSec.append(balBar);
     const wealthNote = document.createElement("p");
     wealthNote.id = "creatorWealthVariantNote";
     wealthNote.className = "muted creatorGearPackNote";
-    wealthNote.textContent = "Starting Wealth Variant replaces both class and background starting gear and credits (Player's Handbook Ch. 5).";
+    const baseWealthNote = wb.level > 1
+      ? ("Level " + wb.level + " Starting Wealth defaults to " + wb.phbBase.toLocaleString() + " cr (Player's Handbook Ch. 5) and replaces class and background starting gear.")
+      : "Starting Wealth Variant replaces both class and background starting gear and credits (Player's Handbook Ch. 5).";
+    wealthNote.textContent = wb.speciesBonus > 0
+      ? (baseWealthNote + " Includes +" + wb.speciesBonus.toLocaleString() + " cr species starting credit bonus.")
+      : baseWealthNote;
     gearSec.append(wealthNote);
 
     // Shopping Cart Summary
@@ -11158,6 +12837,102 @@ function _renderStep6GearAndReview(body) {
         cartBox.append(chip);
       }
       gearSec.append(cartBox);
+    }
+
+    // Starting Loadout & Container Pockets (mirrors Viewer Inventory M8p.43c)
+    if (gearRes.items.length) {
+      const loadoutSession = { equipped: gearRes.items };
+      const containerItems = gearRes.items.filter(c => c && c.id && c.stored !== true && containerCompartments(c).length > 0);
+      const loadoutSec = document.createElement("div");
+      loadoutSec.id = "creatorShopLoadout";
+      loadoutSec.className = "creatorPowerList";
+      const loadoutHdr = document.createElement("small");
+      loadoutHdr.className = "muted";
+      loadoutHdr.textContent = "Purchased Gear & Container Pockets (" + gearRes.items.length + " · " + carryRes.carried + " / " + carryRes.capacity + " lb):";
+      loadoutSec.append(loadoutHdr);
+
+      for (const it of gearRes.items) {
+        const comps = containerCompartments(it);
+        const reqEquip = comps.some(c => c.requiresEquipped);
+        const rule = _crFindEquipment(it.name) || it.customRule;
+        const totalWt = Math.round(((Number(rule?.weight) || 0) * Math.max(1, Number(it.quantity) || 1)) * 10) / 10;
+        const containerSummary = _crFormatContainerSummary(it, loadoutSession);
+        const inContainerLabel = _crFormatItemContainerLabel(it, loadoutSession);
+
+        const lRow = document.createElement("div");
+        lRow.className = "creatorShopRow";
+        lRow.dataset.loadoutItem = it.name;
+
+        const lMain = document.createElement("div");
+        lMain.className = "creatorShopMain";
+        const lTitle = document.createElement("strong");
+        lTitle.textContent = (it.quantity > 1 ? it.quantity + "× " : "") + it.name;
+        const lSub = document.createElement("small");
+        lSub.className = "muted";
+        const subParts = [];
+        if (totalWt > 0) subParts.push(totalWt + " lb");
+        if (it.stored === true) subParts.push("Stored off-person");
+        else if (it.equipped === true) subParts.push("Equipped");
+        if (containerSummary) subParts.push(containerSummary);
+        if (inContainerLabel) subParts.push(inContainerLabel);
+        lSub.textContent = subParts.join(" · ") || "On person (loose)";
+        lMain.append(lTitle, lSub);
+
+        const lControls = document.createElement("div");
+        lControls.className = "row wrap";
+
+        if (reqEquip && it.stored !== true) {
+          const eqBtn = document.createElement("button");
+          eqBtn.type = "button";
+          eqBtn.className = "pickerChip" + (it.equipped ? " is-selected" : "");
+          eqBtn.dataset.creatorEquipItem = it.name;
+          eqBtn.setAttribute("aria-pressed", String(it.equipped === true));
+          eqBtn.textContent = it.equipped ? "Unequip" : "Equip";
+          eqBtn.addEventListener("click", () => {
+            const st = gState.shopItemState[it.name] || (gState.shopItemState[it.name] = {});
+            st.equipped = !(it.equipped === true);
+            rerenderStep6();
+          });
+          lControls.append(eqBtn);
+        }
+
+        const otherContainers = containerItems.filter(c => c.id !== it.id);
+        if (it.stored !== true && (otherContainers.length > 0 || it.containerId)) {
+          const placeBtn = document.createElement("button");
+          placeBtn.type = "button";
+          placeBtn.className = "pickerChip" + (it.containerId ? " is-selected" : "");
+          placeBtn.dataset.creatorPlaceItem = it.name;
+          placeBtn.textContent = it.containerId ? "Change container" : "Place in container";
+          placeBtn.addEventListener("click", () => {
+            _openCreatorContainerPickerModal(_creatorDraft, it, loadoutSession, placeBtn, rerenderStep6);
+          });
+          lControls.append(placeBtn);
+        }
+
+        const storeBtn = document.createElement("button");
+        storeBtn.type = "button";
+        storeBtn.className = "pickerChip" + (it.stored === true ? " is-selected" : "");
+        storeBtn.dataset.creatorStoreItem = it.name;
+        storeBtn.setAttribute("aria-pressed", String(it.stored === true));
+        storeBtn.textContent = it.stored === true ? "Carry on-person" : "Store off-person";
+        storeBtn.addEventListener("click", () => {
+          const st = gState.shopItemState[it.name] || (gState.shopItemState[it.name] = {});
+          if (it.stored === true) {
+            st.stored = false;
+          } else {
+            st.stored = true;
+            st.equipped = false;
+            delete st.containerName;
+            delete st.pocketIndex;
+          }
+          rerenderStep6();
+        });
+        lControls.append(storeBtn);
+
+        lRow.append(lMain, lControls);
+        loadoutSec.append(lRow);
+      }
+      gearSec.append(loadoutSec);
     }
 
     // Shop Search & Category Filter Toolbar
@@ -11415,12 +13190,32 @@ function _renderStep6GearAndReview(body) {
     // Compact Summary Fact Grid
     const pSt = _ensurePowersDraft(_creatorDraft);
     const innate = creatorInnateBonusPowers(_creatorDraft);
-    const powerParts = [];
-    if (pSt.forcePowers.length) powerParts.push("Force (" + pSt.forcePowers.length + "): " + pSt.forcePowers.join(", "));
-    if (pSt.techPowers.length) powerParts.push("Tech (" + pSt.techPowers.length + "): " + pSt.techPowers.join(", "));
-    if (pSt.featPowers.length) powerParts.push("Bonus Feat: " + pSt.featPowers.join(", "));
+    const powerGroups = [];
+    if (pSt.forcePowers.length) powerGroups.push(["Force (" + pSt.forcePowers.length + ")", pSt.forcePowers]);
+    if (pSt.techPowers.length) powerGroups.push(["Tech (" + pSt.techPowers.length + ")", pSt.techPowers]);
+    if (pSt.featPowers.length) powerGroups.push(["Bonus Feat", pSt.featPowers]);
     const innNames = [...innate.force, ...innate.tech].map(x => x.name);
-    if (innNames.length) powerParts.push("Innate: " + innNames.join(", "));
+    if (innNames.length) powerGroups.push(["Innate", innNames]);
+    const powersSummaryVal = (() => {
+      if (!powerGroups.length) return "None";
+      const frag = document.createDocumentFragment();
+      powerGroups.forEach(([label, names], gIdx) => {
+        if (gIdx > 0) frag.append(document.createTextNode(" · "));
+        const lbl = document.createElement("span");
+        lbl.textContent = label.replace(/ /g, "\u00A0") + ": ";
+        frag.append(lbl);
+        names.forEach((name, nIdx) => {
+          if (nIdx > 0) frag.append(document.createTextNode(", "));
+          const tok = document.createElement("span");
+          tok.style.whiteSpace = "nowrap";
+          tok.style.display = "inline-block";
+          tok.style.maxWidth = "100%";
+          tok.textContent = String(name);
+          frag.append(tok);
+        });
+      });
+      return frag;
+    })();
 
     const optParts = [];
     if (pSt.fightingStyles.length) optParts.push("Style: " + pSt.fightingStyles.join(", "));
@@ -11430,7 +13225,8 @@ function _renderStep6GearAndReview(body) {
     if (pSt.classOptions.length) optParts.push("Customizations: " + pSt.classOptions.join(", "));
     if (pSt.skillExpertise.length) optParts.push("Expertise: " + pSt.skillExpertise.join(", "));
 
-    const profSkills = Object.entries(profile.baseTraining || {}).filter(([, v]) => v > 0).map(([k, v]) => v >= 2 ? (k + " (E)") : k);
+    const effTrain = effectiveTraining(profile, session);
+    const profSkills = Object.entries(effTrain || {}).filter(([, v]) => v > 0).map(([k, v]) => v >= 2 ? (k + " (E)") : v === 0.5 ? (k + " (½)") : k);
     const hdStr = Object.entries(session.hitDiceByDie || {}).map(([dk, cnt]) => cnt + dk).join(" + ") || ("1d" + profile.hitDie);
     const archList = (profile.classes || []).filter(c => c.archetype).map(c => c.archetype);
     const classFactVal = (profile.classes && profile.classes.length > 1)
@@ -11443,7 +13239,7 @@ function _renderStep6GearAndReview(body) {
       ["Class", classFactVal + (archList.length ? (" · " + archList.join(" / ")) : "")],
       ["Background & Feats", (profile.background || "None") + (featSummary ? (" · " + featSummary) : "") + (profile.asiPicksCount > 0 ? (" · " + profile.asiPicksCount + " ASI" + (profile.asiPicksCount > 1 ? "s" : "")) : "")],
       ["Trained Skills", profSkills.join(", ") || "None"],
-      ["Powers", powerParts.join(" · ") || "None"],
+      ["Powers", powersSummaryVal],
       ["Combat Options", optParts.join(" · ") || "None"],
       ["Starting Gear", session.equipped.length + " item" + (session.equipped.length === 1 ? "" : "s") + " · " + (session.credits || 0).toLocaleString() + " cr"],
       ["Carry & Encumbrance", carryRes.carried + " / " + carryRes.capacity + " lb (Push/Drag/Lift " + carryRes.maxLoad + " lb) · " + carryRes.statusLabel]
@@ -12242,8 +14038,7 @@ function _renderCreatorPrereqBar(body) {
   const draftOv = typeof normalizeIgnorePrerequisitesOverride === "function"
     ? normalizeIgnorePrerequisitesOverride(_creatorDraft?.ignorePrerequisites)
     : (typeof _creatorDraft?.ignorePrerequisites === "boolean" ? _creatorDraft.ignorePrerequisites : null);
-  const selectedKey = draftOv === true ? "true" : (draftOv === false ? "false" : "inherit");
-  const effectiveBypass = isCreatorPrerequisitesDisabled(_creatorDraft);
+  const isOverriding = draftOv !== null && draftOv !== globalIgnore;
 
   const lead = document.createElement("div");
   lead.className = "prereqOverrideLead";
@@ -12251,27 +14046,23 @@ function _renderCreatorPrereqBar(body) {
   lbl.id = "creatorPrereqLabel";
   lbl.className = "prereqOverrideLabel";
   lbl.textContent = "Prerequisites";
-  const status = document.createElement("span");
-  status.id = "creatorPrereqStatus";
-  status.className = "prereqOverrideStatus" + (effectiveBypass ? " is-bypassed" : " muted");
-  status.textContent = effectiveBypass ? "Bypassed" : "Enforce RAW";
-  lead.append(lbl, status);
+  lead.append(lbl);
 
   const grp = document.createElement("div");
   grp.className = "abilityModeToggle prereqOverrideToggle";
   grp.setAttribute("role", "group");
   grp.setAttribute("aria-labelledby", "creatorPrereqLabel");
+  const overrideVal = !globalIgnore;
   const opts = [
-    { key: "inherit", label: "Use global (" + (globalIgnore ? "Bypass" : "RAW") + ")", val: null },
-    { key: "true", label: "Bypass", val: true },
-    { key: "false", label: "Enforce RAW", val: false }
+    { key: "inherit", label: "Use global (" + (globalIgnore ? "Bypass" : "RAW") + ")", val: null, active: !isOverriding },
+    { key: overrideVal ? "true" : "false", label: globalIgnore ? "Enforce RAW" : "Bypass", val: overrideVal, active: isOverriding }
   ];
   for (const o of opts) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "abilityModeBtn" + (selectedKey === o.key ? " is-active" : "");
+    btn.className = "abilityModeBtn" + (o.active ? " is-active" : "");
     btn.dataset.creatorPrereq = o.key;
-    btn.setAttribute("aria-pressed", String(selectedKey === o.key));
+    btn.setAttribute("aria-pressed", String(o.active));
     btn.textContent = o.label;
     btn.addEventListener("click", () => {
       if (_creatorDraft.ignorePrerequisites === o.val) return;
@@ -12388,7 +14179,7 @@ function openCharacterCreator(trigger = null, opts = {}) {
   if (!dlg.open) dlg._trigger = trigger || document.activeElement || null;
   _renderCreatorModal();
   if (!dlg.open) dlg.showModal();
-  document.getElementById("creatorModalTitle")?.focus();
+  document.getElementById("creatorModalTitle")?.focus({ preventScroll: true });
   if (typeof SW5E_SPECIES_FLAVOR === "undefined") {
     loadLazyScript("catalogs/species-flavor.js").then(() => {
       if (dlg.open && _creatorDraft.step === 1 && typeof _syncCreatorStep1SpeciesFlavor === "function") {

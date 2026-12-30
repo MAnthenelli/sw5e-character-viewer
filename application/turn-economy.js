@@ -1564,6 +1564,70 @@ function spendActorPoolRerollPure(profile, session, ruleOrId, opts = {}) {
   };
 }
 
+function _renderPoolRerollSection(parent, opts = {}) {
+  const rules = Array.isArray(opts.rules) ? opts.rules : [];
+  if (!rules.length) return null;
+  const {
+    id = "",
+    prefix = "modal",
+    profile = null,
+    session = null,
+    statusText = "",
+    allowMutation = true,
+    onSpend = null
+  } = opts;
+  const mk = (p, tag, cls, txt = "") => {
+    const n = appendText(p, tag, txt);
+    if (cls) n.className = cls;
+    return n;
+  };
+  const sec = mk(parent, "section", "weaponRiderSection");
+  if (id) sec.id = id;
+  sec.setAttribute("aria-label", "Post-roll reroll options");
+  const grp = mk(sec, "div", "weaponRiderGroup");
+  grp.dataset.riderGroup = "poolRerolls";
+  mk(grp, "div", "weaponRiderSubhead", "Post-Roll Rerolls");
+  const listEl = mk(grp, "div", "weaponRiderList");
+  for (const rule of rules) {
+    const row = mk(listEl, "div", "weaponRiderRow");
+    row.dataset[prefix + "PoolRerollId"] = rule.id;
+    row.dataset[prefix + "PoolId"] = rule.poolId;
+    const main = mk(row, "div", "weaponRiderMain");
+    const head = mk(main, "div", "weaponRiderHead");
+    const srcObj = rule.sourceObj || rule.source || { kind: "feat", name: rule.name };
+    const titleEl = createRuleLink(rule.name, srcObj, { profile, session });
+    if (titleEl && titleEl.classList) titleEl.classList.add("weaponRiderTitle");
+    head.append(titleEl);
+    const remText = rule.max > 0 ? `${rule.remaining}/${rule.max} left` : `${rule.remaining} left`;
+    const costChip = mk(head, "span", "weaponRiderCost", remText);
+    costChip.dataset[prefix + "PoolRemaining"] = rule.poolId;
+    const sumParts = [];
+    if (rule.blocked && rule.blockedReason) sumParts.push(rule.blockedReason);
+    else if (rule.condition) sumParts.push(typeof formatModalTriggerLine === "function" ? formatModalTriggerLine(rule.condition) : rule.condition);
+    if (sumParts.length) mk(main, "div", "weaponRiderSummary", sumParts.join(" \u00b7 "));
+    const actWrap = mk(row, "div", "weaponRiderActions");
+    const spendBtn = mk(actWrap, "button", "weaponRiderActionBtn", rule.buttonLabel);
+    spendBtn.type = "button";
+    spendBtn.dataset[prefix + "SpendPoolReroll"] = rule.poolId;
+    if (rule.blocked || !rule.available || !allowMutation) {
+      spendBtn.disabled = true;
+      spendBtn.setAttribute("aria-label", `${rule.buttonLabel} (${rule.blockedReason || "Unavailable"})`);
+    } else {
+      spendBtn.setAttribute("aria-label", `${rule.buttonLabel} (${remText})`);
+      spendBtn.addEventListener("click", () => {
+        if (typeof onSpend === "function") onSpend(rule);
+      });
+    }
+  }
+  if (statusText) {
+    const cueEl = mk(grp, "small", "actionGroupOptionCue muted", statusText);
+    cueEl.dataset[prefix + "PoolRerollStatus"] = "true";
+    cueEl.setAttribute("role", "status");
+    cueEl.setAttribute("aria-live", "polite");
+  }
+  return sec;
+}
+
 function projectInitiativeRollMath(profile, session, opts = {}) {
   const sess = session && typeof session === "object" ? session : {};
   const isSb = Boolean(profile?.isStatblock || (typeof isStatblockProfile === "function" && profile && isStatblockProfile(profile)));

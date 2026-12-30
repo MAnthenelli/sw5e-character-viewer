@@ -8683,6 +8683,7 @@ function resolveSaveModalContext(profile, session = null, ability = "", opts = {
  const saveMods = [], rollFloors = [], rerollRules = [], seenSM = new Set(), seenRF = new Set(), seenRR = new Set();
  const pushReroll = (rr, parentEff, srcObj, fallbackName) => {
  if (!rr || (rr.scope !== "save" && rr.scope !== "d20") || !matchesAbility(rr.abilities)) return;
+ if (rr.rerollKind === "poolReroll" && typeof resolveActorPoolRerollRules === "function") return;
  const condTxt = rr.condition ? _interp(rr.condition, profile, sess, _effectInterpOpts(parentEff)).trim() : "";
  const featureName = rr.featureName || rr.traitName || fallbackName;
  const k = (rr.trigger || "") + "|" + (rr.rerollKind || "") + "|" + normalizeName(condTxt) + "|" + normalizeName(featureName);
@@ -8810,7 +8811,8 @@ function resolveSaveModalContext(profile, session = null, ability = "", opts = {
  if (!showRouted && cn.handledBy === "saveModal") continue;
  contextualNotes.push({ id: "saveNote:" + _slugifyRuleId(cn.title || cn.source) + ":" + contextualNotes.length, title: cn.title, text: cn.text, pillLabel: cn.pillLabel || "", tone: cn.pillTone || "", abilities: Array.isArray(cn.abilities) ? cn.abilities.slice() : (cn.abilities || (cn.ability ? [cn.ability] : "all")), handledBy: cn.handledBy || "", source: _cloneSource(cn.sourceObj, cn.source) });
  }
- return { ability: canonAbility, abilityShort, baseTotal, baseBonusDice, baseBonusDieEntries, displayTotal, baseFormula, isProficient, manualMod, isConcentration, hasActiveConcentration, activeConcentrations, concentrationDc, dc, canReact: canReactNow, inspiration, saveMods: smOut, concentrationMods: smOut.filter(m => m.isConcentrationOnly), rollFloors, rerollRules, preRollTriggers, postRollTriggers, autoSucceedTriggers, reactionTriggers, contextualNotes };
+ const poolRerollRules = typeof resolveActorPoolRerollRules === "function" ? resolveActorPoolRerollRules(profile, sess, "save") : [];
+ return { ability: canonAbility, abilityShort, baseTotal, baseBonusDice, baseBonusDieEntries, displayTotal, baseFormula, isProficient, manualMod, isConcentration, hasActiveConcentration, activeConcentrations, concentrationDc, dc, canReact: canReactNow, inspiration, saveMods: smOut, concentrationMods: smOut.filter(m => m.isConcentrationOnly), rollFloors, rerollRules, poolRerollRules, preRollTriggers, postRollTriggers, autoSucceedTriggers, reactionTriggers, contextualNotes };
 }
 function resolveSaveEvasionMitigation(profile, session = null, ability = "") {
  if (!profile || typeof profile !== "object") return null;

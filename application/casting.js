@@ -2794,6 +2794,7 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
   activeStep = "resolved";
  }
  const preCastChoices = [];
+ let hasAttackRoll = false;
  if (power && typeof power === "object") {
  const cStats = optsIn.casting || (profile ? castingStats(profile, session) : null);
  const castOpts = Array.isArray(optsIn.opts)
@@ -2850,7 +2851,7 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  ) {
  preCastChoices.push("allyTarget");
  }
- const hasAttackRoll = Boolean(baseStats && ((baseStats.toHit !== null && baseStats.toHit !== undefined) || baseStats.deliveryKind === "attack" || baseStats.isWeaponAttackPower));
+ hasAttackRoll = Boolean(baseStats && baseStats.delivery !== "Automatic Hit" && ((baseStats.toHit !== null && baseStats.toHit !== undefined) || baseStats.deliveryKind === "attack" || baseStats.isWeaponAttackPower));
  if (hasAttackRoll && canSpendInspiration(profile, session)) preCastChoices.push("inspiration");
  const attackCrbs = hasAttackRoll ? (resolveConsumableRollBonuses(profile, session, { domain: "attack" })?.eligible || []) : [];
  if (attackCrbs.length > 0) preCastChoices.push("consumableRollBonus");
@@ -2968,6 +2969,7 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  activeStep,
  hasRole,
  isSavePower,
+ hasAttackRoll,
  preCastChoices,
  hasPreCastChoices,
  canAutoSkipConfigure,

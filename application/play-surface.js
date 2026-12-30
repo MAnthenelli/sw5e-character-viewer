@@ -6537,6 +6537,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
   showAdjustDetails: false,
   outcome: "",
   closingConfirmed: false,
+  poolRerollStatus: "",
+  spentPoolRerolls: [],
   undoCount: 0,
   undoStack: []
  };
@@ -6855,6 +6857,9 @@ function openSaveRollModalImpl(ability, opts = {}) {
    flowState.committedConsumableBonuses = Array.isArray(popped.prevCommittedConsumableBonuses) ? popped.prevCommittedConsumableBonuses : [];
   } else if (popped.kind === "concentration") {
    flowState.droppedConcentrationNames = [];
+  } else if (popped.kind === "poolReroll") {
+   flowState.poolRerollStatus = popped.prevStatus || "";
+   if (Array.isArray(popped.prevSpentPoolRerolls)) flowState.spentPoolRerolls = popped.prevSpentPoolRerolls;
   }
  };
 
@@ -6886,6 +6891,9 @@ function openSaveRollModalImpl(ability, opts = {}) {
     label: cb.label || cb.effectName,
     detail: "Consumed (" + (cb.bonusDisplay || "") + ")" + (cb.endedConcentration ? " \u00b7 Concentration ended" : "")
    });
+  }
+  for (const sp of flowState.spentPoolRerolls) {
+   out.push({ kind: "poolReroll", label: sp.label, detail: sp.detail });
   }
   if (flowState.autoSucceedApplied) {
    out.push({ kind: "override", label: "Save override", detail: flowState.isConcentration ? "Auto-succeeded — Concentration kept" : "Auto-succeeded" });
@@ -6983,6 +6991,24 @@ function openSaveRollModalImpl(ability, opts = {}) {
  if (initProj?.autoSkipPrepare && !opts.forcePrepare) {
   flowState.step = "outcome";
  }
+
+ const executeSavePoolReroll = (rule, pNow) => {
+  if (!allowMutation) return;
+  let spendRes = null;
+  const unitLabel = _teSingularPoolUnit(rule.poolName);
+  mutateSurface("Spend " + rule.costAmount + " " + unitLabel + " (" + modalTitle + ")", (next, prof) => {
+   spendRes = spendActorPoolRerollPure(prof || pNow, next, rule, { domain: "save", mutateInPlace: true });
+  });
+  if (spendRes && spendRes.ok) {
+   const prevStatus = flowState.poolRerollStatus;
+   const prevSpentPoolRerolls = flowState.spentPoolRerolls.slice();
+   flowState.poolRerollStatus = spendRes.message;
+   flowState.spentPoolRerolls.push({ label: rule.name, detail: spendRes.message });
+   flowState.undoCount += 1;
+   flowState.undoStack.push({ kind: "poolReroll", step: flowState.step, prevStatus, prevSpentPoolRerolls });
+   renderStep();
+  }
+ };
 
  const renderStep = () => {
   const actor = getLiveActor();
@@ -7299,6 +7325,10 @@ function openSaveRollModalImpl(ability, opts = {}) {
     mk(summaryBar, "span", "weaponRiderStatePill is-included", labelTxt);
    }
 
+   const savePoolRerolls = Array.isArray(ctx?.poolRerollRules)
+    ? ctx.poolRerollRules
+    : resolveActorPoolRerollRules(pNow, sNow, "save");
+
    const outSection = mk(pane, "div", "weaponOutcomeSection");
    mk(outSection, "span", "weaponModeLabel", "Saving throw result");
    const outGroup = mk(outSection, "div", "weaponOutcomeGroup");
@@ -7317,7 +7347,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
       const hasUsableAuto = (ctx?.autoSucceedTriggers || []).some(t => t.canAfford && (!t.requiresReaction || t.canReact));
       const hasUsablePost = (ctx?.postRollTriggers || []).some(t => t.canAfford && (!t.requiresReaction || t.canReact));
       const hasUsableFailRx = (ctx?.reactionTriggers || []).some(t => !t.autoSucceedSave && (!t.isPreRoll || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onFailedSave"))) && t.canAfford && t.canReact);
-      const hasRecovery = Boolean(hasUsableAuto || hasUsablePost || hasUsableFailRx || (ctx?.rerollRules?.length || 0) > 0);
+      const hasUsablePoolReroll = savePoolRerolls.some(r => r.available && !r.blocked);
+      const hasRecovery = Boolean(hasUsableAuto || hasUsablePost || hasUsableFailRx || hasUsablePoolReroll || (ctx?.rerollRules?.length || 0) > 0);
       if (liveConcs.length > 0 && !hasRecovery) {
        dropConcentrationAtomic(liveActor.profile, liveActor.session, liveConcs);
       }
@@ -7326,6 +7357,17 @@ function openSaveRollModalImpl(ability, opts = {}) {
      renderStep();
     });
    }
+
+   _renderPoolRerollSection(pane, {
+    id: "saveRollPoolRerolls",
+    prefix: "save",
+    rules: savePoolRerolls,
+    profile: pNow,
+    session: sNow,
+    statusText: flowState.poolRerollStatus,
+    allowMutation,
+    onSpend: rule => executeSavePoolReroll(rule, pNow)
+   });
 
    const postWrap = mk(pane, "section", "weaponRiderSection");
    postWrap.id = "saveRollPostTriggers";
@@ -7536,7 +7578,27 @@ function openSaveRollModalImpl(ability, opts = {}) {
 
    const postList = ctx?.postRollTriggers || [];
    const renderedTrigNames = new Set([...autoList, ...postList].map(t => _normKey(t?.name)).filter(Boolean));
-   const rerolls = (ctx?.rerollRules || []).filter(rr => !renderedTrigNames.has(_normKey(rr?.featureName)));
+   const saveResultPoolRerolls = Array.isArray(ctx?.poolRerollRules)
+    ? ctx.poolRerollRules
+    : (typeof resolveActorPoolRerollRules === "function" ? resolveActorPoolRerollRules(pNow, sNow, "save") : []);
+   for (const pr of saveResultPoolRerolls) {
+    renderedGrantNames.add(_normKey(pr?.name));
+    renderedTrigNames.add(_normKey(pr?.name));
+   }
+   const rerolls = (ctx?.rerollRules || []).filter(rr => rr?.rerollKind !== "poolReroll" && !renderedTrigNames.has(_normKey(rr?.featureName)));
+   if (saveResultPoolRerolls.length > 0) {
+    renderedAny = true;
+    _renderPoolRerollSection(postWrap, {
+     id: "saveRollResultPoolRerolls",
+     prefix: "save",
+     rules: saveResultPoolRerolls,
+     profile: pNow,
+     session: sNow,
+     statusText: flowState.poolRerollStatus,
+     allowMutation,
+     onSpend: rule => executeSavePoolReroll(rule, pNow)
+    });
+   }
    if (postList.length > 0 || rerolls.length > 0) {
     renderedAny = true;
     const grp = mk(postWrap, "div", "weaponRiderGroup");
@@ -7675,6 +7737,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
    flowState.droppedConcentrationNames = [];
    flowState.showAdjustDetails = false;
    flowState.closingConfirmed = false;
+   flowState.poolRerollStatus = "";
+   flowState.spentPoolRerolls = [];
    flowState.undoCount = 0;
    flowState.undoStack = [];
    renderStep();
@@ -7860,6 +7924,7 @@ function openCheckRollModalImpl(target, opts = {}) {
   contestedOutcome: "",
   contestedCommitted: false,
   contestedResult: null,
+  poolRerollStatus: "",
   undoCount: 0,
   undoStack: []
  };
@@ -8673,6 +8738,8 @@ function openCheckRollModalImpl(target, opts = {}) {
   if (popped.kind === "postTrigger" && popped.id) {
    flowState.appliedPostTriggerIds.delete(popped.id);
    if (Array.isArray(popped.prevPostLabels)) flowState.appliedPostTriggerLabels = popped.prevPostLabels;
+  } else if (popped.kind === "poolReroll") {
+   flowState.poolRerollStatus = popped.prevStatus || "";
   } else if (popped.kind === "contestedOutcome") {
    flowState.contestedCommitted = false;
    flowState.contestedOutcome = "";
@@ -9231,6 +9298,43 @@ function openCheckRollModalImpl(target, opts = {}) {
 
    mk(pane, "p", "muted weaponResultHint", "Choose Succeeded or Failed to apply the contested check result.");
 
+   const contestedPoolRerolls = typeof resolveActorPoolRerollRules === "function"
+    ? resolveActorPoolRerollRules(pNow, sNow, "check")
+    : [];
+   _renderPoolRerollSection(pane, {
+    id: "checkRollContestedPoolRerolls",
+    prefix: "check",
+    rules: contestedPoolRerolls,
+    profile: pNow,
+    session: sNow,
+    statusText: flowState.poolRerollStatus,
+    allowMutation,
+    onSpend: rule => {
+     if (!allowMutation) return;
+     let spendRes = null;
+     const unitLabel = typeof _teSingularPoolUnit === "function" ? _teSingularPoolUnit(rule.poolName) : "Use";
+     mutateSurface("Spend " + rule.costAmount + " " + unitLabel + " (" + modalTitle + ")", (next, prof) => {
+      spendRes = spendActorPoolRerollPure(prof || pNow, next, rule, { domain: "check", mutateInPlace: true });
+     });
+     if (spendRes && spendRes.ok) {
+      flowState.undoCount += 1;
+      flowState.undoStack.push({ kind: "poolReroll", undoSteps: 1, prevStatus: flowState.poolRerollStatus });
+      flowState.poolRerollStatus = spendRes.message;
+      renderStep();
+     }
+    }
+   });
+
+   if (canUndoSurface && flowState.undoCount > 0) {
+    const undoBtn = mk(actions, "button", "", "Undo");
+    undoBtn.type = "button";
+    undoBtn.id = "checkRollUndoBtn";
+    undoBtn.addEventListener("click", () => {
+     popUndoEntry();
+     renderStep();
+    });
+   }
+
    const cancelBtn = mk(actions, "button", "", "Cancel");
    cancelBtn.type = "button";
    cancelBtn.addEventListener("click", () => dialog.close());
@@ -9407,6 +9511,7 @@ function openCheckRollModalImpl(target, opts = {}) {
     flowState.committedInspiration = false;
     flowState.appliedPostTriggerIds.clear();
     flowState.appliedPostTriggerLabels = [];
+    flowState.poolRerollStatus = "";
     flowState.undoCount = 0;
     flowState.undoStack = [];
     renderStep();
@@ -9463,6 +9568,33 @@ function openCheckRollModalImpl(target, opts = {}) {
    });
   }
 
+  const checkPoolRerolls = typeof resolveActorPoolRerollRules === "function"
+   ? resolveActorPoolRerollRules(pNow, sNow, "check")
+   : [];
+  _renderPoolRerollSection(pane, {
+   id: "checkRollPoolRerolls",
+   prefix: "check",
+   rules: checkPoolRerolls,
+   profile: pNow,
+   session: sNow,
+   statusText: flowState.poolRerollStatus,
+   allowMutation,
+   onSpend: rule => {
+    if (!allowMutation) return;
+    let spendRes = null;
+    const unitLabel = typeof _teSingularPoolUnit === "function" ? _teSingularPoolUnit(rule.poolName) : "Use";
+    mutateSurface("Spend " + rule.costAmount + " " + unitLabel + " (" + modalTitle + ")", (next, prof) => {
+     spendRes = spendActorPoolRerollPure(prof || pNow, next, rule, { domain: "check", mutateInPlace: true });
+    });
+    if (spendRes && spendRes.ok) {
+     flowState.undoCount += 1;
+     flowState.undoStack.push({ kind: "poolReroll", undoSteps: 1, prevStatus: flowState.poolRerollStatus });
+     flowState.poolRerollStatus = spendRes.message;
+     renderStep();
+    }
+   }
+  });
+
   const postWrap = mk(pane, "section", "weaponRiderSection");
   postWrap.id = "checkRollPostTriggers";
   postWrap.setAttribute("aria-label", "Post-roll check triggers");
@@ -9492,8 +9624,11 @@ function openCheckRollModalImpl(target, opts = {}) {
    let renderedAny = false;
    const postList = ctx?.postRollTriggers || [];
    const _normKey = s => (typeof normalizeName === "function" ? normalizeName(s || "") : String(s || "").trim().toLowerCase());
-   const renderedTrigNames = new Set(postList.map(t => _normKey(t?.name)).filter(Boolean));
-   const rerolls = (ctx?.rerollRules || []).filter(rr => !renderedTrigNames.has(_normKey(rr?.featureName)));
+   const renderedTrigNames = new Set([
+    ...postList.map(t => _normKey(t?.name)),
+    ...checkPoolRerolls.map(r => _normKey(r?.name))
+   ].filter(Boolean));
+   const rerolls = (ctx?.rerollRules || []).filter(rr => rr?.rerollKind !== "poolReroll" && !renderedTrigNames.has(_normKey(rr?.featureName)));
    if (postList.length > 0 || rerolls.length > 0) {
     renderedAny = true;
     const grp = mk(postWrap, "div", "weaponRiderGroup");
@@ -9574,6 +9709,7 @@ function openCheckRollModalImpl(target, opts = {}) {
    flowState.committedTurnSlot = false;
    flowState.appliedPostTriggerIds.clear();
    flowState.appliedPostTriggerLabels = [];
+   flowState.poolRerollStatus = "";
    flowState.undoCount = 0;
    flowState.undoStack = [];
    renderStep();
@@ -11339,6 +11475,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
  }
  const st = castDraft.weaponFlow;
  if (!(st.postRollAdjustKeys instanceof Set)) st.postRollAdjustKeys = new Set();
+ if (typeof st.poolRerollStatus !== "string") st.poolRerollStatus = "";
  if (!(st.activeDamageGrantKeys instanceof Set)) st.activeDamageGrantKeys = new Set();
  if (!(st.selectedPostRollKeys instanceof Set)) st.selectedPostRollKeys = new Set();
  if (!(st.appliedPostRollKeys instanceof Set)) st.appliedPostRollKeys = new Set();
@@ -11498,7 +11635,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      if (adapter.undo) { adapter.undo(); pops += 1; }
      break;
     }
-    if (top?.kind === "postRollAdjust" || top?.kind === "postRoll" || top?.step === "result" || top?.step === "postHitDamage" || top?.step === "riderSaves") {
+    if (top?.kind === "postRollAdjust" || top?.kind === "poolReroll" || top?.kind === "postRoll" || top?.step === "result" || top?.step === "postHitDamage" || top?.step === "riderSaves") {
      st.undoStack.pop();
      if (adapter.undo) { adapter.undo(); pops += 1; }
     } else break;
@@ -11509,6 +11646,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     _copyFollowUpFlowState(st, refRes.flowState);
    }
    st.onHitSaveOutcome = "";
+   st.poolRerollStatus = "";
    st.selectedDamageRiders.clear();
    st.undoCount = st.undoStack.length;
    castDraft.stage = "resolved";
@@ -11613,6 +11751,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    st.selectedDcFormulas = {};
    st.riderSaveOutcomes = {};
    st.postRollAdjustKeys.clear();
+   st.poolRerollStatus = "";
    st.appliedPostRollKeys.clear();
    st.selectedPostRollKeys.clear();
    st.selectedDamageRiders.clear();
@@ -11643,6 +11782,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   st.onHitSaveOutcome = "";
   st.undoCount = st.undoStack.length;
   st.postRollAdjustKeys.clear();
+  st.poolRerollStatus = "";
   st.appliedPostRollKeys.clear();
   st.selectedPostRollKeys.clear();
   st.selectedDamageRiders.clear();
@@ -11944,6 +12084,8 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     }
    } else if (top?.kind === "postRollAdjust" && top.key && !st.undoStack.some(u => u.kind === "postRollAdjust" && u.key === top.key)) {
     st.postRollAdjustKeys.delete(top.key);
+   } else if (top?.kind === "poolReroll") {
+    st.poolRerollStatus = top.prevStatus || "";
    } else if ((top?.kind === "hitOngoing" || top?.kind === "untoggleOngoing") && st.castResult) {
     st.castResult.appliedEffectId = null;
    }
@@ -11958,6 +12100,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     st.outcome = "";
     st.committedPreAttackKeys.clear();
     st.postRollAdjustKeys.clear();
+    st.poolRerollStatus = "";
     st.appliedPostRollKeys.clear();
     st.selectedPostRollKeys.clear();
     st.selectedDamageRiders.clear();
@@ -12845,6 +12988,44 @@ function renderWeaponAttackCastFlowImpl(ctx) {
        st.undoCount = st.undoStack.length;
       }
       rerender();
+     }
+    });
+   }
+  }
+
+  if ((wf.weaponFlow?.rollsAttack || wf.weaponFlow?.isSpecialMeleeMode) && typeof resolveActorPoolRerollRules === "function" && typeof _renderPoolRerollSection === "function") {
+   const liveActor = adapter.getActor() || { profile, session };
+   const castWeaponDomain = wf.weaponFlow?.isSpecialMeleeMode ? "check" : "attack";
+   const castWeaponPoolRerolls = resolveActorPoolRerollRules(liveActor.profile, liveActor.session, castWeaponDomain);
+   if (castWeaponPoolRerolls.length > 0) {
+    _renderPoolRerollSection(pane, {
+     id: "castWeaponPoolRerolls",
+     prefix: "castWeapon",
+     profile: liveActor.profile,
+     session: liveActor.session,
+     rules: castWeaponPoolRerolls,
+     statusText: st.poolRerollStatus || "",
+     allowMutation: typeof adapter.update === "function",
+     onSpend: rule => {
+      if (typeof adapter.update !== "function") return;
+      if (typeof beginWeaponAttackStepCommitPure === "function") {
+       beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "outcome", { mutateInPlace: true });
+      }
+      let spendRes = null;
+      const unitLabel = typeof _teSingularPoolUnit === "function" ? _teSingularPoolUnit(rule.poolName) : "Use";
+      adapter.update("Spend " + rule.costAmount + " " + unitLabel + " (" + power.name + ")", (next, prof) => {
+       spendRes = spendActorPoolRerollPure(prof || liveActor.profile, next, rule, { domain: castWeaponDomain, mutateInPlace: true });
+      }, { spendTurnSlot: false });
+      if (spendRes && spendRes.ok) {
+       if (typeof recordWeaponAttackStepMutationPure === "function") {
+        recordWeaponAttackStepMutationPure(st.txState, "outcome", { mutateInPlace: true });
+       }
+       const prevStatus = st.poolRerollStatus || "";
+       st.undoStack.push({ kind: "poolReroll", step: "outcome", prevStatus });
+       st.undoCount = st.undoStack.length;
+       st.poolRerollStatus = spendRes.message;
+       rerender();
+      }
      }
     });
    }
@@ -15028,6 +15209,7 @@ flowState.useHelpAdvantage=false;
 flowState.stagedConsumableBonusIds=new Set();
 flowState.committedConsumableBonuses=[];
 flowState.onHitSaveOutcome="";
+flowState.poolRerollStatus="";
 flowState.closingConfirmed=false;
 flowState.selectedDamageRiders=new Map();
 flowState.damageRiderOptions=new Map();
@@ -15064,7 +15246,7 @@ flowState.undoCount=Math.max(0,flowState.undoCount - 1);
 pops += 1;
 break;
 }
-if (top?.kind==="postRollAdjust"||top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.kind==="damageRider"||top?.step==="result") {
+if (top?.kind==="postRollAdjust"||top?.kind==="poolReroll"||top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.kind==="damageRider"||top?.step==="result") {
 popOneUndo();
 flowState.undoStack.pop();
 flowState.undoCount=Math.max(0,flowState.undoCount - 1);
@@ -15074,6 +15256,7 @@ pops += 1;
 const refRes=refundWeaponAttackFollowUpPure(flowState);
 if (refRes.ok&&refRes.flowState) _copyFollowUpFlowState(flowState,refRes.flowState);
 flowState.onHitSaveOutcome="";
+flowState.poolRerollStatus="";
 flowState.selectedDamageRiders.clear();
 return pops;
 }
@@ -15173,6 +15356,7 @@ flowState.useHelpAdvantage=false;
 flowState.committedConsumableBonuses=[];
 if (Array.isArray(restoredStagedCrbIds)) flowState.stagedConsumableBonusIds=new Set(restoredStagedCrbIds);
 flowState.onHitSaveOutcome="";
+flowState.poolRerollStatus="";
 flowState.selectedDamageRiders.clear();
 flowState.selectedDiceTradeoffs={};
 flowState.selectedSaveAbilities={};
@@ -15208,6 +15392,7 @@ flowState.useHelpAdvantage=false;
 flowState.committedConsumableBonuses=[];
 if (Array.isArray(restoredStagedCrbIds)) flowState.stagedConsumableBonusIds=new Set(restoredStagedCrbIds);
 flowState.onHitSaveOutcome="";
+flowState.poolRerollStatus="";
 flowState.selectedDamageRiders.clear();
 flowState.selectedDiceTradeoffs={};
 flowState.selectedSaveAbilities={};
@@ -16387,6 +16572,38 @@ renderStep();
 }
 }
 
+if ((flow.rollsAttack||flow.isSpecialMeleeMode)&&typeof resolveActorPoolRerollRules==="function"&&typeof _renderPoolRerollSection==="function") {
+const poolRerollDomain=flow.isSpecialMeleeMode?"check":"attack";
+const outcomePoolRerolls=resolveActorPoolRerollRules(pNow,sNow,poolRerollDomain);
+if (outcomePoolRerolls.length > 0) {
+_renderPoolRerollSection(pane,{
+id:"weaponAttackPoolRerolls",
+prefix:"weaponAttack",
+profile:pNow,
+session:sNow,
+rules:outcomePoolRerolls,
+statusText:flowState.poolRerollStatus||"",
+allowMutation:true,
+onSpend:rule=>{
+if (typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(getLiveActor().session,txState,"outcome",{ mutateInPlace:true });
+let spendRes=null;
+const unitLabel=typeof _teSingularPoolUnit==="function"?_teSingularPoolUnit(rule.poolName):"Use";
+mutateSurface("Spend " + rule.costAmount + " " + unitLabel + " (" + weaponName + ")",(next,prof)=>{
+spendRes=spendActorPoolRerollPure(prof||pNow,next,rule,{ domain:poolRerollDomain,mutateInPlace:true });
+});
+if (spendRes&&spendRes.ok) {
+if (typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"outcome",{ mutateInPlace:true });
+const prevStatus=flowState.poolRerollStatus||"";
+flowState.undoCount += 1;
+flowState.undoStack.push({ kind:"poolReroll",step:"outcome",prevStatus });
+flowState.poolRerollStatus=spendRes.message;
+renderStep();
+}
+}
+});
+}
+}
+
 const smC=!flowState.committed&&flow.skipPrepareStep&&!flow.isSpecialMeleeMode?(flow.modeChoices||[]).filter(m=>m?.kind==="specialMelee"):[];
 if (smC.length) { const b=mk(pane,"div","weaponQuickToggles row wrap"); b.dataset.specialMeleeShortcuts="true"; for (const c of smC) { const x=mk(b,"button","swPropChip",c.label); x.type="button"; x.dataset.specialMeleeShortcut=c.id; x.onclick=()=>{ flowState.selectedModeKey=c.key; flowState.step="prepare"; flowState.outcome=""; flowState.activeDamageGrantKeys.clear(); flowState.useHelpAdvantage=false; renderStep(); }; } }
 
@@ -16450,11 +16667,13 @@ return;
 }
 if (popped?.kind==="postRollAdjust"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRollAdjust"&&u.key===popped.key)) {
 flowState.postRollAdjustKeys.delete(popped.key);
+} else if (popped?.kind==="poolReroll") {
+flowState.poolRerollStatus=popped.prevStatus||"";
 }
 if (popped?.kind==="commit"||(!popped&&flowState.undoCount===0)) {
 if (typeof rollbackWeaponAttackToStepPure==="function") rollbackWeaponAttackToStepPure(getLiveActor().session,txState,"prepare",{ mutateInPlace:true });
 transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
-flowState.undoCount=0; flowState.undoStack=[];
+flowState.undoCount=0; flowState.undoStack=[]; flowState.poolRerollStatus="";
 }
 renderStep();
 });
@@ -17506,11 +17725,13 @@ else if ((popped.action==="remove"||popped.action==="adjust")&&popped.prevEntry)
 }
 } else if (popped?.kind==="postRollAdjust"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRollAdjust"&&u.key===popped.key)) {
 flowState.postRollAdjustKeys.delete(popped.key);
+} else if (popped?.kind==="poolReroll") {
+flowState.poolRerollStatus=popped.prevStatus||"";
 }
 if (popped?.kind==="commit"||(!popped&&flowState.undoCount===0)) {
 if (typeof rollbackWeaponAttackToStepPure==="function") rollbackWeaponAttackToStepPure(getLiveActor().session,txState,"prepare",{ mutateInPlace:true });
 transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
-flowState.undoCount=0; flowState.undoStack=[]; flowState.selectedActionUpgradeDamageType=""; flowState.onHitSaveOutcome=""; flowState.selectedDamageRiders.clear(); flowState.committedConsumableBonuses=[];
+flowState.undoCount=0; flowState.undoStack=[]; flowState.selectedActionUpgradeDamageType=""; flowState.onHitSaveOutcome=""; flowState.poolRerollStatus=""; flowState.selectedDamageRiders.clear(); flowState.committedConsumableBonuses=[];
 if (Array.isArray(popped?.prevStagedCrbIds)) flowState.stagedConsumableBonusIds=new Set(popped.prevStagedCrbIds);
 } else if (flowState.undoCount===0) flowState.postRiderSpent=false;
 renderStep();
@@ -17521,6 +17742,7 @@ const againBtn=appendText(actions,"button","Attack again"); againBtn.type="butto
 againBtn.addEventListener("click",()=>{
 resetWeaponAttackModalFlowStateForRepeat(flowState);
 flowState.onHitSaveOutcome="";
+flowState.poolRerollStatus="";
 flowState.closingConfirmed=false;
 flowState.selectedDamageRiders.clear();
 flowState.stagedConsumableBonusIds.clear();
@@ -20969,6 +21191,7 @@ function renderCastChooserImpl() {
  const selectedDamageRiders = new Map();
  const damageRiderOptions = new Map();
  const damageRiderUndoStack = [];
+ let castPoolRerollStatus = "";
  const refundAllCastDamageRiders = () => {
   let pops = 0;
   while (damageRiderUndoStack.length > 0) {
@@ -20977,6 +21200,7 @@ function renderCastChooserImpl() {
   }
   if (pops > 0 && adapter.onAfterUndo) adapter.onAfterUndo();
   selectedDamageRiders.clear();
+  castPoolRerollStatus = "";
   return pops;
  };
  const resolveCastDamageRiders = (liveActor, dmgComps, delivery = "attack") => {
@@ -21068,7 +21292,9 @@ function renderCastChooserImpl() {
      const popped = damageRiderUndoStack.pop();
      adapter.undo();
      if (adapter.onAfterUndo) adapter.onAfterUndo();
-     if (popped?.key) {
+     if (popped?.kind === "poolReroll") {
+      castPoolRerollStatus = popped.prevStatus || "";
+     } else if (popped?.key) {
       if (popped.action === "include") selectedDamageRiders.delete(popped.key);
       else if ((popped.action === "remove" || popped.action === "adjust") && popped.prevEntry) {
        selectedDamageRiders.set(popped.key, popped.prevEntry);
@@ -21597,6 +21823,34 @@ function renderCastChooserImpl() {
     }
    });
    if (outcomeEl) banner.appendChild(outcomeEl);
+  }
+  const castHasAttackRoll = Boolean(postStats && postStats.delivery !== "Automatic Hit" && ((postStats.toHit !== null && postStats.toHit !== undefined) || postStats.deliveryKind === "attack"));
+  if (castHasAttackRoll && typeof resolveActorPoolRerollRules === "function" && typeof _renderPoolRerollSection === "function") {
+   const castAttackPoolRerolls = resolveActorPoolRerollRules(liveActor.profile, liveActor.session, "castAttack");
+   if (castAttackPoolRerolls.length > 0) {
+    _renderPoolRerollSection(banner, {
+     id: "castAttackPoolRerolls",
+     prefix: "castAttack",
+     profile: liveActor.profile,
+     session: liveActor.session,
+     rules: castAttackPoolRerolls,
+     statusText: castPoolRerollStatus,
+     allowMutation: typeof adapter.update === "function",
+     onSpend: rule => {
+      if (typeof adapter.update !== "function") return;
+      let spendRes = null;
+      const unitLabel = typeof _teSingularPoolUnit === "function" ? _teSingularPoolUnit(rule.poolName) : "Use";
+      adapter.update("Spend " + rule.costAmount + " " + unitLabel + " (" + power.name + ")", (next, prof) => {
+       spendRes = spendActorPoolRerollPure(prof || liveActor.profile, next, rule, { domain: "castAttack", mutateInPlace: true });
+      }, { spendTurnSlot: false });
+      if (spendRes && spendRes.ok) {
+       damageRiderUndoStack.push({ kind: "poolReroll", prevStatus: castPoolRerollStatus });
+       castPoolRerollStatus = spendRes.message;
+       renderNonSaveResolved();
+      }
+     }
+    });
+   }
   }
   appendFooterActions(banner, renderNonSaveResolved);
  };

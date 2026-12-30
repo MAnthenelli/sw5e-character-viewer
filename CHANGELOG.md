@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2731 -> v2732) — v2732 (2026-12-30)
+
+- Removed conditional E2E skip guard on Surface 2 (#castWeaponPoolRerolls) in tests/chromium/phase8-pass8-f19b.cjs (test-hygiene-protocol Rule 3)
+- Added unconditional Surface 2 Undo, status cue, .ruleLink -> #infoModal, non-Lucky omission, and 1280px/360px dark/.light/starfield screenshot proof
+- Added async dialog close settle and stale toast dismissal before visual captures in m8p_56h_cross_modal_lucky_attack_cast
+- Bumped SW5E_APP_VERSION & sw.js cacheName to v2732 and synced docs/pass-history.md & docs/pass-schedule.md
+
 ## Audit Hotfix (v2727 -> v2728) — v2728 (2026-12-30)
 
 - Fixed stale session snapshot in openEnterInitiativeDialogImpl() (application/play-surface.js) via live getLiveActor() lookup so clicking Spend 1 Luck Point — Extra d20 from #playerEnterInitBtn immediately updates remaining uses (3/3 -> 2/3) and persists on submit.

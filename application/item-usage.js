@@ -155,6 +155,8 @@ function openItemUsageModal(itemOrId, opts = {}) {
     ? o.hostUndo
     : (typeof activeSurf?.hostAdapter?.undo === "function" ? () => activeSurf.hostAdapter.undo() : null);
   let lastCommitUsedHostUndo = false;
+  let poolRerollStatus = "";
+  const poolRerollUndoStack = [];
   const mutateSurface = (label, fn, meta = null) => {
     if (typeof o.hostMutate === "function") return o.hostMutate(label, fn, meta);
     if (activeSurf && typeof activeSurf.mutate === "function") return activeSurf.mutate(label, fn, meta);
@@ -174,6 +176,11 @@ function openItemUsageModal(itemOrId, opts = {}) {
   dialog.dataset.itemName = flowState.itemName;
   if (flowState.itemId) dialog.dataset.itemId = flowState.itemId;
   if (activeSurf) bindDialogPlaySurfaceContext(dialog, activeSurf);
+  if (typeof resolveActorPoolRerollRules !== "function" && typeof ensureTurnEconomyLoaded === "function") {
+    ensureTurnEconomyLoaded().then(() => {
+      if (dialog.open) renderStep();
+    }).catch(() => {});
+  }
 
   const mk = (parent, tag, cls, txt = "") => {
     const n = appendText(parent, tag, txt);
@@ -363,6 +370,7 @@ function openItemUsageModal(itemOrId, opts = {}) {
         flowState.selectedCheckModIds = [];
         flowState.selectedPreRollTriggerIds = [];
         flowState.selectedConsumableBonusIds = [];
+        poolRerollStatus = "";
         syncFlowStepsForActivity(picked, resolved);
         flowState.step = picked.check ? "check" : "outcome";
         renderStep();
@@ -555,6 +563,34 @@ function openItemUsageModal(itemOrId, opts = {}) {
         }
       }
 
+      const itemPoolRerollRules = typeof resolveActorPoolRerollRules === "function"
+        ? resolveActorPoolRerollRules(pNow, sNow, "check")
+        : [];
+      if (itemPoolRerollRules.length > 0 && typeof _renderPoolRerollSection === "function") {
+        _renderPoolRerollSection(body, {
+          id: "itemUsagePoolRerolls",
+          prefix: "itemUsage",
+          rules: itemPoolRerollRules,
+          profile: pNow,
+          session: sNow,
+          statusText: poolRerollStatus,
+          allowMutation,
+          onSpend: rule => {
+            if (!allowMutation) return;
+            let spendRes = null;
+            const unitLabel = _teSingularPoolUnit(rule.poolName);
+            mutateSurface("Spend " + rule.costAmount + " " + unitLabel + " (" + flowState.itemName + ")", (next, prof) => {
+              spendRes = spendActorPoolRerollPure(prof || pNow, next, rule, { domain: "check", mutateInPlace: true });
+            });
+            if (spendRes && spendRes.ok) {
+              poolRerollUndoStack.push({ prevStatus: poolRerollStatus });
+              poolRerollStatus = spendRes.message;
+              renderStep();
+            }
+          }
+        });
+      }
+
       if (act.warnings?.length) {
         for (const w of act.warnings) mk(body, "p", "muted", w);
       }
@@ -566,6 +602,19 @@ function openItemUsageModal(itemOrId, opts = {}) {
       const cancelBtn = mk(actions, "button", "", "Cancel");
       cancelBtn.type = "button";
       cancelBtn.addEventListener("click", () => dialog.close());
+
+      if (poolRerollUndoStack.length > 0 && allowMutation) {
+        const undoPoolBtn = mk(actions, "button", "", "Undo");
+        undoPoolBtn.type = "button";
+        undoPoolBtn.id = "itemUsagePoolRerollUndoBtn";
+        undoPoolBtn.addEventListener("click", () => {
+          const popped = poolRerollUndoStack.pop();
+          if (hostUndo) hostUndo();
+          else if (typeof undo === "function") undo();
+          poolRerollStatus = popped ? (popped.prevStatus || "") : "";
+          renderStep();
+        });
+      }
 
       const nextBtn = mk(actions, "button", "restPrimary", "Continue to Outcome");
       nextBtn.type = "button";
@@ -762,6 +811,8 @@ function openItemUsageModal(itemOrId, opts = {}) {
       const freshFlow = createItemUsageFlowState(curActor.profile, curActor.session, freshItem, againOpts);
       if (freshFlow && freshFlow.activities?.length) {
         lastCommitUsedHostUndo = false;
+        poolRerollStatus = "";
+        poolRerollUndoStack.length = 0;
         flowState = freshFlow;
         renderStep();
       } else {

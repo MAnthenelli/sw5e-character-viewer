@@ -494,16 +494,18 @@ function _sbParseCadence(name, restriction = "") {
     out.usesPerDay = parseInt(perDay[1], 10);
     return out;
   }
-  const perLong = combined.match(/(\d+)\s*\/\s*long\s+rest\b/i);
+  const perLong = combined.match(/(?:(\d+)\s*\/\s*|\b(once|\d+)\s+per\s+)long\s+rest\b/i);
   if (perLong) {
     out.cadence = "oncePerLongRest";
-    out.uses = parseInt(perLong[1], 10);
+    const raw = perLong[1] || perLong[2] || "1";
+    out.uses = /^once$/i.test(raw) ? 1 : parseInt(raw, 10);
     return out;
   }
-  const perShort = combined.match(/(\d+)\s*\/\s*(?:short(?:\s+or\s+long)?\s+rest|rest|encounter)\b/i);
+  const perShort = combined.match(/(?:(\d+)\s*\/\s*|\b(once|\d+)\s+per\s+)(?:short(?:\s+or\s+long)?\s+rest|rest|encounter)\b/i);
   if (perShort) {
     out.cadence = "oncePerShortRest";
-    out.uses = parseInt(perShort[1], 10);
+    const raw = perShort[1] || perShort[2] || "1";
+    out.uses = /^once$/i.test(raw) ? 1 : parseInt(raw, 10);
     return out;
   }
   const perUses = combined.match(/\(\s*(\d+)\s+uses?\b/i);
@@ -5284,7 +5286,7 @@ function _renderStatblockImportPreview(errorMsg = "") {
     ? sb.taxonomyPath.join(" › ")
     : [sb.encounterForm, sb.functionalFamily, sb.subFamily].filter(Boolean).join(" › ");
   const facts = [
-    ["Challenge", `CR ${sb.cr} (${(sb.xp || 0).toLocaleString()} XP) · Prof +${sb.proficiencyBonus || 2}`],
+    ["Challenge", `CR ${sb.cr} (${(sb.xp || 0).toLocaleString()} XP) · Proficiency +${sb.proficiencyBonus || 2}`],
     ["Armor Class", sb.ac.value + (sb.ac.source ? " (" + sb.ac.source + ")" : "")],
     ["Hit Points", sb.hp.average + (sb.hp.formula ? " (" + sb.hp.formula + ")" : "")],
     ["Speed", sb.speed?.raw || "30 ft."],

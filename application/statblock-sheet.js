@@ -1780,7 +1780,7 @@ function renderStatblockBinder(profile, session) {
   const dl = appendText(sbPanel, "dl", "");
   dl.className = "infoFacts";
   const facts = [
-    ["Challenge", `CR ${sb.cr}${sb.crMissing === true ? (Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20 ? ` (inferred from level ${sb.crInferredFromLevel})` : " (unconfirmed)") : ""} (${(sb.xp || 0).toLocaleString()} XP) · Prof +${sb.proficiencyBonus || profile.proficiency || 2}`],
+    ["Challenge", `CR ${sb.cr}${sb.crMissing === true ? (Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20 ? ` (inferred from level ${sb.crInferredFromLevel})` : " (unconfirmed)") : ""} (${(sb.xp || 0).toLocaleString()} XP) · Proficiency +${sb.proficiencyBonus || profile.proficiency || 2}`],
     ["Creature", [sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : ""), sb.alignment].filter(Boolean).join(" · ")],
     ["Senses", sb.senses?.raw || "—"],
     ["Languages", (sb.languages && sb.languages.length) ? sb.languages.join(", ") : "—"],

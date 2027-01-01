@@ -811,7 +811,7 @@ function syncTopBarForAppMode() {
  _syncModeSwitcherButtons();
  _syncTopFeedbackUndoAndAudit(app.character);
 }
-let _fbTimer = null, _fbLast = "", _fbPaused = false, _fbWired = false, _fbEl = null, _fbHomeParent = null, _fbTopDialog = null, _fbDialogObserver = null;
+let _fbTimer = null, _fbLast = "", _fbPaused = false, _fbWired = false, _fbEl = null, _fbHomeParent = null, _fbTopDialog = null, _fbDialogObserver = null, _fbResizeObserver = null, _fbObservedDialog = null, _fbRafId = 0;
 const FEEDBACK_AUTO_DISMISS_MS = 4000;
 function _getFeedbackEl() {
  const live = getElementById("feedback");
@@ -838,7 +838,42 @@ function _getOpenModalDialogs() {
   }
  });
 }
-function _computeFeedbackModalBottomOffset(topDialog) {
+function _clearFeedbackModalClearance(dlg) {
+ if (!dlg) return;
+ if (dlg.dataset) delete dlg.dataset.feedbackOpen;
+ if (dlg.style && typeof dlg.style.removeProperty === "function") {
+  dlg.style.removeProperty("--feedback-modal-clearance");
+ }
+}
+function _syncFeedbackModalClearance(topDialog, f) {
+ if (!topDialog || topDialog.id === "preferencesModal" || !f || f.hidden || typeof window === "undefined") {
+  _clearFeedbackModalClearance(topDialog);
+  return 0;
+ }
+ const vh = window.innerHeight || 0;
+ if (vh <= 0) return 0;
+ const fbRect = typeof f.getBoundingClientRect === "function" ? f.getBoundingClientRect() : null;
+ const rawClearance = fbRect && fbRect.height > 0 ? Math.ceil(vh - fbRect.top + 12) : 76;
+ const clearance = Math.min(Math.max(76, rawClearance), Math.max(84, Math.floor(vh * 0.4)));
+ const dlgRect = typeof topDialog.getBoundingClientRect === "function" ? topDialog.getBoundingClientRect() : null;
+ const horizOverlap = !dlgRect || !fbRect || fbRect.width <= 0 || !(dlgRect.right <= fbRect.left - 4 || dlgRect.left >= fbRect.right + 4);
+ const needsClearance = !dlgRect || (horizOverlap && (dlgRect.bottom > vh - clearance || dlgRect.height > vh - 2 * clearance));
+ if (!needsClearance) {
+  _clearFeedbackModalClearance(topDialog);
+  return 0;
+ }
+ const nextVal = clearance + "px";
+ if (topDialog.dataset && topDialog.dataset.feedbackOpen !== "true") {
+  topDialog.dataset.feedbackOpen = "true";
+ }
+ if (topDialog.style && typeof topDialog.style.setProperty === "function") {
+  if (topDialog.style.getPropertyValue("--feedback-modal-clearance") !== nextVal) {
+   topDialog.style.setProperty("--feedback-modal-clearance", nextVal);
+  }
+ }
+ return clearance;
+}
+function _computeFeedbackModalBottomOffset(topDialog, f) {
  if (!topDialog || topDialog.id === "preferencesModal" || typeof window === "undefined") return "";
  const vh = window.innerHeight || 0;
  if (vh <= 0) return "";
@@ -848,13 +883,176 @@ function _computeFeedbackModalBottomOffset(topDialog) {
  if (!footer || typeof footer.getBoundingClientRect !== "function") return "";
  const r = footer.getBoundingClientRect();
  if (!r || r.height <= 0 || r.width <= 0) return "";
+ const fbRect = f && typeof f.getBoundingClientRect === "function" ? f.getBoundingClientRect() : null;
+ if (fbRect && fbRect.height > 0 && fbRect.width > 0) {
+  const horizClear = r.right <= fbRect.left - 4 || r.left >= fbRect.right + 4;
+  if (horizClear || r.bottom <= fbRect.top - 4) return "";
+ } else if (topDialog.dataset && topDialog.dataset.feedbackOpen === "true") {
+  return "";
+ }
  const spaceBelowFooter = vh - r.bottom;
  if (spaceBelowFooter >= 76) return "";
  const needed = Math.ceil(vh - r.top + 10);
  const clamped = Math.min(Math.max(76, needed), Math.max(84, Math.floor(vh * 0.45)));
  return clamped + "px";
 }
-function _demoteFeedbackTopLayer(f) {
+function _clearFeedbackNonModalClearance(f) {
+ if (typeof document !== "undefined" && document.body) {
+  if (document.body.dataset) {
+   delete document.body.dataset.feedbackNonmodal;
+   delete document.body.dataset.feedbackTopDock;
+  }
+  if (document.body.style && typeof document.body.style.removeProperty === "function") {
+   document.body.style.removeProperty("--feedback-nonmodal-bottom-clearance");
+   document.body.style.removeProperty("--feedback-nonmodal-top-clearance");
+  }
+ }
+ if (!f) return;
+ if (f.dataset) delete f.dataset.feedbackPlacement;
+ if (f.style && typeof f.style.removeProperty === "function") {
+  f.style.removeProperty("--feedback-nonmodal-top");
+  f.style.removeProperty("--feedback-nonmodal-bottom");
+  f.style.removeProperty("--feedback-nonmodal-left");
+  f.style.removeProperty("--feedback-nonmodal-right");
+ }
+}
+function _applyFeedbackNonModalPos(f, x, y) {
+ if (!f) return;
+ if (f.dataset) f.dataset.feedbackPlacement = "custom";
+ if (f.style && typeof f.style.setProperty === "function") {
+  f.style.setProperty("--feedback-nonmodal-top", y + "px");
+  f.style.setProperty("--feedback-nonmodal-left", x + "px");
+  f.style.setProperty("--feedback-nonmodal-bottom", "auto");
+  f.style.setProperty("--feedback-nonmodal-right", "auto");
+ }
+}
+function _syncFeedbackNonModalClearance(f) {
+ if (!f || f.hidden || typeof window === "undefined" || typeof document === "undefined" || !document.body) {
+  _clearFeedbackNonModalClearance(f);
+  return 0;
+ }
+ const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+ if (vw <= 0 || vh <= 0) return 0;
+ const cs = typeof getComputedStyle === "function" ? getComputedStyle(f) : null;
+ if (cs && cs.display === "none") {
+  _clearFeedbackNonModalClearance(f);
+  return 0;
+ }
+ const fbRect = typeof f.getBoundingClientRect === "function" ? f.getBoundingClientRect() : null;
+ if (!fbRect || fbRect.width <= 0 || fbRect.height <= 0) {
+  _clearFeedbackNonModalClearance(f);
+  return 0;
+ }
+ const alreadyTopDock = Boolean(document.body.dataset && document.body.dataset.feedbackTopDock === "true");
+ const bottomClear = Math.ceil(fbRect.height) + 28;
+ if (document.body.dataset) document.body.dataset.feedbackNonmodal = "true";
+ if (document.body.style && typeof document.body.style.setProperty === "function") {
+  document.body.style.setProperty("--feedback-nonmodal-bottom-clearance", bottomClear + "px");
+ }
+ let topChromeBottom = 0;
+ for (const nav of document.querySelectorAll('#sheetJumpNav, #stickyState[data-sticky-revealed="true"]')) {
+  const r = nav.getBoundingClientRect();
+  if (r.height > 0 && r.top >= -2 && r.top <= topChromeBottom + 8 && r.bottom > 0 && r.bottom < vh * 0.4) {
+   topChromeBottom = Math.max(topChromeBottom, r.bottom);
+  }
+ }
+ const safeTop = Math.max(8, Math.ceil(topChromeBottom) + 6);
+ const safeBottom = vh - 10;
+ const isDesktop = vw >= 900;
+ const prefOpen = Boolean(document.body.classList && document.body.classList.contains("has-pref-drawer-open"));
+ const rightEdge = isDesktop ? (prefOpen ? vw - Math.min(440, Math.floor(vw * 0.38)) - 16 : vw - 16) : Math.floor((vw + fbRect.width) / 2);
+ const defaultX = Math.max(8, Math.round(rightEdge - fbRect.width));
+ const defaultY = Math.max(8, Math.round(vh - 14 - fbRect.height));
+ const obstacles = [];
+ const sel = 'button, input, select, textarea, a[href], [role="button"], .mobileNav, #stickyState[data-sticky-revealed="true"], #sheetMenuPanel:not([hidden]), .mathPopover:not([hidden]), #gmDefeatedTray:not([hidden])';
+ for (const el of document.querySelectorAll(sel)) {
+  if (f.contains(el)) continue;
+  const closedDlg = typeof el.closest === "function" ? el.closest("dialog:not([open])") : null;
+  if (closedDlg) continue;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+  if (typeof getComputedStyle === "function" && getComputedStyle(el).visibility === "hidden") continue;
+  obstacles.push({ top: r.top - 2, bottom: r.bottom + 2, left: r.left - 2, right: r.right + 2 });
+ }
+ const overlapArea = (x, y) => {
+  const r = x + fbRect.width, b = y + fbRect.height;
+  let total = 0;
+  for (const o of obstacles) {
+   const dx = Math.min(r, o.right) - Math.max(x, o.left);
+   const dy = Math.min(b, o.bottom) - Math.max(y, o.top);
+   if (dx > 0 && dy > 0) total += dx * dy;
+  }
+  return total;
+ };
+ const clearTopDock = () => {
+  if (document.body.dataset) delete document.body.dataset.feedbackTopDock;
+  if (document.body.style && typeof document.body.style.removeProperty === "function") {
+   document.body.style.removeProperty("--feedback-nonmodal-top-clearance");
+  }
+ };
+ if (overlapArea(defaultX, defaultY) === 0 && (!alreadyTopDock || (window.scrollY || 0) > 8)) {
+  clearTopDock();
+  if (f.dataset) delete f.dataset.feedbackPlacement;
+  if (f.style && typeof f.style.removeProperty === "function") {
+   f.style.removeProperty("--feedback-nonmodal-top");
+   f.style.removeProperty("--feedback-nonmodal-bottom");
+   f.style.removeProperty("--feedback-nonmodal-left");
+   f.style.removeProperty("--feedback-nonmodal-right");
+  }
+  return 0;
+ }
+ if (alreadyTopDock && (window.scrollY || 0) <= 8 && overlapArea(defaultX, safeTop) === 0) {
+  _applyFeedbackNonModalPos(f, defaultX, safeTop);
+  return safeTop;
+ }
+ const xSet = new Set([defaultX]);
+ if (isDesktop) { xSet.add(16); }
+ else if (fbRect.width < vw - 40) { xSet.add(8); xSet.add(Math.max(8, Math.round(vw - fbRect.width - 8))); }
+ const xList = [...xSet].filter(x => x >= 4 && x + fbRect.width <= vw - 4);
+ const ySet = new Set([defaultY, safeTop]);
+ for (const o of obstacles) {
+  ySet.add(Math.floor(o.top - 4 - fbRect.height));
+  ySet.add(Math.ceil(o.bottom + 4));
+ }
+ const yList = [...ySet].filter(y => y >= safeTop && y + fbRect.height <= safeBottom).sort((a, b) => Math.abs(a - defaultY) - Math.abs(b - defaultY));
+ let best = { x: defaultX, y: defaultY, area: Infinity };
+ for (const y of yList) {
+  for (const x of xList) {
+   const area = overlapArea(x, y);
+   if (area === 0) {
+    if (!alreadyTopDock || y >= safeTop + fbRect.height + 16 || (window.scrollY || 0) > 8) {
+     clearTopDock();
+     _applyFeedbackNonModalPos(f, x, y);
+     return y;
+    }
+   }
+   if (area < best.area) best = { x, y, area };
+  }
+ }
+ if ((window.scrollY || 0) <= 8) {
+  const topClear = Math.ceil(topChromeBottom) + Math.ceil(fbRect.height) + 14;
+  if (document.body.dataset) document.body.dataset.feedbackTopDock = "true";
+  if (document.body.style && typeof document.body.style.setProperty === "function") {
+   document.body.style.setProperty("--feedback-nonmodal-top-clearance", topClear + "px");
+  }
+  _applyFeedbackNonModalPos(f, defaultX, safeTop);
+  return safeTop;
+ }
+ clearTopDock();
+ _applyFeedbackNonModalPos(f, best.x, best.y);
+ return best.y;
+}
+function _demoteFeedbackTopLayer(f, keepNonModal) {
+ if (_fbRafId && typeof cancelAnimationFrame === "function") {
+  cancelAnimationFrame(_fbRafId);
+  _fbRafId = 0;
+ }
+ if (_fbResizeObserver && _fbObservedDialog) {
+  try { _fbResizeObserver.unobserve(_fbObservedDialog); } catch {}
+  _fbObservedDialog = null;
+ }
+ _clearFeedbackModalClearance(_fbTopDialog);
+ if (!keepNonModal) _clearFeedbackNonModalClearance(f);
  if (!f) return;
  try {
   if (typeof f.hidePopover === "function" && typeof f.matches === "function" && f.matches(":popover-open")) {
@@ -879,15 +1077,22 @@ function _syncFeedbackTopLayer(f) {
   _fbHomeParent = f.parentNode;
  }
  const openModals = !f.hidden ? _getOpenModalDialogs() : [];
- if (f.hidden || openModals.length === 0) {
-  _demoteFeedbackTopLayer(f);
+ if (f.hidden) {
+  _demoteFeedbackTopLayer(f, false);
   return;
  }
+ if (openModals.length === 0) {
+  _demoteFeedbackTopLayer(f, true);
+  _syncFeedbackNonModalClearance(f);
+  return;
+ }
+ _clearFeedbackNonModalClearance(f);
  const topDialog = openModals[openModals.length - 1];
- const offset = _computeFeedbackModalBottomOffset(topDialog);
- if (f.style) {
-  if (offset) f.style.setProperty("--feedback-bottom-offset", offset);
-  else f.style.removeProperty("--feedback-bottom-offset");
+ if (_fbTopDialog && _fbTopDialog !== topDialog) {
+  _clearFeedbackModalClearance(_fbTopDialog);
+ }
+ if (f.style && typeof f.style.removeProperty === "function") {
+  f.style.removeProperty("--feedback-bottom-offset");
  }
  // Reparent inside the topmost open modal <dialog> so modal inertness never blocks #feedbackUndo / #dismissFeedback,
  // and promote via popover="manual" so the toast renders in the top layer above ::backdrop without dialog clipping.
@@ -920,6 +1125,33 @@ function _syncFeedbackTopLayer(f) {
   if (f.dataset) f.dataset.topLayer = "true";
   _fbTopDialog = topDialog;
  }
+ // Synchronously reserve bottom clearance on the open .sheetDialog so .dialogFooter & interior controls sit >= 12px above #feedback.
+ _syncFeedbackModalClearance(topDialog, f);
+ if (_fbResizeObserver && _fbObservedDialog !== topDialog) {
+  if (_fbObservedDialog) {
+   try { _fbResizeObserver.unobserve(_fbObservedDialog); } catch {}
+  }
+  _fbObservedDialog = topDialog;
+  try { _fbResizeObserver.observe(topDialog); } catch {}
+ }
+ const offset = _computeFeedbackModalBottomOffset(topDialog, f);
+ if (f.style) {
+  if (offset) f.style.setProperty("--feedback-bottom-offset", offset);
+  else f.style.removeProperty("--feedback-bottom-offset");
+ }
+}
+function _scheduleFeedbackReflow() {
+ if (typeof requestAnimationFrame !== "function") {
+  const fb = _getFeedbackEl();
+  if (fb && !fb.hidden) _syncFeedbackTopLayer(fb);
+  return;
+ }
+ if (_fbRafId) return;
+ _fbRafId = requestAnimationFrame(() => {
+  _fbRafId = 0;
+  const fb = _getFeedbackEl();
+  if (fb && !fb.hidden) _syncFeedbackTopLayer(fb);
+ });
 }
 function _ensureFeedbackTopLayerObservers(f) {
  if (_fbDialogObserver || typeof document === "undefined") return;
@@ -927,7 +1159,7 @@ function _ensureFeedbackTopLayerObservers(f) {
   _fbDialogObserver = new MutationObserver(mutations => {
    let relevant = false;
    for (const m of mutations) {
-    if (m.type === "attributes" && (m.target === f || m.target?.tagName === "DIALOG")) {
+    if (m.type === "attributes" && (m.target === f || m.target?.tagName === "DIALOG" || m.target?.id === "stickyState")) {
      relevant = true;
      break;
     }
@@ -948,13 +1180,21 @@ function _ensureFeedbackTopLayerObservers(f) {
     }
    }
   });
-  _fbDialogObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden"] });
+  _fbDialogObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden", "data-sticky-revealed"] });
+ }
+ if (typeof ResizeObserver === "function" && !_fbResizeObserver) {
+  _fbResizeObserver = new ResizeObserver(() => {
+   _scheduleFeedbackReflow();
+  });
+  try { _fbResizeObserver.observe(f); } catch {}
  }
  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("resize", () => {
-   const fb = _getFeedbackEl();
-   if (fb && !fb.hidden) _syncFeedbackTopLayer(fb);
+   _scheduleFeedbackReflow();
   });
+  window.addEventListener("scroll", () => {
+   if (_fbTopDialog === null) _scheduleFeedbackReflow();
+  }, { passive: true });
  }
 }
 function _clearFeedbackAutoDismiss() {
@@ -971,7 +1211,7 @@ function _scheduleFeedbackAutoDismiss(text) {
    if (n) n.textContent = "";
    if (f) {
     f.hidden = true;
-    _demoteFeedbackTopLayer(f);
+    _demoteFeedbackTopLayer(f, false);
    }
   }
  }, FEEDBACK_AUTO_DISMISS_MS);
@@ -4420,9 +4660,10 @@ wirePortraitModal();
   showMathPopover(ev.currentTarget, "Resources & Rests", [
    ["Short Rest", "Recharges on a Short Rest (1 hr) or Long Rest (8 hr) — includes Tech Points, Focus Points, and Superiority Dice"],
    ["Long Rest", "Recharges on a Long Rest (8 hr) — includes Force Points and daily features"],
+   ["Other", "Non-rest pools labeled per row (Timed or Trigger, such as effect-generated charges)"],
    ["Force & Tech casting", "Power cost = power level + 1 points (At-will = 0; Level 1 = 2 points; Level 2 = 3 points)"],
    ["Hit Dice", "Spent inside the Short Rest dialog to heal (1 Hit Die + Constitution modifier per die)"]
-  ], "Tap any pip or +/− control to track spending; use Short Rest or Long Rest below to preview and recover pools.");
+  ], "Features are grouped into Short Rest, Long Rest, and Other (empty sections stay hidden). Tap any pip or +/− control to track spending; use Short Rest or Long Rest below to preview and recover pools.");
  });
  _initBinderShell();
  getElementById("binderDetails")?.addEventListener("toggle", ev => {
@@ -4457,33 +4698,10 @@ wirePortraitModal();
  getElementById("hpMathTrigger")?.addEventListener("click", ev => {
   if (!app.character) return;
   const {profile, session} = app.character;
-  const scores = effectiveScores(profile, session);
-  const spHp = speciesHpBonus(profile, session);
-  const ftHp = featHpBonus(profile, session);
-  const maxHp = hitPointMaximum(profile, session);
-  const manHp = Number(session?.statModifiers?.hpMax) || 0;
-  const conMod = modifier(scores.Constitution);
-  const conTotal = profile.level * conMod;
-  const isSb = Boolean(profile.isStatblock && profile.statblock);
-  const sbHpFormula = isSb ? String(profile.statblock.hp?.formula || profile.hpFormula || "").trim() : "";
-  const hpTerms = [];
-  if (isSb) {
-   hpTerms.push({ label: sbHpFormula ? ("Statblock (" + sbHpFormula + ")") : "Statblock Base", value: String(baseMaxHP(profile, session)) });
-  } else if (profile.hpOverride) {
-   hpTerms.push({ label: "Override", value: String(profile.hpOverride) });
-  } else {
-   if (profile.hpDice) hpTerms.push({ label: "Hit Dice", value: String(profile.hpDice) });
-   hpTerms.push({ label: profile.level + "×Constitution", value: signed(conTotal), signed: true });
-   if (spHp) hpTerms.push({ label: profile.species || "Species", value: signed(spHp), signed: true, source: profile.species ? { kind: "species", name: profile.species } : null });
-   const hpEffPop = resolveHpEffects(profile, session);
-   const featHpSrcs = (hpEffPop?.sources || []).filter(s => s.kind === "feat").map(s => ({ label: s.name, source: s.sourceObj || { kind: "feat", name: s.name } }));
-   if (ftHp) hpTerms.push({ label: "Feats", value: signed(ftHp), signed: true, ...(featHpSrcs.length ? { sources: featHpSrcs } : {}) });
-   if (profile.extraHpBonus) hpTerms.push({ label: "Extra", value: signed(profile.extraHpBonus), signed: true });
-   const effHp = maxHp - manHp - ((profile.hpDice || 0) + conTotal + spHp + ftHp + (profile.extraHpBonus || 0));
-   const effHpSrcs = (hpEffPop?.sources || []).filter(s => s.kind !== "feat" && s.kind !== "species").map(s => ({ label: s.name, source: s.sourceObj || { kind: s.kind, name: s.name } }));
-   if (effHp) hpTerms.push({ label: "Effects", value: signed(effHp), signed: true, ...(effHpSrcs.length ? { sources: effHpSrcs } : {}) });
-  }
-  if (manHp) hpTerms.push({ label: "Manual", value: signed(manHp), signed: true });
+  const hpBd = hitPointBreakdown(profile, session);
+  const maxHp = hpBd.maxHp;
+  const isSb = hpBd.isStatblock;
+  const sbHpFormula = isSb ? String(profile.statblock?.hp?.formula || profile.hpFormula || "").trim() : "";
   const hpEffPop = resolveHpEffects(profile, session);
   let minHealVal = "";
   if (hpEffPop && hpEffPop.enhancedHealingMin > 0) {
@@ -4511,44 +4729,21 @@ wirePortraitModal();
      unit: " HP",
      step: 1,
      trigger: trigBtn,
-     getFormula: () => {
-      const p = app.character.profile;
-      const s = app.character.session;
-      const sc = effectiveScores(p, s);
-      const mHp = Number(s.statModifiers?.hpMax) || 0;
-      const hpTw = resolveImportTweakStatDelta(p, s, "hpMax");
-      const curMax = hitPointMaximum(p, s);
-      const isSbNow = Boolean(p.isStatblock && p.statblock);
-      const sbForm = isSbNow ? String(p.statblock.hp?.formula || p.hpFormula || "").trim() : "";
-      const cTot = p.level * modifier(sc.Constitution);
-      const tList = isSbNow
-       ? [{ label: sbForm ? ("Statblock (" + sbForm + ")") : "Statblock Base", value: String(baseMaxHP(p, s)) }]
-       : (hpTw.override !== null && hpTw.override !== undefined)
-        ? [{ label: "Imported override", value: String(hpTw.override) }]
-        : p.hpOverride
-         ? [{ label: "Base", value: String(p.hpOverride) }]
-         : [{ label: "Hit Dice", value: String(p.hpDice || 0) }, { label: p.level + "×CON", value: signed(cTot), signed: true }];
-      if (!isSbNow && hpTw.override === null && hpTw.bonus) tList.push({ label: "Imported tweak", value: signed(hpTw.bonus), signed: true });
-      if (mHp) tList.push({ label: "Manual", value: signed(mHp), signed: true });
-      const ruleTxt = isSbNow
-       ? ("Statblock HP" + (sbForm ? " (" + sbForm + ")" : "") + (mHp ? " + Manual" : ""))
-       : "Hit Dice + (Level × CON) + Bonuses + Manual";
-      return { rule: ruleTxt, terms: tList, total: curMax + " HP" };
+     getFormula: () => hitPointBreakdown(app.character.profile, app.character.session).formulaSpec,
+     getFacts: () => {
+      const pNow = app.character.profile;
+      const sNow = app.character.session;
+      const sbNow = Boolean(pNow.isStatblock && pNow.statblock);
+      const sbFormNow = sbNow ? String(pNow.statblock.hp?.formula || pNow.hpFormula || "").trim() : "";
+      return [
+       ["Current HP", sNow.hp + " / " + hitPointMaximum(pNow, sNow)],
+       ...(sbFormNow ? [["Hit Dice", sbFormNow]] : [])
+      ];
      },
-     getFacts: () => [
-      ["Current HP", app.character.session.hp + " / " + hitPointMaximum(app.character.profile, app.character.session)],
-      ...(sbHpFormula ? [["Hit Dice", sbHpFormula]] : [])
-     ],
      noteText: "Adjust maximum HP for house rules or import discrepancies."
     })
    }
-  ], {
-   rule: isSb
-    ? ("Statblock HP" + (sbHpFormula ? " (" + sbHpFormula + ")" : "") + (manHp ? " + Manual" : ""))
-    : "Hit Dice + (Level × Constitution modifier) + Bonuses",
-   terms: hpTerms,
-   total: maxHp + " Max HP"
-  });
+  ], hpBd.formulaSpec);
  });
  getElementById("openDeathSaveInfo")?.addEventListener("click", ev => {
   const hpEffD = app.character ? resolveHpEffects(app.character.profile, app.character.session) : null;
@@ -4629,6 +4824,7 @@ wirePortraitModal();
    const resisted = damageResisted.getAttribute("aria-pressed") === "true";
    const corrodedWeapon = damageCorroded.getAttribute("aria-pressed") === "true";
    delete session._lastConcentrationPrompt;
+   delete session._lastConcentrationPromptSpec;
    applyDamage(session, profile, amount, resisted, corrodedWeapon);
   }],
   ["heal", "Healed HP", (session, profile, amount) => recoverHP(session, amount, hitPointMaximum(profile, session))],
@@ -4643,10 +4839,13 @@ wirePortraitModal();
    const amount = Math.max(0, Math.floor(Number(getElementById("amount").value) || 0));
    let zeroTrig = null;
    let zeroPrompt = null;
+   let zeroTransitionSpec = null;
    let instantDeath = null;
+   let concPromptSpec = null;
    let tempEndNote = "";
    update(label, (session, profile) => {
     delete session._lastTempHpEndedNotice;
+    delete session._lastZeroHpTransitionSpec;
     operation(session, profile, amount);
     if (session._lastTempHpEndedNotice) {
      tempEndNote = session._lastTempHpEndedNotice;
@@ -4657,8 +4856,20 @@ wirePortraitModal();
      delete session._lastZeroHpTrigger;
     }
     if (id === "damage" && session._lastInstantDeath) instantDeath = session._lastInstantDeath;
+    if (id === "damage" && session._lastConcentrationPromptSpec) {
+     concPromptSpec = session._lastConcentrationPromptSpec;
+     delete session._lastConcentrationPromptSpec;
+     delete session._lastConcentrationPrompt;
+    }
+    if (id === "damage" && session._lastZeroHpTransitionSpec) {
+     zeroTransitionSpec = session._lastZeroHpTransitionSpec;
+     delete session._lastZeroHpTransitionSpec;
+    }
     const zhp = session._lastZeroHpPrompt;
-    if (zhp && (Array.isArray(zhp) ? zhp.length : zhp.stoppers?.length)) { zeroPrompt = zhp; delete session._lastZeroHpPrompt; }
+    if (zhp && (Array.isArray(zhp) ? zhp.length : zhp.stoppers?.length)) {
+     zeroPrompt = Array.isArray(zhp) ? { stoppers: zhp, spec: zeroTransitionSpec } : { ...zhp, spec: zeroTransitionSpec };
+     delete session._lastZeroHpPrompt;
+    }
    });
    if (zeroTrig) {
     notice = zeroTrig.name + " triggered — dropped to 1 HP instead" + (tempEndNote ? (" · " + tempEndNote) : "");
@@ -4672,6 +4883,8 @@ wirePortraitModal();
    }
    if (!zeroTrig && zeroPrompt) {
     openZeroHpStopperDialog(zeroPrompt, event.currentTarget);
+   } else if (concPromptSpec && !instantDeath) {
+    openSaveRollModal("Constitution", { trigger: event.currentTarget, isConcentration: true, damageTaken: concPromptSpec.damage, concentrationDc: concPromptSpec.dc, secondaryCheckSpec: concPromptSpec });
    }
   });
  }

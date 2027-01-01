@@ -3693,7 +3693,7 @@ function _renderCompanionModal(renderOpts = {}) {
         } else if (ef.type === "critMod" && Number.isFinite(Number(ef.critMin))) {
           pushTag(`Crit ${ef.critMin}–20`);
         } else if (ef.type === "proficiency" && ef.target) {
-          pushTag(`${ef.target} ${ef.kind === "armor" ? "armor prof" : "prof"}`);
+          pushTag(`${ef.target} ${ef.kind === "armor" ? "armor proficiency" : "proficiency"}`);
         } else if (ef.type === "sense" && ef.kind) {
           const cap = ef.kind.charAt(0).toUpperCase() + ef.kind.slice(1);
           pushTag(ef.range ? `${cap} ${ef.range} ft.` : cap);

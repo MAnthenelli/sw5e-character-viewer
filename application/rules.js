@@ -500,6 +500,20 @@ function parseModalModes(properties) {
 }
 const modifier = score => Math.floor((score - 10) / 2);
 const signed = value => { const n = Number(value) || 0; return n < 0 ? "−" + Math.abs(n) : "+" + n; };
+function buildFormulaSpec({ label, rule, terms, total, arrowTo } = {}) {
+ return {
+ ...(label ? { label } : {}),
+ ...(rule ? { rule } : {}),
+ terms: (terms || []).filter(t => t && t.value !== null && t.value !== undefined && t.value !== ""),
+ ...(total !== undefined && total !== null && total !== "" ? { total: String(total) } : {}),
+ ...(arrowTo ? { arrowTo: String(arrowTo) } : {})
+ };
+}
+function _pushSignedTerm(terms, label, value, extra = null) {
+ const n = Number(value) || 0;
+ if (!n) return;
+ terms.push({ label, value: n, signed: true, ...(extra || {}) });
+}
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const rollDie = sides => 1 + Math.floor(Math.random() * sides);
 const classRecord = name => {
@@ -2615,6 +2629,26 @@ function focusStats(profile, session) {
  const focusMaxBreakdown = buildResourceMaxBreakdown(baseFocusMax, manualFocusMax, tempFocusMaxReductions, focusMax);
  const baseFocusDC = 8 + safeProf + mod;
  const baseFocusAttack = safeProf + mod;
+ const focusDC = baseFocusDC + manualFocusDC;
+ const focusAttack = baseFocusAttack + manualFocusAttack;
+ const dcTerms = [{ value: 8 }, { label: "Proficiency", value: safeProf, signed: true }, { label: ability, value: mod, signed: true }];
+ _pushSignedTerm(dcTerms, "Manual modifier", manualFocusDC);
+ const atkTerms = [{ label: "Proficiency", value: safeProf, signed: true }, { label: ability, value: mod, signed: true }];
+ _pushSignedTerm(atkTerms, "Manual modifier", manualFocusAttack);
+ const formulaSpecs = [
+ buildFormulaSpec({
+ label: "Focus Save DC",
+ rule: "8 + Proficiency + " + ability + (manualFocusDC ? " + Manual modifier" : ""),
+ terms: dcTerms,
+ total: String(focusDC)
+ }),
+ buildFormulaSpec({
+ label: "Focus Attack",
+ rule: "Proficiency + " + ability + (manualFocusAttack ? " + Manual modifier" : ""),
+ terms: atkTerms,
+ total: signed(focusAttack)
+ })
+ ];
  return {
  hasFocus,
  monkLevel: monkLvl,
@@ -2632,8 +2666,9 @@ function focusStats(profile, session) {
  focusMaxBreakdown,
  focusMax,
  focusRemaining,
- focusDC: baseFocusDC + manualFocusDC,
- focusAttack: baseFocusAttack + manualFocusAttack
+ focusDC,
+ focusAttack,
+ formulaSpecs
  };
 }
 function superiorityStats(profile, session) {
@@ -2645,6 +2680,8 @@ function superiorityStats(profile, session) {
  let baseSupClassesLevel = 0;
  let maxScaledSupLevel = 0;
  let supSourceCount = 0;
+ const dieSteps = ["d4", "d6", "d8", "d10", "d12"];
+ const pickMaxDie = (a, b) => (dieSteps.indexOf(b) > dieSteps.indexOf(a) ? b : a);
  let singleTableSize = "";
  let anyDieStepUp = false;
  for (const entry of entries) {
@@ -2691,7 +2728,7 @@ function superiorityStats(profile, session) {
  baseSupClassesLevel += cLvl;
  if ((isFighterCls || isScholarCls) && mcSupLvl > maxScaledSupLevel) maxScaledSupLevel = mcSupLvl;
  const tblSize = mcStep["Superiority Dice Size"] || cStep["Superiority Dice Size"] || archStep["Superiority Dice Size"] || "";
- if (tblSize && tblSize !== "—") singleTableSize = tblSize;
+ if (tblSize && tblSize !== "—") singleTableSize = pickMaxDie(singleTableSize, tblSize);
  if (archSup?.dieStepUp && cLvl >= (archSup.dieStepUpLevel || 3)) anyDieStepUp = true;
  }
  }
@@ -2717,7 +2754,7 @@ function superiorityStats(profile, session) {
  const [dieTok, atLvl] = seg.split("@");
  if (!atLvl || lvl >= Number(atLvl)) picked = dieTok.trim();
  }
- grantScaledDie = picked;
+ grantScaledDie = pickMaxDie(grantScaledDie, picked);
  }
  }
  for (const cg of extraManeuverUpgradeGrants) {
@@ -2728,11 +2765,10 @@ function superiorityStats(profile, session) {
  const baseQtyTotal = baseQty + styleBonus + masteryBonus;
  const manualSuperiorityMax = resourceMaxOverride(session, "superiority");
  const qty = baseQtyTotal > 0 ? Math.max(1, baseQtyTotal + manualSuperiorityMax) : 0;
- const dieSteps = ["d4", "d6", "d8", "d10", "d12"];
  const combinedSupLevel = Math.min(lvl, Math.max(baseSupClassesLevel, maxScaledSupLevel));
  const dieLevel = combinedSupLevel > 0 ? combinedSupLevel : lvl;
  const scaledSize = dieLevel >= 17 ? "d12" : dieLevel >= 13 ? "d10" : dieLevel >= 9 ? "d8" : dieLevel >= 5 ? "d6" : "d4";
- let rawSize = supSourceCount > 1 ? scaledSize : (singleTableSize || grantScaledDie || scaledSize);
+ let rawSize = pickMaxDie(pickMaxDie(singleTableSize, scaledSize), grantScaledDie) || "d4";
  if (anyDieStepUp) {
  const idx = dieSteps.indexOf(rawSize);
  if (idx >= 0 && idx < dieSteps.length - 1) rawSize = dieSteps[idx + 1];
@@ -2741,19 +2777,35 @@ function superiorityStats(profile, session) {
  const used = Math.max(0, Number(session?.superiorityUsed) || 0);
  const remaining = Math.max(0, qty - used);
  const rawModOf = ab => modifier(scores[ab]);
- const physicalMod = Math.max(rawModOf("Strength"), rawModOf("Dexterity"), rawModOf("Constitution"));
- const mentalMod = Math.max(rawModOf("Intelligence"), rawModOf("Wisdom"), rawModOf("Charisma"));
- const generalMod = Math.max(physicalMod, mentalMod);
+ const _bestAb = list => list.reduce((best, ab) => { const m = rawModOf(ab); return m > best.mod ? { ability: ab, mod: m } : best; }, { ability: list[0], mod: rawModOf(list[0]) });
+ const physBest = _bestAb(["Strength", "Dexterity", "Constitution"]);
+ const mentBest = _bestAb(["Intelligence", "Wisdom", "Charisma"]);
+ const genBest = mentBest.mod > physBest.mod ? mentBest : physBest;
+ const physicalMod = physBest.mod;
+ const mentalMod = mentBest.mod;
+ const generalMod = genBest.mod;
  const prof = profile?.proficiency || 2;
  const manualManeuverDC = Number(session?.statModifiers?.maneuverDC) || 0;
  const physicalDC = 8 + prof + physicalMod + manualManeuverDC;
  const mentalDC = 8 + prof + mentalMod + manualManeuverDC;
  const generalDC = 8 + prof + generalMod + manualManeuverDC;
+ const _mkSupSpec = (label, best, dc) => {
+ const terms = [{ value: 8 }, { label: "Proficiency", value: prof, signed: true }, { label: best.ability, value: best.mod, signed: true }];
+ _pushSignedTerm(terms, "Manual modifier", manualManeuverDC);
+ return buildFormulaSpec({ label, rule: "8 + Proficiency + " + best.ability + (manualManeuverDC ? " + Manual modifier" : ""), terms, total: String(dc) });
+ };
+ const formulaSpecs = [
+ _mkSupSpec("Physical Maneuver DC", physBest, physicalDC),
+ _mkSupSpec("Mental Maneuver DC", mentBest, mentalDC),
+ _mkSupSpec("General Maneuver DC", genBest, generalDC)
+ ];
  const masteryManeuvers = extraManeuverUpgradeGrants.reduce((sum, cg) => sum + ((baseKnownCap + extraManeuverBase) > 0 ? (cg.ifAlreadyHaveCount || 3) : (cg.count || 1)), 0);
  const knownCap = baseKnownCap + extraManeuverBase + masteryManeuvers;
  const perfectManeuver = collectCharacterEffects(profile, session).some(e => e.type === "rollFloor" && e.scope === "superiorityDie" && !e.condition);
  const minRollThreshold = perfectManeuver && size ? sw5eMinRollThreshold(size) : 0;
- const splashFighterDC = 8 + prof + Math.max(rawModOf("Strength"), rawModOf("Dexterity")) + manualManeuverDC;
+ const splashBest = rawModOf("Strength") >= rawModOf("Dexterity") ? { ability: "Strength", mod: rawModOf("Strength") } : { ability: "Dexterity", mod: rawModOf("Dexterity") };
+ const splashFighterDC = 8 + prof + splashBest.mod + manualManeuverDC;
+ const splashFormulaSpecs = [_mkSupSpec("Maneuver Save DC", splashBest, splashFighterDC)];
  return {
  qty, baseQty: baseQtyTotal, manualSuperiorityMax, size, used, remaining, knownCap,
  freeD4Max: hasMastery ? prof : 0,
@@ -2763,6 +2815,9 @@ function superiorityStats(profile, session) {
  manualManeuverDC,
  physicalMod, mentalMod, generalMod,
  physicalDC, mentalDC, generalDC,
+ physicalAbility: physBest.ability, mentalAbility: mentBest.ability, generalAbility: genBest.ability,
+ formulaSpecs,
+ splashFormulaSpecs,
  dcFor: type => (qty === 0 && splashFighterD4Max > 0) ? splashFighterDC : (type === "Physical" ? physicalDC : type === "Mental" ? mentalDC : generalDC)
  };
 }
@@ -2920,12 +2975,14 @@ function _activeEffectModifiersUncached(profile, session) {
  pushTacticalNote("Aura of Warding: resistance to damage from force powers", true);
  }
  const ssEntry = entries.find(e => e.name === "sharpshooter's routine")?.raw;
- if (ssEntry && ssEntry.targetScope !== "allies" && ssEntry.targetScope !== "self") {
+ if (ssEntry && (ssEntry.fromOwnerCast === true || (ssEntry.targetScope !== "allies" && ssEntry.targetScope !== "self"))) {
  const ownsSelfRoutine = Boolean(profile && ownedClassOptions(profile, session).some(o => normalizeName(o.name) === "sharpshooter's routine"));
  if (!ownsSelfRoutine) {
- const ssVal = Math.max(1, Number(ssEntry.value) || 1);
+ const ssVal = Math.max(0, Number(ssEntry.value) || 0);
+ if (ssVal > 0) {
  sharpshooterBonus = ssVal;
  rollModifiers.push("Sharpshooter's Routine (" + signed(ssVal) + " first weapon attack/turn)");
+ }
  }
  }
  const crbResolved = resolveConsumableRollBonuses(profile, session);
@@ -3452,12 +3509,55 @@ function savingThrowTotal(profile, session, ability, c = null, effMods = null) {
  if (typeof sb === "string" && /\d*d\d+/i.test(sb)) addDie(sb, nm || "Effect");
  }
  const fmtDisp = t => formatToHitDisplay(t, saveBonusDice);
+ const _pushDieTerms = terms => {
+ for (const de of saveBonusDieEntries) {
+ terms.push({ label: de.source || "Bonus die", value: de.die, source: de.source && de.source !== "Effect" ? de.source : undefined });
+ }
+ };
+ const _pushSaveEffectTerms = terms => {
+ const modEffOnly = effectBonus - (saveEff?.bonus || 0);
+ _pushSignedTerm(terms, "Active effects", modEffOnly);
+ if (Array.isArray(saveEff?.bonusSources) && saveEff.bonusSources.length) {
+ for (const bs of saveEff.bonusSources) _pushSignedTerm(terms, bs.label || "Effect", bs.value, bs.source ? { source: bs.source } : null);
+ } else {
+ _pushSignedTerm(terms, "Active effects", saveEff?.bonus || 0);
+ }
+ };
  if (isStatblockProfile(profile) && profile.statblock.saves && Number.isFinite(profile.statblock.saves[ability])) {
- const sbTotal = profile.statblock.saves[ability] + effectiveModifier(profile, session, ability, cond) - modifier(profile.scores?.[ability] ?? 10) + effectBonus + manualMod;
- return { total: sbTotal, baseMod, saveRank: Math.max(saveRank, 1), adaptBonus: 0, effectBonus, itemSaveBonus: 0, itemSaveSources: [], manualMod, substitutedFrom, rigidNote, saveBonusDice, saveBonusDieEntries, displayTotal: fmtDisp(sbTotal) };
+ const sbBase = profile.statblock.saves[ability];
+ const sbScoreDelta = effectiveModifier(profile, session, ability, cond) - modifier(profile.scores?.[ability] ?? 10);
+ const sbTotal = sbBase + sbScoreDelta + effectBonus + manualMod;
+ const sbTerms = [{ label: "Statblock base", value: sbBase, signed: true }];
+ _pushSignedTerm(sbTerms, ability + " change", sbScoreDelta);
+ _pushSaveEffectTerms(sbTerms);
+ _pushSignedTerm(sbTerms, "Manual modifier", manualMod);
+ _pushDieTerms(sbTerms);
+ const formulaSpec = buildFormulaSpec({ label: ability + " Saving Throw", rule: "Statblock base + Bonuses", terms: sbTerms, total: fmtDisp(sbTotal) });
+ return { total: sbTotal, baseMod, saveRank: Math.max(saveRank, 1), adaptBonus: 0, effectBonus, itemSaveBonus: 0, itemSaveSources: [], manualMod, substitutedFrom, rigidNote, saveBonusDice, saveBonusDieEntries, displayTotal: fmtDisp(sbTotal), formulaSpec };
  }
  const finalTotal = importTweakOverride !== null ? (importTweakOverride + manualMod) : (baseMod + saveRank * profile.proficiency + adaptBonus + effectBonus + itemSaveBonus + importTweakBonus + manualMod);
- return { total: finalTotal, baseMod, saveRank, adaptBonus, effectBonus, itemSaveBonus, itemSaveSources: itemSaves.sources, importTweakBonus, importTweakOverride, manualMod, substitutedFrom, rigidNote, saveBonusDice, saveBonusDieEntries, displayTotal: fmtDisp(finalTotal) };
+ const terms = [];
+ let rule = "1d20 + " + ability + " + Proficiency + Bonuses";
+ if (importTweakOverride !== null) {
+ rule = "Imported override" + (manualMod ? " + Manual modifier" : "");
+ terms.push({ label: "Imported override", value: importTweakOverride, signed: true });
+ } else {
+ const abLbl = substitutedFrom ? ability + " (" + substitutedFrom + ")" : ability;
+ terms.push({ label: abLbl, value: baseMod, signed: true });
+ if (saveRank === 2) _pushSignedTerm(terms, "Expertise", 2 * profile.proficiency);
+ else if (saveRank === 1) _pushSignedTerm(terms, "Proficiency", profile.proficiency);
+ else _pushSignedTerm(terms, "½ Proficiency", adaptBonus, { source: "Adaptability Routine" });
+ _pushSaveEffectTerms(terms);
+ if (itemSaveBonus) {
+ const itemSrcList = (itemSaves.sources || []).map(s => (typeof s === "string" ? { label: s, source: { kind: "equipment", name: s } } : s));
+ _pushSignedTerm(terms, "Equipped items", itemSaveBonus, itemSrcList.length ? { sources: itemSrcList } : null);
+ }
+ _pushSignedTerm(terms, "Imported tweak", importTweakBonus);
+ }
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ _pushDieTerms(terms);
+ const formulaSpec = buildFormulaSpec({ label: ability + " Saving Throw", rule, terms, total: fmtDisp(finalTotal) });
+ return { total: finalTotal, baseMod, saveRank, adaptBonus, effectBonus, itemSaveBonus, itemSaveSources: itemSaves.sources, importTweakBonus, importTweakOverride, manualMod, substitutedFrom, rigidNote, saveBonusDice, saveBonusDieEntries, displayTotal: fmtDisp(finalTotal), formulaSpec };
 }
 function characterTraits(profile, session) {
  return _cachedFor("characterTraits", profile, session, () => _characterTraitsUncached(profile, session));
@@ -3961,6 +4061,92 @@ function effectiveScores(profile, session) {
 function _effectiveScoresUncached(profile, session) {
  return computeEffectiveScores(profile, session);
 }
+function abilityScoreBreakdown(profile, session, ability) {
+ const abName = abilities.find(a => a.toLowerCase() === String(ability || "").toLowerCase()) || ability;
+ const baseScores = profile?.baseScores || profile?.scores || {};
+ const overrides = profile?.scoreOverrides || {};
+ const abEff = resolveAbilityEffects(profile, session);
+ const abImportTw = resolveImportTweakStatDelta(profile, session, "ability:" + abName);
+ const hasManagedOv = Array.isArray(session?.importTweaks) && session.importTweaks.some(t => t && t.category === "ability" && t.target === abName && t.mode === "override");
+ const effectiveOv = hasManagedOv ? abImportTw.override : (overrides[abName] ?? null);
+ const manualMod = (Number(session?.statModifiers?.["ability:" + abName]) || 0) + (Number(session?.abilityAdjustments?.[abName]) || 0);
+ const clampScore = v => clamp(v, 1, 30);
+ const rawBase = baseScores[abName];
+ const base = (rawBase !== null && rawBase !== undefined && rawBase !== "" && Number.isFinite(Number(rawBase))) ? Number(rawBase) : 10;
+ const cap = abEff?.caps?.[abName] || 20;
+ let featAsiBonus = 0, effectBonus = 0, floorApplied = 0, capApplied = false;
+ const effectSources = [];
+ const terms = [];
+ let score;
+ if (effectiveOv !== null && effectiveOv !== undefined) {
+ const ovVal = Number(effectiveOv);
+ score = clampScore(ovVal + manualMod);
+ terms.push({ label: "Override", value: ovVal });
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ } else {
+ let cur = base;
+ terms.push({ label: "Base score", value: base });
+ if (abImportTw.bonus) {
+ const nxt = clampScore(cur + abImportTw.bonus);
+ const d = nxt - cur;
+ cur = nxt;
+ _pushSignedTerm(terms, "Imported tweak", d);
+ }
+ for (const feat of session?.feats || []) {
+ const rule = featRule(feat.name);
+ if (Array.isArray(rule?.effects) && rule.effects.some(e => e.type === "abilityBonus")) continue;
+ const chosen = feat.abilityChoice || (rule?.attributes?.length === 1 ? rule.attributes[0] : "");
+ if (chosen === abName && cur < cap) {
+ cur = Math.min(cap, cur + 1);
+ featAsiBonus += 1;
+ effectSources.push({ label: feat.name, value: 1, source: { kind: "feat", name: feat.name } });
+ terms.push({ label: feat.name, value: 1, signed: true, source: { kind: "feat", name: feat.name } });
+ } else if (chosen === abName && cur >= cap) capApplied = true;
+ }
+ const rawEffBonus = abEff?.bonuses?.[abName] || 0;
+ if (rawEffBonus) {
+ const nxt = Math.min(cap, cur + rawEffBonus);
+ if (cur + rawEffBonus > cap) capApplied = true;
+ effectBonus = nxt - cur;
+ cur = nxt;
+ _pushSignedTerm(terms, "Active effects", effectBonus);
+ }
+ const floorVal = abEff?.floors?.[abName] || 0;
+ if (floorVal && cur < floorVal) {
+ floorApplied = floorVal - cur;
+ cur = floorVal;
+ _pushSignedTerm(terms, "Floor (" + floorVal + ")", floorApplied);
+ }
+ if (manualMod) {
+ const nxt = clampScore(cur + manualMod);
+ _pushSignedTerm(terms, "Manual modifier", nxt - cur);
+ cur = nxt;
+ }
+ const scOv = abEff?.scoreOverrides?.[abName];
+ if (scOv?.target === "$caScore") {
+ const allEff = effectiveScores(profile, session);
+ const ovTarget = allEff?.[abName];
+ if (Number.isFinite(ovTarget) && ovTarget !== cur) {
+ _pushSignedTerm(terms, "Score override", ovTarget - cur);
+ cur = ovTarget;
+ }
+ }
+ score = cur;
+ }
+ const mod = modifier(score);
+ const formulaSpec = buildFormulaSpec({
+ label: abName,
+ rule: (effectiveOv !== null && effectiveOv !== undefined) ? "Override" + (manualMod ? " + Manual modifier" : "") : "Base + Feats + Active effects" + (manualMod ? " + Manual modifier" : ""),
+ terms,
+ total: String(score),
+ arrowTo: signed(mod)
+ });
+ return {
+ ability: abName, base, speciesBonus: 0, featAsiBonus, effectBonus, effectSources,
+ floorApplied, capApplied, manualMod, importTweakBonus: abImportTw.bonus || 0,
+ score, modifier: mod, formulaSpec
+ };
+}
 function effectiveTraining(profile, session) {
  return _cachedFor("effectiveTraining", profile, session, () => _effectiveTrainingUncached(profile, session));
 }
@@ -4053,17 +4239,37 @@ function featHpBonus(profile, session) {
  }
  return total;
 }
-function baseMaxHP(profile, session) {
- const hasManagedHpOv = Array.isArray(session?.importTweaks) && session.importTweaks.some(t => t && t.category === "hpMax" && t.mode === "override");
- const hpTw = resolveImportTweakStatDelta(profile, session, "hpMax");
- const effHpOv = hasManagedHpOv ? hpTw.override : profile.hpOverride;
- if (effHpOv !== null && effHpOv !== undefined) return Math.max(1, effHpOv);
- const scores = effectiveScores(profile, session);
- const conHp = profile.level * modifier(scores.Constitution);
- const speciesHp = speciesHpBonus(profile, session);
- const featHp = featHpBonus(profile, session);
- const managedHpBonusTw = Array.isArray(session?.importTweaks)
- ? session.importTweaks.find(t => t && t.category === "hpMax" && t.mode === "bonus")
+function hitPointBreakdown(profile, session) {
+ const p = profile || {};
+ const s = session || null;
+ const isStatblock = isStatblockProfile(p);
+ const hasManagedHpOv = Array.isArray(s?.importTweaks) && s.importTweaks.some(t => t && t.category === "hpMax" && t.mode === "override");
+ const hpTw = resolveImportTweakStatDelta(p, s, "hpMax");
+ const effHpOv = hasManagedHpOv ? hpTw.override : p.hpOverride;
+ const manualMod = Number(s?.statModifiers?.hpMax) || 0;
+ const importTweakBonus = hpTw.bonus || 0;
+ if (effHpOv !== null && effHpOv !== undefined) {
+ const baseMax = Math.max(1, effHpOv);
+ const maxHp = Math.max(1, baseMax + manualMod);
+ const terms = [{ label: isStatblock ? "Statblock HP" : "Override", value: effHpOv }];
+ if (effHpOv < 1) _pushSignedTerm(terms, "Minimum HP floor", 1 - effHpOv);
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ if (baseMax + manualMod < 1) _pushSignedTerm(terms, "Minimum HP floor", 1 - (baseMax + manualMod));
+ return {
+ maxHp, baseMax, hpDice: 0, conHp: 0, speciesHp: 0, featHp: 0, extraBonus: 0,
+ effHp: 0, archHp: 0, effectHp: 0, compMaxHpPen: 0, manualMod, importTweakBonus,
+ hpOverride: effHpOv, isStatblock,
+ formulaSpec: buildFormulaSpec({ label: "Maximum HP", rule: (isStatblock ? "Statblock HP" : "Override") + (manualMod ? " + Manual modifier" : ""), terms, total: String(maxHp) })
+ };
+ }
+ const scores = effectiveScores(p, s);
+ const lvl = p.level || 1;
+ const hpDice = Number(p.hpDice) || 0;
+ const conHp = lvl * modifier(scores.Constitution ?? 10);
+ const speciesHp = speciesHpBonus(p, s);
+ const featHp = featHpBonus(p, s);
+ const managedHpBonusTw = Array.isArray(s?.importTweaks)
+ ? s.importTweaks.find(t => t && t.category === "hpMax" && t.mode === "bonus")
  : null;
  const extraBonus = managedHpBonusTw
  ? (managedHpBonusTw.status === "removed"
@@ -4071,24 +4277,56 @@ function baseMaxHP(profile, session) {
  : (managedHpBonusTw.status === "kept"
  ? (Number(managedHpBonusTw.value) || 0)
  : ((Number(managedHpBonusTw.value) || 0) === speciesHp ? 0 : (Number(managedHpBonusTw.value) || 0))))
- : (profile.extraHpBonus ?? Math.max(0, (profile.hpBonus || 0) - speciesHp));
- const effHp = session ? (activeEffectModifiers(profile, session).maxHPBonus || 0) : 0;
- const archHp = session ? (archetypePassiveSummary(profile, session).hpPerLevel || 0) * (profile.level || 1) : 0;
+ : (p.extraHpBonus ?? Math.max(0, (p.hpBonus || 0) - speciesHp));
+ const effHp = s ? (activeEffectModifiers(p, s).maxHPBonus || 0) : 0;
+ const archHp = s ? (archetypePassiveSummary(p, s).hpPerLevel || 0) * lvl : 0;
  let effectHp = 0;
+ const effectHpEntries = [];
  if (typeof resolveHpEffects === "function") {
- const hpEff = resolveHpEffects(profile, session);
- for (const s of hpEff.sources) {
- if (s.kind === "species" && speciesHp > 0) continue;
- if (s.kind === "feat" && Number.isFinite(s.perLevel)) continue;
- if (s.kind === "archetype" && archHp > 0) continue;
- if (Number.isFinite(s.perLevel)) effectHp += s.perLevel * (profile.level || 1);
- if (Number.isFinite(s.flat)) effectHp += s.flat;
+ const hpEff = resolveHpEffects(p, s);
+ for (const src of hpEff.sources) {
+ if (src.kind === "species" && speciesHp > 0) continue;
+ if (src.kind === "feat" && Number.isFinite(src.perLevel)) continue;
+ if (src.kind === "archetype" && archHp > 0) continue;
+ const amt = (Number.isFinite(src.perLevel) ? src.perLevel * lvl : 0) + (Number.isFinite(src.flat) ? src.flat : 0);
+ if (amt) {
+ effectHp += amt;
+ effectHpEntries.push({ label: src.name || "Effect", value: amt, source: src.sourceObj || src.name || undefined });
  }
  }
- const compMaxHpPen = (session)
- ? Math.max(0, Number(computeCompanionOverPbPenalties(profile, session)?.maxHp) || 0)
- : 0;
- return Math.max(1, profile.hpDice + conHp + speciesHp + featHp + extraBonus + effHp + archHp + effectHp - compMaxHpPen);
+ }
+ const compMaxHpPen = s ? Math.max(0, Number(computeCompanionOverPbPenalties(p, s)?.maxHp) || 0) : 0;
+ const rawBaseMax = hpDice + conHp + speciesHp + featHp + extraBonus + effHp + archHp + effectHp - compMaxHpPen;
+ const baseMax = Math.max(1, rawBaseMax);
+ const maxHp = Math.max(1, baseMax + manualMod);
+ const terms = [{ label: "Hit Dice", value: hpDice }];
+ _pushSignedTerm(terms, "Constitution", conHp);
+ _pushSignedTerm(terms, "Species", speciesHp, p.species ? { source: { kind: "species", name: p.species } } : null);
+ _pushSignedTerm(terms, "Feats", featHp);
+ _pushSignedTerm(terms, "Extra HP", extraBonus);
+ _pushSignedTerm(terms, "Active effects", effHp);
+ _pushSignedTerm(terms, "Archetype", archHp);
+ for (const ee of effectHpEntries) _pushSignedTerm(terms, ee.label, ee.value, ee.source ? { source: ee.source } : null);
+ _pushSignedTerm(terms, "Companion penalty", -compMaxHpPen);
+ if (rawBaseMax < 1) _pushSignedTerm(terms, "Minimum HP floor", 1 - rawBaseMax);
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ if (baseMax + manualMod < 1) _pushSignedTerm(terms, "Minimum HP floor", 1 - (baseMax + manualMod));
+ const formulaSpec = buildFormulaSpec({
+ label: "Maximum HP",
+ rule: "Hit Dice + Constitution + Bonuses" + (manualMod ? " + Manual modifier" : ""),
+ terms,
+ total: String(maxHp)
+ });
+ return {
+ maxHp, baseMax, hpDice, conHp, speciesHp, featHp, extraBonus, effHp, archHp,
+ effectHp, compMaxHpPen, manualMod, importTweakBonus, hpOverride: null, isStatblock,
+ formulaSpec
+ };
+}
+function baseMaxHP(profile, session) {
+ const bd = hitPointBreakdown(profile, session);
+ if (bd.hpOverride === null && (profile?.hpDice == null || profile?.level == null)) return NaN;
+ return bd.baseMax;
 }
 const DEFENSIVE_COMBAT_TRAIT_KINDS = new Set([
  "antiStealthAura",
@@ -5616,29 +5854,45 @@ function resolveSelectableLanguages(profile, session = null, currentPick = null,
 function resistanceNames(profile, session = null) {
  return defenseProfile(profile, session).resistances;
 }
-function effectiveCharacterSize(profile, session = null) {
+function sizeBreakdown(profile, session = null) {
  const override = String(session?.sizeOverride || "").trim();
- if (override) return override;
- if (profile?.isStatblock) {
- const sbSize = String(profile?.statblock?.size || "").trim();
- if (sbSize) return sbSize;
- }
  const sp = speciesRecord(profile?.species);
- if (sp && hasHalfHumanHeritageSpec(sp)) {
+ let baseSize = String(sp?.size || "").trim() || "Medium";
+ let sourceLabel = sp?.name ? sp.name : "Default";
+ if (profile?.isStatblock && String(profile?.statblock?.size || "").trim()) {
+ baseSize = String(profile.statblock.size).trim();
+ sourceLabel = "Statblock";
+ } else if (sp && hasHalfHumanHeritageSpec(sp)) {
  const hhParent = String(profile?.speciesHalfHumanParent || profile?.choices?.halfHumanParent || "").trim();
  const hh = resolveHalfHumanHeritageSpec(sp, hhParent);
  const explicitHhSize = String(profile?.speciesHalfHumanSize || profile?.choices?.halfHumanSize || "").trim();
  if (explicitHhSize && hh?.sizeOptions?.length) {
  const matched = hh.sizeOptions.find(opt => normalizeName(opt) === normalizeName(explicitHhSize));
- if (matched) return matched;
+ if (matched) { baseSize = matched; sourceLabel = sp.name || "Half-Human Heritage"; }
+ } else if (!String(profile?.size || "").trim() && hh?.sizeOptions?.length === 1 && hh.sizeOptions[0]) {
+ baseSize = hh.sizeOptions[0];
+ sourceLabel = sp.name || "Half-Human Heritage";
+ } else if (String(profile?.size || "").trim()) {
+ baseSize = String(profile.size).trim();
+ sourceLabel = "Profile";
  }
- if (!String(profile?.size || "").trim() && hh?.sizeOptions?.length === 1 && hh.sizeOptions[0]) {
- return hh.sizeOptions[0];
+ } else if (String(profile?.size || "").trim()) {
+ baseSize = String(profile.size).trim();
+ sourceLabel = sp?.name || "Profile";
  }
- }
- const profSize = String(profile?.size || "").trim();
- if (profSize) return profSize;
- return String(sp?.size || "").trim() || "Medium";
+ const size = override || baseSize;
+ const sizeModSources = override ? [{ label: "Manual override", value: override }] : [];
+ const terms = [{ label: override ? "Override" : sourceLabel, value: size, raw: true }];
+ const formulaSpec = buildFormulaSpec({
+ label: "Character Size",
+ rule: override ? "Override (replaces " + baseSize + ")" : "Species size",
+ terms,
+ total: size
+ });
+ return { size, baseSize, override, sourceLabel, sizeModSources, formulaSpec };
+}
+function effectiveCharacterSize(profile, session = null) {
+ return sizeBreakdown(profile, session).size;
 }
 const _pNum = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 function containerCompartments(it) {
@@ -5852,6 +6106,17 @@ function carryingStats(profile, session) {
  const encumbered = mode === "variant"
  ? (!overloaded && !overCapacity && !heavilyEncumbered && rounded > encumberedAt)
  : overCapacity;
+ const strScore = scores.Strength ?? 10;
+ const carryTerms = [{ label: "Strength", value: strScore }, { label: "Base factor", value: 15, op: "×" }];
+ if (totalMult !== 1) carryTerms.push({ label: "Size / feature multiplier", value: +totalMult.toFixed(2), op: "×" });
+ const formulaSpec = buildFormulaSpec({
+ label: "Carrying Capacity",
+ rule: mode === "variant"
+ ? "Strength × 15 × Size/Feature Multiplier (Variant: ×5 Encumbered · ×10 Heavy · ×30 Max Load)"
+ : "Strength × 15 × Size/Feature Multiplier (Max Load ×30)",
+ terms: carryTerms,
+ total: capacity + " lb"
+ });
  return {
  mode,
  carried: rounded,
@@ -5866,7 +6131,8 @@ function carryingStats(profile, session) {
  heavilyEncumbered,
  overCapacity,
  overloaded,
- hasDisadvantage: overloaded || overCapacity || heavilyEncumbered
+ hasDisadvantage: overloaded || overCapacity || heavilyEncumbered,
+ formulaSpec
  };
 }
 function isWeaponProficient(profile, session, rule) {
@@ -6326,7 +6592,7 @@ function unarmedWeaponStats(profile, raging, session = null) {
  ? [{ label: "Override", value: tweak.toHitOverride }]
  : [
  { label: uAbShort, value: abMod, ...uAbSrc },
- { label: "Prof", value: profile.proficiency },
+ { label: "Proficiency", value: profile.proficiency },
  ...(effTweakHit ? [{ label: "Unarmed Bonus", value: effTweakHit }] : []),
  ...(effModsU.unarmedBonus ? [{ label: "Unarmed Feature", value: effModsU.unarmedBonus }] : []),
  ...uEffAtkEntries
@@ -7047,7 +7313,7 @@ function buildWeaponBreakdowns(item, rule, calc) {
  ]
  : [
  { label: smart ? "Smart (" + abShort + ")" : abShort, value: abilityMod, ...smartSrc, ...nimanSrc, ...monkSrc, ...caSrc },
- ...(effectiveProf ? [{ label: smart ? "Smart Prof" : "Prof", value: effectiveProf, ...smartSrc }] : []),
+ ...(effectiveProf ? [{ label: smart ? "Smart Proficiency" : "Proficiency", value: effectiveProf, ...smartSrc }] : []),
  ...(item.attackBonus ? [{ label: "Item Bonus", value: item.attackBonus }] : []),
  ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount, source: recklessSrc }] : []),
  ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount, source: defensiveSrc }] : []),
@@ -8659,7 +8925,7 @@ function buildWeaponBreakdownModel(profile, session, item, stats, opts = {}) {
  ? stats.attackBreakdown.map(t => formatWeaponAttackBreakdownTerm(t, signed)).filter(Boolean)
  : [
  { label: abShort, value: signed(stats.abilityMod || 0), signed: true },
- ...(stats.proficient ? [{ label: "Prof", value: signed(profVal), signed: true }] : []),
+ ...(stats.proficient ? [{ label: "Proficiency", value: signed(profVal), signed: true }] : []),
  ...(extraHit ? [{ label: "Modifier", value: signed(extraHit), signed: true }] : [])
  ];
  const riderMods = o.riderModifiers && typeof o.riderModifiers === "object" ? o.riderModifiers : null;
@@ -8728,7 +8994,7 @@ function buildWeaponBreakdownModel(profile, session, item, stats, opts = {}) {
  const formulas = [
  ...(rollsAttack ? [{
  label: "Attack",
- rule: "1d20 + Ability + Prof (if prof) + Bonuses",
+ rule: "1d20 + Ability + Proficiency (if proficient) + Bonuses",
  terms: atkTerms,
  total: attackTotalStr
  }] : []),
@@ -8781,10 +9047,12 @@ function buildWeaponBreakdownModel(profile, session, item, stats, opts = {}) {
  cleanNotes.push(s);
  }
  const filteredNotes = cleanNotes.filter(n => !propKeys.has(normalizeName(n)) && !/^not proficient$/i.test(n));
+ const dp = Array.isArray(o.dedupeNotePrefixes) ? o.dedupeNotePrefixes.map(x => String(x || "").trim().toLowerCase()).filter(Boolean) : [];
  const dedupedNotes = filteredNotes.filter(n => {
  const low = String(n || "").toLowerCase();
  if ((stats.activePoisons || []).some(p => low.startsWith(String(p.name || "").toLowerCase() + ":"))) return false;
  if ((stats.activeEnhancements || []).some(e => low.startsWith(String(e.name || "").toLowerCase() + ":"))) return false;
+ if (dp.length && dp.some(px => low === px || low.startsWith(px + ":") || low.startsWith(px + " (") || low.includes("(" + px + ","))) return false;
  return true;
  });
  if (stats.burstRapid && typeof stats.burstRapid === "object") {
@@ -10026,6 +10294,10 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
     saveSuccessDamage: _saveSuccessDamage
   } : null;
   const effectiveDamageChange = damageChange + _gtDmgBonus;
+  const dedupeNotePrefixes = [...new Set([
+    ...riderBuckets.all,
+    ...modalAttackOptions
+  ].flatMap(r => [r?.name, r?.sourceName, r?.source?.name]).map(v => String(v || "").trim().toLowerCase()).filter(Boolean))];
   const breakdown = buildWeaponBreakdownModel(profile, sess, item, effectiveFlowStats, {
     name,
     phase,
@@ -10035,7 +10307,8 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
     damageChange: effectiveDamageChange,
     riderModifiers: breakdownRiderModifiers,
     spendInspiration,
-    grantedBy: fs.grantedBy || null
+    grantedBy: fs.grantedBy || null,
+    dedupeNotePrefixes
   });
  const diceMult = Math.max(1, Number(selectedOption?.onFailure?.diceMultiplier) || 1);
  const _dmgFmtOpts = { diceMultiplier: diceMult, damageChange: effectiveDamageChange, hasSpecialNoDice: breakdown.hasSpecialNoDice };
@@ -11206,6 +11479,7 @@ function _armorStatsUncached(profile, session) {
  if (interlockingAC) extraACSources.push("Interlocking (+" + interlockingAC + ")");
  const defAC = resolveDefenseEffects(profile, session);
  let primitiveACBonus = 0;
+ const acTermEntries = [];
  const winningFormulaAbilities = new Set();
  if (!armor && allowUnarmored && traits.unarmoredDefense) {
  winningFormulaAbilities.add("Dexterity");
@@ -11285,6 +11559,7 @@ function _armorStatsUncached(profile, session) {
  }
  if (bonusVal) {
  primitiveACBonus += bonusVal;
+ acTermEntries.push({ label: ab.source || "Effect", value: bonusVal, source: ab.sourceObj || ab.source || undefined });
  extraACSources.push(`${ab.source} (${signed(bonusVal)})`);
  }
  }
@@ -11298,6 +11573,7 @@ function _armorStatsUncached(profile, session) {
  const infDef = infArmor || infShield;
  if (infDef && infDef.bonus > 0) {
  primitiveACBonus += infDef.bonus;
+ acTermEntries.push({ label: infDef.sourceName || "Infusion", value: infDef.bonus, source: infDef.sourceName || undefined });
  extraACSources.push(`${infDef.sourceName} (+${infDef.bonus})`);
  }
  }
@@ -11322,8 +11598,38 @@ function _armorStatsUncached(profile, session) {
  ? 0
  : (hasManagedAcBonus ? (acImportTw.bonus || 0) : (profile?.acBonus || 0));
  let computed = (effectiveAcOverride ?? (base + armorDex + shieldBonus + effectiveExportAcBonus)) + effMods.acBonus + weaponStanceAC + anchorCoverAC + interlockingAC + primitiveACBonus + itemACBonus + manualACMod;
+ const acTerms = [];
+ let acRule;
+ if (effectiveAcOverride !== null && effectiveAcOverride !== undefined) {
+ acRule = (isStatblockProfile(profile) ? (unarmoredLabel || "Statblock AC") : "Override") + " + Bonuses";
+ acTerms.push({ label: isStatblockProfile(profile) ? (unarmoredLabel || "Statblock AC") : "Override", value: effectiveAcOverride });
+ } else if (armor) {
+ acRule = armor.name + (armorDex ? " + Dexterity" : "") + (shieldBonus ? " + Shield" : "");
+ acTerms.push({ label: armor.name + " base", value: base, source: { kind: "equipment", name: armor.name } });
+ const winAb = [...winningFormulaAbilities][0] || "Dexterity";
+ _pushSignedTerm(acTerms, winAb + (armorDex < rawDex && winAb === "Dexterity" ? " (capped)" : ""), armorDex);
+ _pushSignedTerm(acTerms, shield?.name || "Shield", shieldBonus, shield?.name ? { source: { kind: "equipment", name: shield.name } } : null);
+ _pushSignedTerm(acTerms, "Export bonus", effectiveExportAcBonus);
+ } else {
+ acRule = unarmoredLabel || "10 + Dexterity";
+ acTerms.push({ label: unarmoredLabel || "Unarmored base", value: base });
+ _pushSignedTerm(acTerms, shield?.name || "Shield", shieldBonus, shield?.name ? { source: { kind: "equipment", name: shield.name } } : null);
+ _pushSignedTerm(acTerms, "Export bonus", effectiveExportAcBonus);
+ }
+ _pushSignedTerm(acTerms, "Active effects", effMods.acBonus);
+ _pushSignedTerm(acTerms, "Weapon stance", weaponStanceAC);
+ _pushSignedTerm(acTerms, "Anchor cover", anchorCoverAC);
+ _pushSignedTerm(acTerms, "Interlocking", interlockingAC);
+ for (const ae of acTermEntries) _pushSignedTerm(acTerms, ae.label, ae.value, ae.source ? { source: ae.source } : null);
+ if (itemACBonus) {
+ const itemSrcs = (itemAC.sources || []).map(s => (typeof s === "string" ? { label: s, source: { kind: "equipment", name: s } } : s));
+ _pushSignedTerm(acTerms, "Equipped items", itemACBonus, itemSrcs.length ? { sources: itemSrcs } : null);
+ }
+ _pushSignedTerm(acTerms, "Manual modifier", manualACMod);
+ const formulaSpec = buildFormulaSpec({ label: "Armor Class", rule: acRule, terms: acTerms, total: String(computed) });
  return {
  value: computed,
+ formulaSpec,
  armor, shield,
  unarmoredLabel,
  unarmoredDefenseClass: allowUnarmored ? (traits.unarmoredDefenseClass || "") : "",
@@ -11582,6 +11888,60 @@ function speedBreakdown(profile, session, conditions = null) {
  modes[key] = 0;
  }
  }
+ const spdTerms = [{ label: "Base speed", value: effWalkBase }];
+ _pushSignedTerm(spdTerms, "Unarmored Movement", unarmoredBonus);
+ _pushSignedTerm(spdTerms, "Feats", featBonus);
+ _pushSignedTerm(spdTerms, "Class options", traits.classOptSpeedBonus || 0);
+ _pushSignedTerm(spdTerms, "Archetype", archWalkBonus);
+ _pushSignedTerm(spdTerms, "Active effects", effMods.speedBonus);
+ _pushSignedTerm(spdTerms, "Speed bonuses", effWalkBonus);
+ _pushSignedTerm(spdTerms, "Armor penalty", -(armor.speedPenalty || 0));
+ _pushSignedTerm(spdTerms, "Manual modifier", manualSpeedMod);
+ const totalSpdMult = effMods.speedMultiplier * effWalkMult;
+ const spdAfterCond = conditions ? movementSpeed(scaled, conditions, effSlowedStep) : scaled;
+ const encPen = (speedZeroedByEffect || carry.overloaded) ? -spdAfterCond
+ : carry.overCapacity ? Math.min(0, 5 - spdAfterCond)
+ : carry.heavilyEncumbered ? Math.max(-spdAfterCond, -20)
+ : carry.encumbered ? Math.max(-spdAfterCond, -10) : 0;
+ const spdCondDelta = spdAfterCond - scaled;
+ const spdCapDelta = (effMods.speedMax !== null && Number.isFinite(effMods.speedMax)) ? Math.min(0, effMods.speedMax - (spdAfterCond + encPen)) : 0;
+ if (speedZeroedByEffect || (conditions && spdAfterCond === 0 && scaled > 0)) {
+ const zeroTerms = [{ label: speedZeroedByEffect ? "Effect speed lock" : "Condition speed lock", value: 0 }];
+ const formulaSpec = buildFormulaSpec({ label: "Walking Speed", rule: "Speed reduced to 0 ft", terms: zeroTerms, total: "0 ft" });
+ return {
+ speciesBase: base, unarmoredBonus, featBonus, featSources,
+ effectBonus: effMods.speedBonus, effectMultiplier: effMods.speedMultiplier, effectSources: effMods.speedSources,
+ primitiveWalkBonus: effWalkBonus, primitiveWalkSources: effWalkSources, primitiveWalkMultiplier: effWalkMult, primitiveWalkMultiplierSources: effWalkMultSources,
+ armorPenalty: armor.speedPenalty, manualMod: manualSpeedMod, slowedStep: effSlowedStep, standFromProneFeet, jump,
+ encumbered: carry.encumbered, heavilyEncumbered: carry.heavilyEncumbered, overCapacity: carry.overCapacity, overloaded: carry.overloaded, carry, modes,
+ notes: [
+ ...(effMods.tacticalNotes || []),
+ ...((resolveDefenseEffects(profile, session).speeds).flatMap(sp => {
+ const out = [];
+ if (Number.isFinite(sp.jumpMultiplier) && sp.jumpMultiplier > 1) out.push(`${sp.source}: ×${sp.jumpMultiplier} jump distance`);
+ if (sp.ignoreDifficultTerrain === true) {
+ const dtLbl = (sp.sourceObj?.kind === "class" && normalizeName(sp.source) === "scout") ? "Pathfinder" : sp.source;
+ out.push(`${dtLbl}: ignore difficult terrain`);
+ } else if (typeof sp.ignoreDifficultTerrain === "string" && !sp.note) {
+ out.push(`${sp.source}: ignore ${sp.ignoreDifficultTerrain} difficult terrain`);
+ }
+ if (sp.note) out.push(`${sp.source}: ${interpolateRuleTokens(sp.note, profile, session)}`);
+ return out;
+ }))
+ ],
+ live, formulaSpec
+ };
+ }
+ if (totalSpdMult !== 1) _pushSignedTerm(spdTerms, "Speed multiplier (×" + totalSpdMult + ")", scaled - rawBase);
+ _pushSignedTerm(spdTerms, "Conditions", spdCondDelta);
+ _pushSignedTerm(spdTerms, "Encumbrance", encPen);
+ _pushSignedTerm(spdTerms, "Speed cap", spdCapDelta);
+ const formulaSpec = buildFormulaSpec({
+ label: "Walking Speed",
+ rule: "Base + Bonuses − Penalties" + (totalSpdMult !== 1 ? " × Multiplier" : ""),
+ terms: spdTerms,
+ total: live + " ft"
+ });
  return {
  speciesBase: base,
  unarmoredBonus,
@@ -11620,8 +11980,236 @@ function speedBreakdown(profile, session, conditions = null) {
  return out;
  }))
  ],
- live
+ live,
+ formulaSpec
  };
+}
+function initiativeBreakdown(profile, session, conditions = null) {
+ const p = profile || {};
+ const s = session || null;
+ const cond = conditions || conditionState(s, p);
+ const scores = effectiveScores(p, s);
+ const traits = characterTraits(p, s);
+ const effMods = activeEffectModifiers(p, s);
+ const initEff = typeof resolveInitiativeEffects === "function" ? resolveInitiativeEffects(p, s) : { bonus: 0, advantage: false, advantageSources: [], proficiency: false, halfProficiency: false, abilityAdds: [], abilityOverrides: [], dice: [], sources: [] };
+ const prof = Number(p.proficiency) || (p.level > 0 ? Math.floor((p.level - 1) / 4) + 2 : 2);
+ const dexMod = effectiveModifier(p, s, "Dexterity", cond);
+ let ability = "Dexterity", abilityMod = dexMod, overrideSource = "";
+ for (const ov of initEff.abilityOverrides || []) {
+ const rawAb = String(ov?.ability || "");
+ const isForce = rawAb.toLowerCase() === "forcecasting";
+ let resolvedAb = rawAb;
+ if (isForce) {
+ const csAb = typeof castingStats === "function" ? castingStats(p, s)?.forceAbility : "";
+ resolvedAb = (csAb && csAb !== "Wisdom" && csAb !== "Charisma")
+ ? csAb
+ : (modifier(scores.Charisma ?? 10) > modifier(scores.Wisdom ?? 10) ? "Charisma" : "Wisdom");
+ }
+ if (!resolvedAb) continue;
+ const cand = effectiveModifier(p, s, resolvedAb, cond);
+ if (ov.mode === "replace" || cand > abilityMod) {
+ abilityMod = cand; ability = resolvedAb; overrideSource = ov.source || "Feature";
+ }
+ }
+ const halfProfInit = ((traits.isSentinel || initEff.halfProficiency) && !traits.alert && !initEff.proficiency) ? Math.floor(prof / 2) : 0;
+ const profBonus = (traits.alert || initEff.proficiency) ? prof : halfProfInit;
+ const profLabel = (traits.alert || initEff.proficiency) ? "Proficiency" : (halfProfInit > 0 ? "½ Proficiency" : "");
+ const abilityAddEntries = (initEff.abilityAdds || []).map(a => ({
+ label: a.ability, value: Math.max(Number.isFinite(a.minBonus) ? a.minBonus : -Infinity, modifier(scores[a.ability] ?? 10)), source: a.source
+ }));
+ const abilityAddTotal = abilityAddEntries.reduce((sum, x) => sum + x.value, 0);
+ const exportBonus = Number(p.initiativeBonus) || 0;
+ const effFlat = Number(effMods.initiativeFlatBonus) || 0;
+ const initEffBonus = Number(initEff.bonus) || 0;
+ const manualMod = Number(s?.statModifiers?.initiative) || 0;
+ const initTw = resolveImportTweakStatDelta(p, s, "initiative");
+ const importTweakBonus = initTw.bonus || 0;
+ const hasSbInit = isStatblockProfile(p) && Number.isFinite(Number(p.statblock?.initiative));
+ const hasOverride = (p.initiativeOverride !== null && p.initiativeOverride !== undefined) || hasSbInit;
+ const overrideVal = (p.initiativeOverride !== null && p.initiativeOverride !== undefined) ? Number(p.initiativeOverride) : (hasSbInit ? Number(p.statblock.initiative) : 0);
+ const total = (hasOverride ? overrideVal : (abilityMod + profBonus + exportBonus)) + effFlat + initEffBonus + abilityAddTotal + importTweakBonus + manualMod;
+ const bonusDice = Array.isArray(initEff.dice) ? initEff.dice.slice() : [];
+ const displayTotal = formatToHitDisplay(total, bonusDice.map(d => String(d).replace(/\s*\([^)]*\)\s*$/, "")));
+ const terms = [];
+ if (hasOverride) {
+ terms.push({ label: hasSbInit && p.initiativeOverride == null ? "Statblock Initiative" : "Override", value: overrideVal, signed: true });
+ } else {
+ terms.push({ label: ability + (overrideSource ? " (" + overrideSource + ")" : ""), value: abilityMod, signed: true });
+ _pushSignedTerm(terms, profLabel, profBonus, halfProfInit > 0 && traits.isSentinel ? { source: { kind: "classFeature", name: "Led by the Force", className: "Sentinel" } } : null);
+ _pushSignedTerm(terms, "Export bonus", exportBonus);
+ }
+ _pushSignedTerm(terms, "Active effects", effFlat);
+ _pushSignedTerm(terms, "Initiative bonus", initEffBonus);
+ for (const aa of abilityAddEntries) _pushSignedTerm(terms, aa.label, aa.value, aa.source ? { source: aa.source } : null);
+ _pushSignedTerm(terms, "Imported tweak", importTweakBonus);
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ for (const d of bonusDice) {
+ const m = String(d).match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+ const dieTok = m ? m[1].trim() : String(d).trim();
+ const src = m ? m[2].trim() : "Bonus die";
+ terms.push({ label: src, value: dieTok.startsWith("+") || dieTok.startsWith("−") || dieTok.startsWith("-") ? dieTok : "+" + dieTok, source: m ? src : undefined });
+ }
+ const cm = (typeof checkMode === "function") ? checkMode(p, s || {}, ability, null, typeof armorStats === "function" ? armorStats(p, s) : null) : null;
+ const advantage = Boolean(effMods.initiativeAdv || initEff.advantage || cm?.advantage);
+ const disadvantage = Boolean(effMods.initiativeDisadv || cm?.disadvantage);
+ const rollMode = (advantage && disadvantage) ? "normal" : (advantage ? "advantage" : (disadvantage ? "disadvantage" : "normal"));
+ const rule = hasOverride ? "Override + Bonuses" : ("1d20 + " + ability + (profLabel ? " + " + profLabel : "") + (manualMod ? " + Manual modifier" : ""));
+ return {
+ total, displayTotal, ability, abilityMod, profBonus, profLabel, bonusDice,
+ advantage, disadvantage, rollMode, manualMod, importTweakBonus,
+ formulaSpec: buildFormulaSpec({ label: "Initiative", rule, terms, total: displayTotal })
+ };
+}
+function passiveScoreBreakdown(profile, session, skillName, conditions = null) {
+ const p = profile || {};
+ const s = session || null;
+ const cond = conditions || conditionState(s, p);
+ const sk = String(skillName || "Perception");
+ const defaultAb = (typeof skills === "object" && skills?.[sk]) || "Wisdom";
+ const training = effectiveTraining(p, s);
+ const traits = characterTraits(p, s);
+ const skEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(p, s, sk, defaultAb, cond) : null;
+ const ability = skEff?.effectiveAbility || defaultAb;
+ const abilityMod = effectiveModifier(p, s, ability, cond);
+ const prof = Number(p.proficiency) || (p.level > 0 ? Math.floor((p.level - 1) / 4) + 2 : 2);
+ const trainingRank = Number(training?.[sk]) || 0;
+ const profBonus = trainingRank * prof;
+ const halfProfBonus = (!trainingRank && (traits.isSentinel || skEff?.halfProficiency)) ? Math.floor(prof / 2) : 0;
+ const passiveBonus = skEff ? (skEff.passiveBonus || 0) : (traits.passiveBonus || 0);
+ const manualMod = Number(s?.statModifiers?.["passive" + sk]) || 0;
+ const pTw = resolveImportTweakStatDelta(p, s, "passive:" + sk);
+ const importTweakBonus = pTw.bonus || 0;
+ const total = 10 + abilityMod + profBonus + halfProfBonus + passiveBonus + importTweakBonus + manualMod;
+ const terms = [{ value: 10 }, { label: ability, value: abilityMod, signed: true }];
+ if (trainingRank === 2) _pushSignedTerm(terms, "Expertise", profBonus);
+ else if (trainingRank === 1) _pushSignedTerm(terms, "Proficiency", profBonus);
+ else _pushSignedTerm(terms, "½ Proficiency", halfProfBonus, traits.isSentinel ? { source: { kind: "classFeature", name: "Led by the Force", className: "Sentinel" } } : null);
+ _pushSignedTerm(terms, "Passive bonuses", passiveBonus);
+ _pushSignedTerm(terms, "Imported tweak", importTweakBonus);
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ return {
+ total, skill: sk, ability, abilityMod, trainingRank, profBonus, halfProfBonus,
+ passiveBonus, manualMod, importTweakBonus,
+ formulaSpec: buildFormulaSpec({ label: "Passive " + sk, rule: "10 + " + ability + " + Proficiency + Bonuses", terms, total: String(total) })
+ };
+}
+function skillBreakdown(profile, session, skillName, conditions = null) {
+ const p = profile || {};
+ const s = session || null;
+ const cond = conditions || conditionState(s, p);
+ const sk = String(skillName || "");
+ const ability = (typeof skills === "object" && skills?.[sk]) || "Dexterity";
+ const training = effectiveTraining(p, s);
+ const traits = characterTraits(p, s);
+ const skEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(p, s, sk, ability, cond) : null;
+ const governingAbility = skEff?.effectiveAbility || ability;
+ const abilityMod = effectiveModifier(p, s, governingAbility, cond);
+ const prof = Number(p.proficiency) || (p.level > 0 ? Math.floor((p.level - 1) / 4) + 2 : 2);
+ const rank = Number(training?.[sk]) || 0;
+ const profBonus = rank * prof;
+ const halfProfBonus = (!rank && (traits.isSentinel || skEff?.halfProficiency)) ? Math.floor(prof / 2) : 0;
+ const modEff = Number(activeEffectModifiers(p, s)?.skillBonuses?.[sk]) || 0;
+ const skBonus = Number(skEff?.bonus) || 0;
+ const effectBonus = modEff + skBonus;
+ const sbBase = (isStatblockProfile(p) && Number.isFinite(p.statblock?.skills?.[sk])) ? p.statblock.skills[sk] : null;
+ const sbSkillDelta = sbBase !== null ? (sbBase - (modifier(p.scores?.[governingAbility] ?? 10) + profBonus + halfProfBonus)) : 0;
+ const skTw = resolveImportTweakStatDelta(p, s, "skill:" + sk);
+ const importTweakBonus = skTw.bonus || 0;
+ const importTweakOverride = skTw.override !== undefined ? skTw.override : null;
+ const manualMod = Number(s?.statModifiers?.["skill:" + sk]) || 0;
+ const bonusDice = Array.isArray(skEff?.bonusDice) ? skEff.bonusDice.slice() : [];
+ const total = importTweakOverride !== null
+ ? (importTweakOverride + manualMod)
+ : (abilityMod + profBonus + halfProfBonus + effectBonus + sbSkillDelta + importTweakBonus + manualMod);
+ const displayTotal = formatToHitDisplay(total, bonusDice.map(d => (typeof d === "string" ? d : d.die)));
+ const terms = [];
+ if (importTweakOverride !== null) {
+ terms.push({ label: "Imported override", value: importTweakOverride, signed: true });
+ } else {
+ terms.push({ label: governingAbility, value: abilityMod, signed: true });
+ if (rank === 2) _pushSignedTerm(terms, "Expertise", profBonus);
+ else if (rank === 1) _pushSignedTerm(terms, "Proficiency", profBonus);
+ else _pushSignedTerm(terms, "½ Proficiency", halfProfBonus, traits.isSentinel ? { source: { kind: "classFeature", name: "Led by the Force", className: "Sentinel" } } : null);
+ _pushSignedTerm(terms, "Active effects", modEff);
+ if (Array.isArray(skEff?.bonusSources) && skEff.bonusSources.length) {
+ for (const bs of skEff.bonusSources) _pushSignedTerm(terms, bs.label || "Effect", bs.value, bs.source ? { source: bs.source } : null);
+ } else {
+ _pushSignedTerm(terms, "Active effects", skBonus);
+ }
+ _pushSignedTerm(terms, "Statblock", sbSkillDelta);
+ _pushSignedTerm(terms, "Imported tweak", importTweakBonus);
+ }
+ _pushSignedTerm(terms, "Manual modifier", manualMod);
+ for (const d of bonusDice) {
+ const tok = typeof d === "string" ? d : String(d?.die || "").trim();
+ if (!tok) continue;
+ const src = typeof d === "object" ? (d.source || "Bonus die") : "Bonus die";
+ terms.push({ label: src, value: /^[+−-]/.test(tok) ? tok : "+" + tok, source: (typeof d === "object" && d.source) ? d.source : undefined });
+ }
+ return {
+ skill: sk, ability, governingAbility, abilityMod, rank, profBonus, halfProfBonus,
+ effectBonus, bonusDice, sbSkillDelta, importTweakBonus, importTweakOverride, manualMod,
+ total, displayTotal,
+ formulaSpec: buildFormulaSpec({
+ label: sk,
+ rule: importTweakOverride !== null ? ("Imported override" + (manualMod ? " + Manual modifier" : "")) : ("1d20 + " + governingAbility + " + Proficiency + Bonuses"),
+ terms,
+ total: displayTotal
+ })
+ };
+}
+function concentrationBreakdown(profile, session, conditions = null) {
+ const p = profile || {};
+ const s = session || null;
+ const cond = conditions || conditionState(s, p);
+ const conSave = savingThrowTotal(p, s, "Constitution", cond);
+ const saveEff = typeof resolveSaveEffects === "function" ? resolveSaveEffects(p, s, "Constitution") : null;
+ const concentrationBonus = Number(saveEff?.concentrationBonus) || 0;
+ const concentrationAdv = Boolean(saveEff?.concentrationAdv);
+ const concentrationRollFloor = Number(saveEff?.concentrationRollFloor) || 0;
+ const concTotal = conSave.total + concentrationBonus;
+ const concList = typeof activeConcentrations === "function"
+ ? activeConcentrations(s)
+ : [s?.concentration, s?.concentration2].filter(Boolean);
+ const isDualConc = concList.length >= 2;
+ const dualCombinedLevels = isDualConc ? concList.reduce((sum, name) => {
+ const key = normalizeName(name);
+ const eff = (s?.effects || []).find(e => e && e.fromConcentration && normalizeName(e.name) === key);
+ const pwr = typeof powerRule === "function" ? powerRule(name) : null;
+ return sum + Number(eff?.castLevel ?? pwr?.level ?? 0);
+ }, 0) : 0;
+ const dmgBaseDC = isDualConc ? (10 + dualCombinedLevels) : 10;
+ const saveDisp = formatToHitDisplay(concTotal, conSave.saveBonusDice);
+ const concTerms = [{ label: "Constitution saving throw", value: conSave.displayTotal || formatToHitDisplay(conSave.total, conSave.saveBonusDice), raw: true }];
+ _pushSignedTerm(concTerms, "Concentration bonus", concentrationBonus);
+ const formulaSpec = buildFormulaSpec({
+ label: isDualConc ? "Dual Concentration" : "Concentration",
+ rule: "max(" + dmgBaseDC + ", floor(Damage / 2))",
+ terms: concTerms,
+ total: "DC " + dmgBaseDC + "+"
+ });
+ return { conSave, concTotal, saveDisp, concentrationBonus, concentrationAdv, concentrationRollFloor, isDualConc, dualCombinedLevels, dmgBaseDC, formulaSpec };
+}
+function proficiencyBonusBreakdown(profile, session) {
+ const p = profile || {};
+ const isStatblock = isStatblockProfile(p);
+ const level = Math.max(1, Number(p.level) || 1);
+ const cr = isStatblock ? (p.statblock?.cr ?? p.statblock?.challengeRating ?? "0") : null;
+ const value = Number(p.proficiency) || Math.floor((level - 1) / 4) + 2;
+ const formulaSpec = isStatblock
+ ? buildFormulaSpec({
+ label: "Proficiency Bonus",
+ rule: "Challenge Rating " + cr,
+ terms: [{ label: "Challenge Rating", value: String(cr), raw: true }],
+ arrowTo: signed(value)
+ })
+ : buildFormulaSpec({
+ label: "Proficiency Bonus",
+ rule: "floor((Level − 1) / 4) + 2",
+ terms: [{ label: "Level", value: String(level), raw: true }],
+ arrowTo: signed(value)
+ });
+ return { value, isStatblock, level, cr, formulaSpec };
 }
 function hasEquippedFixedWeapon(session) {
  return (session?.equipped || []).some(item => {

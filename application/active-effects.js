@@ -20,6 +20,7 @@ function formatDurationSpec(spec) {
   if (a === "untilShortRest") return "Until short rest";
   if (a === "untilShortOrLongRest") return "Until short or long rest";
   if (a === "untilLongRest") return "Until long rest";
+  if (a === "untilStopMoving") return "Until you stop moving";
   if (a === "timed" && Number(spec.value) > 0 && spec.unit) {
     const v = Number(spec.value);
     const u = String(spec.unit).toLowerCase();
@@ -102,7 +103,69 @@ function formatTurnTriggerCue(trig, profile, session, interpOpts = null) {
   return { label, note };
 }
 
-function formatActiveEffectDetail(entry) {
+function resolveActiveEffectValue(entry, profile = null, session = null) {
+  if (!entry || typeof entry !== "object") return null;
+  const hasStored = entry.value !== undefined && entry.value !== null && entry.value !== "" && Number.isFinite(Number(entry.value));
+  if (hasStored && entry.valueSource !== "live") return Number(entry.value);
+  if (profile) {
+    const sc = effectiveScores(profile, session);
+    const name = String(entry.name || "");
+    if (name === "Sharpshooter's Routine") {
+      const intM = modifier(sc.Intelligence);
+      return entry.targetScope === "allies" ? Math.max(0, Math.floor(intM / 2)) : Math.max(0, intM);
+    }
+    if (name === "Aura of Presence") return Math.max(0, modifier(sc.Wisdom));
+    if (name === "Aura of Hatred") return Math.max(1, modifier(sc.Charisma));
+    if (name === "Aura of Vigor (Guardian)") {
+      const wisM = modifier(sc.Wisdom);
+      const chaM = modifier(sc.Charisma);
+      const rawAb = session?.universalForceAbility ?? profile.universalForceAbility;
+      const ab = typeof normalizeUniversalForceAbility === "function" ? normalizeUniversalForceAbility(rawAb) : rawAb;
+      const effM = ab === "Wisdom" ? wisM : (ab === "Charisma" ? chaM : Math.max(wisM, chaM));
+      return Math.max(1, effM);
+    }
+    if (name === "Incite" || name === "Adrenaline Hit" || name === "Enhancement Injection") {
+      const mentM = Math.max(modifier(sc.Intelligence), modifier(sc.Wisdom), modifier(sc.Charisma));
+      return Math.max(1, mentM);
+    }
+  }
+  return hasStored ? Number(entry.value) : null;
+}
+
+function buildLiveScopedEffectEntry(title, targetScope, profile, session, extra = {}) {
+  const lv = resolveActiveEffectValue({ name: title, targetScope, valueSource: "live" }, profile, session);
+  return conditionEntry(title, lv !== null ? lv : 1, false, {
+    id: newID(),
+    targetScope,
+    ...(lv !== null ? { valueSource: "live" } : {}),
+    persistent: false,
+    ...extra
+  });
+}
+
+function buildCompanionPropagatedEffectEntry(pcEf, effName, effNote, ag, prof, next) {
+  const gv = resolveActiveEffectValue({ ...(pcEf || { name: effName }), targetScope: "allies", valueSource: "live" }, prof, next);
+  if (pcEf) {
+    const cloned = { ...structuredClone(pcEf), id: newID(), note: effNote };
+    delete cloned.targetScope;
+    cloned.fromOwnerCast = true;
+    if (gv !== null) {
+      cloned.value = gv;
+      delete cloned.valueSource;
+    }
+    return cloned;
+  }
+  return conditionEntry(effName, gv !== null ? gv : 1, false, {
+    id: newID(),
+    note: effNote,
+    fromOwnerCast: true,
+    persistent: false,
+    ...(ag?.durationSpec ? { durationSpec: ag.durationSpec, ...(typeof formatDurationSpec === "function" ? { duration: formatDurationSpec(ag.durationSpec) } : {}) } : {}),
+    ...(Array.isArray(ag?.turnTriggers) && ag.turnTriggers.length ? { turnTriggers: ag.turnTriggers } : {})
+  });
+}
+
+function formatActiveEffectDetail(entry, profile = null, session = null) {
   if (normalizeName(entry.name) === "critical analysis") {
     const caMode = normalizeCriticalAnalysisTargetMode(entry.targetMode) || "hostile";
     const caLbl = (typeof CA_TARGET_MODE_LABELS !== "undefined" && CA_TARGET_MODE_LABELS[caMode])
@@ -110,45 +173,63 @@ function formatActiveEffectDetail(entry) {
       : (caMode.charAt(0).toUpperCase() + caMode.slice(1));
     return caLbl + " target";
   }
-  if (entry.name === "Ignited") return (entry.value || 1) + " fire/turn";
-  if (entry.name === "Force-Empowered Self: Slow Time") return "+" + (entry.value || 10) + " ft";
-  if (entry.name === "Force-Empowered Self: Deflection") return "+" + (entry.value || 2) + " AC";
-  if (entry.name === "Evasive Footwork" || entry.name === "Primal Endurance" || entry.name === "Dual Wield AC" || entry.name === "Blade Focus: Parry") return "+" + (entry.value || 1) + " AC";
+  const resolvedVal = resolveActiveEffectValue(entry, profile, session);
+  const numOr = fb => (resolvedVal !== null ? resolvedVal : fb);
+  if (entry.name === "Ignited") return numOr(1) + " fire/turn";
+  if (entry.name === "Force-Empowered Self: Slow Time") return "+" + numOr(10) + " ft";
+  if (entry.name === "Force-Empowered Self: Deflection") return "+" + numOr(2) + " AC";
+  if (entry.name === "Evasive Footwork" || entry.name === "Primal Endurance" || entry.name === "Dual Wield AC" || entry.name === "Blade Focus: Parry") return "+" + numOr(1) + " AC";
   if (entry.name === "Polearm Focus: Choke Up") return "+5 ft reach";
-  if (entry.name === "Steady the Nerves") return "+" + (entry.value || 1) + " saves";
-  if (entry.name === "Precise Movements" || entry.name === "Charge") return "+" + (entry.value || 5) + " ft";
-  if (entry.name === "Incite") return "+" + (entry.value || 1) + " damage";
-  if (entry.name === "Adrenaline Hit") return "−" + (entry.value || 1) + " incoming damage";
-  if (entry.name === "Enhancement Injection") return "+" + (entry.value || 1) + " Strength / Constitution";
-  if (entry.name === "One Step Ahead") return "+" + (entry.value || 1) + " Initiative";
-  if (entry.name === "Parry") return "−" + (entry.value || 1) + " melee damage";
-  if (entry.name === "Self-Preservation" || entry.name === "Firewall" || entry.name === "Heads Up") return "+" + (entry.value || 1) + " save";
-  if (entry.name === "One with the Force") return "+" + (entry.value || 1) + " Constitution save";
-  if (entry.name === "Targeted Strike") return "+" + (entry.value || 1) + " attack & damage";
-  if (entry.name === "Assist") return "+" + (entry.value || 1) + " Medicine";
-  if (entry.name === "Conceal") return "+" + (entry.value || 1) + " Stealth";
-  if (entry.name === "Deceive") return "+" + (entry.value || 1) + " Deception";
-  if (entry.name === "Empathize") return "+" + (entry.value || 1) + " Insight";
-  if (entry.name === "Flex") return "+" + (entry.value || 1) + " Athletics";
-  if (entry.name === "Flourish") return "+" + (entry.value || 1) + " Sleight of Hand";
-  if (entry.name === "Handle Animal") return "+" + (entry.value || 1) + " Animal Handling";
-  if (entry.name === "Investigate") return "+" + (entry.value || 1) + " Investigation";
-  if (entry.name === "Naturalize") return "+" + (entry.value || 1) + " Nature";
-  if (entry.name === "Perceive") return "+" + (entry.value || 1) + " Perception";
-  if (entry.name === "Perform") return "+" + (entry.value || 1) + " Performance";
-  if (entry.name === "Persuade") return "+" + (entry.value || 1) + " Persuasion";
-  if (entry.name === "Pilot") return "+" + (entry.value || 1) + " Piloting";
-  if (entry.name === "Program") return "+" + (entry.value || 1) + " Technology";
-  if (entry.name === "Study") return "+" + (entry.value || 1) + " Lore";
-  if (entry.name === "Survive") return "+" + (entry.value || 1) + " Survival";
-  if (entry.name === "Threaten") return "+" + (entry.value || 1) + " Intimidation";
-  if (entry.name === "Tumble") return "+" + (entry.value || 1) + " Acrobatics";
-  if (entry.name === "Assess the Situation" && entry.source?.kind !== "power") return "+" + (entry.value || 1) + " Perception / Investigation";
-  if (entry.name === "Wild Senses") return "+" + (entry.value || 1) + " Perception / Survival";
-  if (entry.name === "Aura of Presence") return "+" + (entry.value || 1) + " saves";
-  if (entry.name === "Aura of Hatred") return "+" + (entry.value || 1) + " melee damage";
-  if (entry.name === "Aura of Vigor (Guardian)") return "+" + (entry.value || 1) + " temporary HP per turn";
+  if (entry.name === "Steady the Nerves") return "+" + numOr(1) + " saves";
+  if (entry.name === "Precise Movements" || entry.name === "Charge") return "+" + numOr(5) + " ft";
+  if (entry.name === "Incite") return "+" + numOr(1) + " damage";
+  if (entry.name === "Adrenaline Hit") return "−" + numOr(1) + " incoming damage";
+  if (entry.name === "Enhancement Injection") return "+" + numOr(1) + " Strength / Constitution";
+  if (entry.name === "One Step Ahead") return "+" + numOr(1) + " Initiative";
+  if (entry.name === "Parry") return "−" + numOr(1) + " melee damage";
+  if (entry.name === "Self-Preservation" || entry.name === "Firewall" || entry.name === "Heads Up") return "+" + numOr(1) + " save";
+  if (entry.name === "One with the Force") return "+" + numOr(1) + " Constitution save";
+  if (entry.name === "Targeted Strike") return "+" + numOr(1) + " attack & damage";
+  if (entry.name === "Assist") return "+" + numOr(1) + " Medicine";
+  if (entry.name === "Conceal") return "+" + numOr(1) + " Stealth";
+  if (entry.name === "Deceive") return "+" + numOr(1) + " Deception";
+  if (entry.name === "Empathize") return "+" + numOr(1) + " Insight";
+  if (entry.name === "Flex") return "+" + numOr(1) + " Athletics";
+  if (entry.name === "Flourish") return "+" + numOr(1) + " Sleight of Hand";
+  if (entry.name === "Handle Animal") return "+" + numOr(1) + " Animal Handling";
+  if (entry.name === "Investigate") return "+" + numOr(1) + " Investigation";
+  if (entry.name === "Naturalize") return "+" + numOr(1) + " Nature";
+  if (entry.name === "Perceive") return "+" + numOr(1) + " Perception";
+  if (entry.name === "Perform") return "+" + numOr(1) + " Performance";
+  if (entry.name === "Persuade") return "+" + numOr(1) + " Persuasion";
+  if (entry.name === "Pilot") return "+" + numOr(1) + " Piloting";
+  if (entry.name === "Program") return "+" + numOr(1) + " Technology";
+  if (entry.name === "Study") return "+" + numOr(1) + " Lore";
+  if (entry.name === "Survive") return "+" + numOr(1) + " Survival";
+  if (entry.name === "Threaten") return "+" + numOr(1) + " Intimidation";
+  if (entry.name === "Tumble") return "+" + numOr(1) + " Acrobatics";
+  if (entry.name === "Assess the Situation" && entry.source?.kind !== "power") return "+" + numOr(1) + " Perception / Investigation";
+  if (entry.name === "Wild Senses") return "+" + numOr(1) + " Perception / Survival";
+  if (entry.name === "Aura of Presence") return "+" + numOr(1) + " saves";
+  if (entry.name === "Aura of Hatred") return "+" + numOr(1) + " melee damage";
+  if (entry.name === "Aura of Vigor (Guardian)") return "+" + numOr(1) + " temporary HP per turn";
   if (entry.name === "Step of the Wind") return "Flying speed = walking speed";
+  if (entry.name === "Sharpshooter's Routine") {
+    const ssBase = "+" + numOr(1) + " first attack";
+    if (entry.targetScope === "selfAndAllies") {
+      const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
+      return [ssBase, "Self and Allies" + rad, entry.choice ? String(entry.choice) : ""].filter(Boolean).join(" · ");
+    }
+    if (entry.targetScope === "allies") {
+      const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
+      return [ssBase, "Allies" + rad, entry.choice ? String(entry.choice) : ""].filter(Boolean).join(" · ");
+    }
+    if (entry.targetScope === "self") {
+      if (entry.fromOwnerCast === true) return [ssBase, entry.choice ? String(entry.choice) : ""].filter(Boolean).join(" · ");
+      return [ssBase, "Self", entry.choice ? String(entry.choice) : ""].filter(Boolean).join(" · ");
+    }
+    return ssBase;
+  }
   if (entry.targetScope === "selfAndAllies") {
     const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
     return "Self and Allies" + rad + (entry.choice ? " · " + entry.choice : "");
@@ -162,7 +243,6 @@ function formatActiveEffectDetail(entry) {
     if (entry.fromOwnerCast === true) return [entry.choice ? String(entry.choice) : "", surgeTag].filter(Boolean).join(" · ");
     return ["Self", entry.choice ? String(entry.choice) : "", surgeTag].filter(Boolean).join(" · ");
   }
-  if (entry.name === "Sharpshooter's Routine") return "+" + (entry.value || 1) + " first attack";
   const crbDetail = formatConsumableRollBonusDetail(entry);
   if (crbDetail) return crbDetail;
   const lfCanon = lightsaberFormRule(entry.name)?.name;
@@ -515,12 +595,16 @@ function renderEffects(profile, session) {
     const ruleText = (first.source?.kind === "power" && pRule?.description) ? pRule.description : (SW5E_CONDITIONS[name] || def?.rules || pRule?.description || fRule?.description || "");
     const suppressed = conditions.immunities.has(name) || [...conditions.immunities].some(im => String(im || "").toLowerCase() === name.toLowerCase());
     const suspendedByPetrified = Boolean(conditions.petrified && (normalizeName(name) === "poisoned" || normalizeName(name) === "diseased"));
-    const formatDetail = formatActiveEffectDetail;
+    const formatDetail = e => formatActiveEffectDetail(e, profile, session);
+    const firstResolvedVal = resolveActiveEffectValue(first, profile, session);
+    const resolvedFirstEntry = (firstResolvedVal !== null && firstResolvedVal !== first.value)
+      ? { ...first, value: firstResolvedVal }
+      : first;
 
     const entryInterpOpts = {
       ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}),
       ...(first.choice ? { choice: first.choice } : {}),
-      entry: first
+      entry: resolvedFirstEntry
     };
     const isStandbyPower = Boolean((first.perTurnCharges || pRule?.effects?.charges?.perTurn) && first.surgeActive === false);
     const resolvedPowerNotesPre = (first.fromOwnerCast === true && Array.isArray(first.ownerActiveNotes) && first.ownerActiveNotes.length)
@@ -646,10 +730,12 @@ function renderEffects(profile, session) {
     const seenTrigs = new Set();
     const dedupBodyTexts = [summaryNote, ...existingBodyTexts].filter(Boolean);
     for (const ge of groupEntries) {
+      const geResolvedVal = resolveActiveEffectValue(ge, profile, session);
+      const resolvedGe = (geResolvedVal !== null && geResolvedVal !== ge.value) ? { ...ge, value: geResolvedVal } : ge;
       const geOpts = {
         ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}),
         ...((ge.choice || first.choice) ? { choice: ge.choice || first.choice } : {}),
-        entry: ge,
+        entry: resolvedGe,
         castLevel: Number.isFinite(ge.castLevel) ? ge.castLevel : first.castLevel
       };
       for (const trig of (Array.isArray(ge.turnTriggers) ? ge.turnTriggers : [])) {
@@ -744,6 +830,44 @@ function renderEffects(profile, session) {
             if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
           }
         });
+      } else if (entry.chargesMax > 0 && !entry.perTurnCharges) {
+        const maxCharges = Math.max(1, Math.trunc(Number(entry.chargesMax) || 1));
+        const curCharges = Number.isFinite(Number(entry.charges))
+          ? Math.max(0, Math.min(maxCharges, Math.trunc(Number(entry.charges))))
+          : maxCharges;
+        if (curCharges > 0) {
+          const nextCharges = curCharges - 1;
+          const rawLabel = String(entry.chargeLabel || "").trim();
+          const unitLabel = rawLabel && normalizeName(rawLabel) !== normalizeName(name)
+            ? rawLabel.toLowerCase().replace(/s$/, "")
+            : "charge";
+          const btnText = nextCharges === 0
+            ? `Use last ${unitLabel} (${curCharges}/${maxCharges})`
+            : `Use ${unitLabel} (${curCharges}/${maxCharges})`;
+          const spendBtn = appendText(controls, "button", btnText);
+          spendBtn.type = "button";
+          spendBtn.dataset.effectChargeDecrement = entry.id;
+          spendBtn.setAttribute(
+            "aria-label",
+            nextCharges === 0
+              ? `Use last ${name} ${unitLabel} (${curCharges} of ${maxCharges}, ends effect)`
+              : `Use 1 ${name} ${unitLabel} (${curCharges} of ${maxCharges} remaining)`
+          );
+          spendBtn.addEventListener("click", () => {
+            let _onEndNote = "";
+            const undoLabel = nextCharges === 0
+              ? `Used last ${name} ${unitLabel}`
+              : `Used ${name} ${unitLabel} (${curCharges} → ${nextCharges})`;
+            update(undoLabel, (next, prof) => {
+              const rem = setEffectChargeCount(next, entry.id, nextCharges, { reason: "expired", profile: prof || profile });
+              if (rem?._onEndResult?.summary) _onEndNote = rem._onEndResult.summary;
+            });
+            if (_onEndNote && typeof notice !== "undefined") {
+              notice = `Ended ${name} — ${_onEndNote}`;
+              if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
+            }
+          });
+        }
       }
       if (contextualConditions[name]) {
         const toggle = appendText(controls, "button", contextualConditions[name]);

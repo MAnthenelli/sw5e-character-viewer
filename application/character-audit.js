@@ -4435,7 +4435,7 @@ function auditCombatOptionGrantChecks(profile, session, ctx = _buildAuditContext
           ...(spec.followUpChoice.count > 1 ? { badgeCount: spec.followUpChoice.count - fSaved.length } : {}),
           optionName: styleName,
           title: styleName + " — " + spec.followUpChoice.label,
-          detail: "Choose 1 known maneuver to use with a free d4 (" + (profile.proficiency || 2) + "/long rest)."
+          detail: "Choose 1 known maneuver to use with a free d4 (" + ((profile.proficiency || 2) === 1 ? "once per Long Rest" : (profile.proficiency || 2) + " per Long Rest") + ")."
         });
       } else if (fSaved.length > spec.followUpChoice.count || unknownSaved.length > 0) {
         items.push({

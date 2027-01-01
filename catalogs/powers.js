@@ -11744,7 +11744,7 @@ const SW5E_POWERS = [
         "Unconscious"
       ],
       "notes": [
-        "Up to 3 willing creatures (+1 per slot above 3rd) fall Unconscious for 10 minutes (ends early on damage or action to shake/slap awake); full duration grants short rest benefits (1/long rest each; excludes droids/constructs)"
+        "Up to 3 willing creatures (+1 per slot above 3rd) fall Unconscious for 10 minutes (ends early on damage or action to shake/slap awake); full duration grants short rest benefits (once per Long Rest each; excludes droids/constructs)"
       ],
       "castScaling": {
         "targets": {
@@ -11754,7 +11754,7 @@ const SW5E_POWERS = [
           "perStep": 1
         }
       },
-      "activeNote": "Up to {targets} willing creatures fall Unconscious 10 min (ends on damage or shake/slap awake) for short rest benefits (1/long rest each; excludes droids or constructs)"
+      "activeNote": "Up to {targets} willing creatures fall Unconscious 10 min (ends on damage or shake/slap awake) for short rest benefits (once per Long Rest each; excludes droids or constructs)"
     },
     "activeEffects": [
       {
@@ -11781,7 +11781,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "rests",
         "title": "Force Trance",
-        "text": "Up to 3 willing creatures (+1/slot above 3rd) fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits (1/long rest each; excludes droids/constructs).",
+        "text": "Up to 3 willing creatures (+1/slot above 3rd) fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits (once per Long Rest each; excludes droids/constructs).",
         "castScaling": {
           "targets": {
             "mode": "upcast_flat",
@@ -11790,7 +11790,7 @@ const SW5E_POWERS = [
             "perStep": 1
           }
         },
-        "scaledText": "Up to {targets} willing creatures fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits (1/long rest each; excludes droids/constructs)."
+        "scaledText": "Up to {targets} willing creatures fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits (once per Long Rest each; excludes droids/constructs)."
       }
     ],
     "combat": {
@@ -25330,7 +25330,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "rests",
         "title": "Alarm",
-        "text": "Door, window, or ≤20-ft cube warded until next short/long rest (designated creatures excluded): alerts when a Tiny or larger creature touches or enters — mental ping within 1 mile (awakens you if sleeping), or audible hand bell for 10 seconds within 60 ft."
+        "text": "Door, window, or ≤20-ft cube warded until next short or long rest (designated creatures excluded): alerts when a Tiny or larger creature touches or enters — mental ping within 1 mile (awakens you if sleeping), or audible hand bell for 10 seconds within 60 ft."
       }
     ],
     "effects": {
@@ -41188,7 +41188,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "noSurprise",
-        "note": "Predictive AI (until short/long rest): cannot be surprised; other creatures have disadvantage on attack rolls against you; ends if cast again"
+        "note": "Predictive AI (until short or long rest): cannot be surprised; other creatures have disadvantage on attack rolls against you; ends if cast again"
       },
       {
         "type": "conditionalCheckMod",

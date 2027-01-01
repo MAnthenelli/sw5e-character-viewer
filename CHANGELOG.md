@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2833 -> v2834) — v2834 (2026-12-31)
+
+- GM parity: threaded live target HP targetHpBelowMax gating in buildGmGuidedResolutionModel() / _gmGuidedResolvePcWeaponSpec() (gm-engine.js) and opt.defaultIncluded auto-seeding in _gmDetBuildGuidedModel() (gm-detail.js).
+- Cast & repeat-attack parity: added opt.defaultIncluded seeding in #castDialog renderWeaponAttackCastFlowImpl() and cleared seededDefaultOptionKeys on #weaponAttackAgainBtn (play-surface.js, 0 B syncJsBytes impact).
+- Verification: extended phase8-wiring.cjs (GM full vs injured target HP gating) and m8p_65d_weapon_modal_options in phase8-pass8-f19b.cjs (Step 2 commit + Critical Hit + Undo click-through); run-all, qa-invariants (576 modules, headroom 850.15 KiB), and Chromium E2E passed.
+
 ## Audit Hotfix (v2731 -> v2732) — v2732 (2026-12-30)
 
 - Removed conditional E2E skip guard on Surface 2 (#castWeaponPoolRerolls) in tests/chromium/phase8-pass8-f19b.cjs (test-hygiene-protocol Rule 3)

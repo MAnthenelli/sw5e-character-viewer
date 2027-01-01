@@ -1277,6 +1277,37 @@ function creatorHpSummary(draft, previewChar = null) {
     totalHp = Math.max(1, hpDice + conHpTotal + featureHpTotal);
   }
 
+  const spForSpec = _crFindSpecies(draft?.species?.name);
+  const spNameForSpec = (spForSpec && spForSpec.name && !previewChar && featureHpTotal > 0) ? spForSpec.name : "";
+  const hpTerms = [
+    { label: "Level 1 max", value: firstHpBase }
+  ];
+  if (higherHpTotal > 0) hpTerms.push({ label: "Higher levels", value: higherHpTotal });
+  hpTerms.push({ label: "Constitution", value: conHpTotal, signed: true });
+  if (featureHpTotal > 0) {
+    hpTerms.push({
+      label: spNameForSpec || "Features",
+      value: featureHpTotal,
+      signed: true,
+      ...(spNameForSpec ? { source: { kind: "species", name: spNameForSpec } } : {})
+    });
+  }
+  const termSum = firstHpBase + higherHpTotal + conHpTotal + featureHpTotal;
+  if (totalHp !== termSum) {
+    hpTerms.push({ label: "Minimum HP floor", value: totalHp - termSum, signed: true });
+  }
+  const hpRuleParts = ["Level 1 max"];
+  if (higherHpTotal > 0) hpRuleParts.push("Higher levels");
+  hpRuleParts.push("Constitution modifier × " + totalLevel);
+  if (featureHpTotal > 0) hpRuleParts.push(spNameForSpec || "Features");
+  const _hpSpecInput = {
+    label: "Level " + totalLevel + " HP",
+    rule: hpRuleParts.join(" + "),
+    terms: hpTerms,
+    total: totalHp + " HP"
+  };
+  const formulaSpec = typeof buildFormulaSpec === "function" ? buildFormulaSpec(_hpSpecInput) : _hpSpecInput;
+
   return {
     totalLevel,
     hpMode,
@@ -1288,7 +1319,8 @@ function creatorHpSummary(draft, previewChar = null) {
     featureHpTotal,
     totalHp,
     levelRows,
-    hitDiceByDie
+    hitDiceByDie,
+    formulaSpec
   };
 }
 
@@ -8572,7 +8604,7 @@ function _renderStep2ClassL1(body) {
   const lvlBadge = document.createElement("span");
   lvlBadge.id = "creatorTotalLevelBadge";
   lvlBadge.className = "creatorSkillCounter is-done";
-  lvlBadge.textContent = "Total Level " + totalLvl + " / 20 · Prof +" + profB;
+  lvlBadge.textContent = "Total Level " + totalLvl + " / 20 · Proficiency +" + profB;
   lvlHead.append(lvlTitle, lvlBadge);
   lvlSec.append(lvlHead);
 
@@ -9780,27 +9812,13 @@ function _renderStep3AbilityScores(body) {
   body.append(spSec);
 }
 
-function _crSignedTerm(val, label) {
-  return (val < 0 ? " − " : " + ") + Math.abs(val) + (label ? (" " + label) : "");
-}
-
 function _populateCreatorHpBanner(hpEl, bd) {
   hpEl.replaceChildren();
   const isHigherLvl = creatorIsMultiLevel(_creatorDraft);
   const hpSum = isHigherLvl ? creatorHpSummary(_creatorDraft) : null;
   let spec;
   if (isHigherLvl && hpSum && hpSum.totalHp > 0) {
-    const ruleParts = ["Level 1 max", "Higher levels", "Constitution modifier × " + hpSum.totalLevel];
-    if (hpSum.featureHpTotal > 0) ruleParts.push("Features");
-    const conTotal = hpSum.conMod * hpSum.totalLevel;
-    const eqText = hpSum.firstHpBase + " + " + hpSum.higherHpTotal + _crSignedTerm(conTotal, "Constitution")
-      + (hpSum.featureHpTotal > 0 ? _crSignedTerm(hpSum.featureHpTotal, "Features") : "");
-    spec = {
-      label: "Level " + hpSum.totalLevel + " HP",
-      rule: ruleParts.join(" + "),
-      equation: eqText,
-      total: hpSum.totalHp + " HP"
-    };
+    spec = hpSum.formulaSpec;
   } else if (bd.level1Hp) {
     const spName = bd.level1Hp.speciesName || "Species";
     const ruleParts = ["d" + bd.level1Hp.hitDie + " max", "Constitution modifier"];
@@ -9809,28 +9827,43 @@ function _populateCreatorHpBanner(hpEl, bd) {
     if (conRow && conRow.base !== null) {
       const cumCon = creatorCumulativeAbilityScores(_creatorDraft).scores.Constitution;
       const effConMod = creatorAbilityModifier(cumCon);
-      const effHpTotal = Math.max(1, bd.level1Hp.firstHpBase + effConMod + bd.level1Hp.speciesHpBonus);
-      const eqText = bd.level1Hp.firstHpBase + _crSignedTerm(effConMod, "Constitution")
-        + (bd.level1Hp.speciesHpBonus > 0 ? _crSignedTerm(bd.level1Hp.speciesHpBonus, spName) : "");
-      spec = {
+      const rawTotal = bd.level1Hp.firstHpBase + effConMod + bd.level1Hp.speciesHpBonus;
+      const effHpTotal = Math.max(1, rawTotal);
+      const terms = [
+        { label: "d" + bd.level1Hp.hitDie + " max", value: bd.level1Hp.firstHpBase },
+        { label: "Constitution", value: effConMod, signed: true }
+      ];
+      if (bd.level1Hp.speciesHpBonus > 0) {
+        terms.push({
+          label: spName,
+          value: bd.level1Hp.speciesHpBonus,
+          signed: true,
+          source: { kind: "species", name: spName }
+        });
+      }
+      if (effHpTotal !== rawTotal) {
+        terms.push({ label: "Minimum HP floor", value: effHpTotal - rawTotal, signed: true });
+      }
+      spec = buildFormulaSpec({
         label: "Level 1 HP",
         rule: ruleParts.join(" + "),
-        equation: eqText,
+        terms,
         total: effHpTotal + " HP"
-      };
+      });
     } else {
-      spec = {
+      spec = buildFormulaSpec({
         label: "Level 1 HP",
         rule: ruleParts.join(" + "),
-        equation: "Level 1 HP",
+        terms: [{ value: "Assign Constitution score", raw: true }],
         total: "—"
-      };
+      });
     }
   } else {
-    spec = {
+    spec = buildFormulaSpec({
+      label: "Level 1 HP",
       rule: "Level 1 Hit Points",
-      equation: "Select a class in Step 2 for live HP preview"
-    };
+      terms: [{ value: "Select a class in Step 2 for live HP preview", raw: true }]
+    });
   }
   renderFormulaBanner(hpEl, spec);
 }

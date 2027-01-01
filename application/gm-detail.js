@@ -2413,7 +2413,7 @@ function _gmDetFindStandaloneContestedCheckGrant(row, mEntry, gateEvalCtx, zName
   if (activeManeuvers.length && typeof resolveActiveManeuvers === "function" && typeof superiorityStats === "function") {
     const sup = superiorityStats(profile, session);
     const _actUpg = typeof resolveResourceEffects === "function" ? (resolveResourceEffects(profile, session).actionUpgrades || []) : [];
-    const _vp = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session) : {};
+    const _vp = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session) : [];
     for (const resolved of resolveActiveManeuvers(activeManeuvers, sup, _actUpg, _vp)) {
       const rk = _gmDetCanonKey(resolved.displayName || "");
       const bk = _gmDetCanonKey(resolved.rule?.name || "");
@@ -8199,7 +8199,27 @@ function _gmDetBuildGuidedModel(state, encounter) {
     if ((state.manualModeOverride || state.mode) === "heal") opts.healOverrideAmount = amt;
     else opts.damageOverrideAmount = amt;
   }
-  return buildGmGuidedResolutionModel(encounter, state.actorId, effectiveActionInput, opts);
+  const guided = buildGmGuidedResolutionModel(encounter, state.actorId, effectiveActionInput, opts);
+  const mOpts = Array.isArray(guided?.spec?.modalAttackOptions) ? guided.spec.modalAttackOptions : [];
+  if (mOpts.length > 0) {
+    if (!(state._seededDefaultOptKeys instanceof Set)) state._seededDefaultOptKeys = new Set();
+    const curSel = new Set(Array.isArray(state.selectedTradeoffKeys) ? state.selectedTradeoffKeys : []);
+    let seeded = false;
+    for (const opt of mOpts) {
+      const oKey = String(opt?.key || opt?.canonicalKey || opt?.id || "").trim();
+      if (opt?.defaultIncluded && oKey && !state._seededDefaultOptKeys.has(oKey)) {
+        state._seededDefaultOptKeys.add(oKey);
+        curSel.add(oKey);
+        seeded = true;
+      }
+    }
+    if (seeded) {
+      state.selectedTradeoffKeys = Array.from(curSel);
+      opts.selectedTradeoffKeys = state.selectedTradeoffKeys.slice();
+      return buildGmGuidedResolutionModel(encounter, state.actorId, effectiveActionInput, opts);
+    }
+  }
+  return guided;
 }
 
 function _gmDetClearUpgradeTypeIfOwned(st,r){if(st.selectedActionUpgradeDamageType && _extractRiderDamageTypeOptions(r).some(o=>_matchRiderDt(o,st.selectedActionUpgradeDamageType)))st.selectedActionUpgradeDamageType="";}
@@ -8888,6 +8908,7 @@ function _gmDetSwitchModalToMultiattackSubAction(st, liveEnc, subAction, stepKey
   st.committedConsumableBonuses = null;
   st.includeKill = false;
   st.selectedTradeoffKeys = [];
+        if (st._seededDefaultOptKeys instanceof Set) st._seededDefaultOptKeys.clear();
   st.selectedDoubleRollKeys = [];
   st.activeDamageGrantKeys = [];
   st.selectedActionUpgradeDamageType = "";
@@ -17364,6 +17385,7 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         st.riderSpendAmounts = {};
         st.includeKill = false;
         st.selectedTradeoffKeys = [];
+        if (st._seededDefaultOptKeys instanceof Set) st._seededDefaultOptKeys.clear();
         st.selectedDoubleRollKeys = [];
         st.activeDamageGrantKeys = [];
         st.selectedActionUpgradeDamageType = "";
@@ -17438,6 +17460,7 @@ function _renderGmActionResolutionModalInner(encounter = null) {
             st.riderSpendAmounts = {};
             st.includeKill = false;
             st.selectedTradeoffKeys = [];
+        if (st._seededDefaultOptKeys instanceof Set) st._seededDefaultOptKeys.clear();
             st.selectedDoubleRollKeys = [];
             st.activeDamageGrantKeys = [];
             st.selectedActionUpgradeDamageType = "";
@@ -17488,6 +17511,7 @@ function _renderGmActionResolutionModalInner(encounter = null) {
           st.riderSpendAmounts = {};
           st.includeKill = false;
           st.selectedTradeoffKeys = [];
+        if (st._seededDefaultOptKeys instanceof Set) st._seededDefaultOptKeys.clear();
           st.selectedDoubleRollKeys = [];
           st.activeDamageGrantKeys = [];
           st.selectedActionUpgradeDamageType = "";
@@ -18719,42 +18743,22 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     const selStabTarget = zeroHpTargets.find(c => c.id === st.stdTargetId) || null;
     const selTargetEval = selStabTarget && typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(selStabTarget, enc) : null;
     const isDroidTarget = Boolean(selTargetEval?.profile && typeof isDroidOrConstruct === "function" && isDroidOrConstruct(selTargetEval.profile));
-    const buildGmStabilizeSpec = (isDroid) => {
-      const skillName = isDroid ? "Technology" : "Medicine";
-      const skillAbility = isDroid ? "Intelligence" : "Wisdom";
-      const proj = (stabEvalCtx?.profile && typeof projectCheckRollMath === "function")
-        ? projectCheckRollMath(stabEvalCtx.profile, stabEvalCtx.session, { kind: "skill", skill: skillName }, { dc: 10 })
-        : null;
-      const abilityName = proj?.ability || skillAbility;
-      const modDisp = proj?.totalDisplay || formatToHitDisplay(0, []);
-      const needLabel = proj?.needLabel || "Needs 10+ on d20";
-      const terms = Array.isArray(proj?.formulaSpec?.terms) && proj.formulaSpec.terms.length
-        ? proj.formulaSpec.terms.map(t => ({ ...t, signed: t.signed !== false }))
-        : [{ label: abilityName + " (" + skillName + ")", value: modDisp, signed: true }];
-      return {
-        rule: "Stabilize (" + (isDroid ? "Droid / Construct" : "Organic") + ") \u2014 DC 10 " + abilityName + " (" + skillName + ")",
-        terms,
-        total: needLabel ? (modDisp + " \u2014 " + needLabel) : modDisp,
-        abilityName,
-        skillName,
-        modDisp
-      };
-    };
     const gmStabFormulaHost = _gmDetEl("div", { id: "gmStabilizeFormula", "data-gm-stabilize-formula": "true" });
     if (selStabTarget) {
-      const activeSpec = buildGmStabilizeSpec(isDroidTarget);
-      renderFormulaBanner(gmStabFormulaHost, activeSpec);
+      const activeStab = resolveGmStabilizeFormulaSpec(actor, isDroidTarget ? "droid" : "organic", { evalCtx: stabEvalCtx, encounter: enc, dc: 10 });
+      if (activeStab?.formulaSpec) renderFormulaBanner(gmStabFormulaHost, activeStab.formulaSpec);
       bodyNodes.push(gmStabFormulaHost);
       bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSummary" }, [
-        _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 " + activeSpec.abilityName + " (" + activeSpec.skillName + ") check (" + activeSpec.modDisp + ") to stabilize " + selStabTarget.name + ".")
+        _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 " + (activeStab?.ability || (isDroidTarget ? "Intelligence" : "Wisdom")) + " (" + (activeStab?.skill || (isDroidTarget ? "Technology" : "Medicine")) + ") check (" + (activeStab?.totalDisplay || formatToHitDisplay(0, [])) + ") to stabilize " + selStabTarget.name + ".")
       ]));
     } else {
-      const orgSpec = buildGmStabilizeSpec(false);
-      const droidSpec = buildGmStabilizeSpec(true);
-      renderFormulaBanner(gmStabFormulaHost, [orgSpec, droidSpec]);
+      const orgStab = resolveGmStabilizeFormulaSpec(actor, "organic", { evalCtx: stabEvalCtx, encounter: enc, dc: 10 });
+      const droidStab = resolveGmStabilizeFormulaSpec(actor, "droid", { evalCtx: stabEvalCtx, encounter: enc, dc: 10 });
+      const stabSpecs = [orgStab?.formulaSpec, droidStab?.formulaSpec].filter(Boolean);
+      if (stabSpecs.length) renderFormulaBanner(gmStabFormulaHost, stabSpecs);
       bodyNodes.push(gmStabFormulaHost);
       bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSummary" }, [
-        _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 " + orgSpec.abilityName + " (Medicine) or " + droidSpec.abilityName + " (Technology, for droids/constructs) check to stabilize a 0 HP creature.")
+        _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 " + (orgStab?.ability || "Wisdom") + " (Medicine) or " + (droidStab?.ability || "Intelligence") + " (Technology, for droids/constructs) check to stabilize a 0 HP creature.")
       ]));
     }
     const confirmBtn = _gmDetEl("button", {
@@ -18979,11 +18983,11 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
       }));
     }
 
-    // Live Stealth Formula Banner (reusing shared renderFormulaBanner with explicit bold --blue total)
-    if (hp) {
+    // Live Stealth Formula Banner (consuming M8p.58b formulaSpec directly, zero regex stripping)
+    const hideFormulaSpec = hideCtx?.formulaSpec || hp?.formulaSpec || null;
+    if (hideFormulaSpec) {
       const fHost = _gmDetEl("div", { "data-gm-hide-formula": "true" });
-      const hideEqLhs = hp.formulaEqTerms || String(hp.formulaEq || "").replace(/\s*=\s*[^=]+$/, "").trim();
-              renderFormulaBanner(fHost, { label: hp.ability + " (" + hp.skill + ")", rule: hp.formulaRule, equation: hideEqLhs, total: stealthModDisplay });
+      renderFormulaBanner(fHost, hideFormulaSpec);
       bodyNodes.push(fHost);
     }
 

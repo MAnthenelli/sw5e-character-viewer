@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2732";
+const SW5E_APP_VERSION = "v2834";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -35,7 +35,7 @@ const COMBAT_ACTION_RESOURCE_KEYS = Object.freeze(new Set([
 "spent", "focusUsed", "superiorityUsed", "statblockState", "tempMaxPoolReductions"
 ]));
 const COMBAT_EFFECT_KEYS = Object.freeze(new Set([
-"effects", "concentration", "concentration2", "rage", "reckless"
+"effects", "concentration", "concentration2", "rage", "reckless", "castingRiderLedger"
 ]));
 const COMBAT_PARTIAL_SESSION_KEYS = Object.freeze(new Set([
 ...COMBAT_HP_KEYS,
@@ -43,7 +43,9 @@ const COMBAT_PARTIAL_SESSION_KEYS = Object.freeze(new Set([
 ...COMBAT_ACTION_RESOURCE_KEYS,
 ...COMBAT_EFFECT_KEYS,
 "inspiration",
-"_lastConcentrationPrompt"
+"_lastConcentrationPrompt",
+"_lastConcentrationPromptSpec",
+"_lastZeroHpTransitionSpec"
 ]));
 const AUDIT_EXEMPT_SESSION_KEYS = Object.freeze(new Set([
 ...COMBAT_PARTIAL_SESSION_KEYS,
@@ -2346,6 +2348,8 @@ function applySharedSessionDefaults(session) {
  if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
  session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
  if (session.rage === undefined) session.rage = null;
+ if (typeof normalizeCastingRiderLedger === "function") session.castingRiderLedger = normalizeCastingRiderLedger(session.castingRiderLedger);
+ else if (!session.castingRiderLedger || typeof session.castingRiderLedger !== "object") session.castingRiderLedger = { powers: {}, creatures: {} };
  session.equipped = _sanitizeEquippedList(session.equipped);
  for (const k of ["feats","powers","maneuvers","fightingStyles","fightingMasteries","lightsaberForms",
  "weaponFocuses","weaponSupremacies","classOptions","multiclassImprovements","consumableEffects","levelHistory"])
@@ -4027,6 +4031,8 @@ app.history.push(historyEntry);
 if (app.history.length > historyLimit) app.history.shift();
 const concNote = app.character?.session?._lastConcentrationPrompt;
 if (concNote) delete app.character.session._lastConcentrationPrompt;
+if (app.character?.session?._lastConcentrationPromptSpec) delete app.character.session._lastConcentrationPromptSpec;
+if (app.character?.session?._lastZeroHpTransitionSpec) delete app.character.session._lastZeroHpTransitionSpec;
 notice = concNote ? (label + " · " + concNote) : label;
 if (auditDirty) {
 if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
@@ -4074,27 +4080,15 @@ endConcentration(character.session, "", { reason: "concentrationBreak", profile:
 return character;
 });
 }
-const _UNDO_ACRONYMS = {
-  hp: "HP",
-  ac: "AC",
-  dc: "DC",
-  xp: "XP",
-  cr: "CR",
-  gm: "GM",
-  json: "JSON",
-  sw5e: "SW5e",
-  pc: "PC",
-  pcs: "PCs",
-  npc: "NPC",
-  npcs: "NPCs"
-};
+const _UNDO_ACRONYMS = { hp: "HP", ac: "AC", dc: "DC", xp: "XP", cr: "CR", gm: "GM", json: "JSON", sw5e: "SW5e", pc: "PC", pcs: "PCs", npc: "NPC", npcs: "NPCs" };
 function formatUndoNotice(label, fallback = "change") {
-  const raw = String(label == null ? "" : label).trim();
-  const fb = String(fallback == null ? "" : fallback).trim() || "change";
-  let body = raw ? raw.replace(/^(?:gained|took(?:\s+(?:a|an))?)(?:\s+|$)/i, "").trim() : "";
-  if (!body) body = fb;
-  body = body.toLowerCase().replace(/\b(hp|ac|dc|xp|cr|gm|json|sw5e|pcs|pc|npcs|npc)\b/g, m => _UNDO_ACRONYMS[m] || m);
-  return "Undid " + body;
+const body = String(label || "").trim().replace(/^(?:gained|took(?:\s+(?:a|an))?)(?:\s+|$)/i, "").trim() || String(fallback || "").trim() || "change";
+const isT = w => /^\(?[A-Z][a-z'’]/.test(w) && !_UNDO_ACRONYMS[w.toLowerCase().replace(/\W/g, "")];
+return "Undid " + body.split("→").map((seg, si) => seg.replace(/\S[\s\S]*\S|\S/, core => {
+const ws = core.split(/\s+/), nx = ws.findIndex((w, i) => i > 0 && !/^(?:of|the|to|and|for|in|on|by|with|from|at|a|an)$/i.test(w));
+const k0 = si > 0 || (nx > 0 && isT(ws[0]) && !/^(?:cast|use|add|set|swap|clear|edit|import|export|update|remove|delete|spend|restore)(?:e?d)?$/i.test(ws[0]) && isT(ws[nx]));
+return ws.map((w, i) => (i ? isT(w) : k0) ? w : w.toLowerCase().replace(/\b(hp|ac|dc|xp|cr|gm|json|sw5e|pcs|pc|npcs|npc)\b/g, a => _UNDO_ACRONYMS[a])).join(" ");
+})).join("→");
 }
 function undo() {
 const previous = app.history.pop();
@@ -4182,7 +4176,7 @@ scheduleSave();
 }
 if (typeof render === "function") render(renderScope);
 }
-const _EXPORT_TRANSIENT_UI_RE = /^(?:binderOpen|binderTab|combatTab|_last(?:ConcentrationPrompt|TempHpEndedNotice|ZeroHpPrompt)|.*(?:Drawer|Filter)(?:Open|State|Query|Tab|Mode)?)$/;
+const _EXPORT_TRANSIENT_UI_RE = /^(?:binderOpen|binderTab|combatTab|_last(?:ConcentrationPrompt(?:Spec)?|TempHpEndedNotice|ZeroHp(?:Prompt|TransitionSpec))|.*(?:Drawer|Filter)(?:Open|State|Query|Tab|Mode)?)$/;
 function _hasExportCasting(p, s) {
 if (s?.highLevelCasting && Object.values(s.highLevelCasting).some(Boolean)) return true;
 if (typeof castingStats === "function") { const c = castingStats(p, s); if ((c?.maxForceLevel || 0) > 0 || (c?.maxTechLevel || 0) > 0 || (c?.forceMax || 0) > 0 || (c?.techMax || 0) > 0) return true; }

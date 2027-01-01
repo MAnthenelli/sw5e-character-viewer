@@ -171,8 +171,8 @@ const SB_CREATOR_COMMON_LANGUAGES = Object.freeze([
 const SB_CREATOR_TRAIT_CADENCES = Object.freeze([
   { value: "unlimited", label: "Passive / Unlimited" },
   { value: "perDay", label: "Uses / Day" },
-  { value: "oncePerShortRest", label: "Uses / Short Rest" },
-  { value: "oncePerLongRest", label: "Uses / Long Rest" },
+  { value: "oncePerShortRest", label: "Uses per Short Rest" },
+  { value: "oncePerLongRest", label: "Uses per Long Rest" },
   { value: "oncePerTurn", label: "Once per turn" },
   { value: "oncePerRound", label: "Once per round" },
   { value: "recharge", label: "Recharge (d6)" }
@@ -1105,11 +1105,32 @@ function sbCreatorComputeHitDice(size, diceCount, conScore, overrideDieSize = nu
     : (SB_CREATOR_SIZE_DIE[size] || 8);
   const conMod = sbCreatorAbilityMod(conScore);
   const flat = count * conMod;
-  const avg = Math.max(1, Math.floor(count * ((die + 1) / 2)) + flat);
+  const rawAvg = Math.floor(count * ((die + 1) / 2)) + flat;
+  const avg = Math.max(1, rawAvg);
   const formula = flat === 0
     ? `${count}d${die}`
     : (flat > 0 ? `${count}d${die} + ${flat}` : `${count}d${die} - ${Math.abs(flat)}`);
-  return { count, die, flat, average: avg, formula };
+  const terms = [{ value: `${count}d${die}`, raw: true }];
+  if (flat !== 0) {
+    terms.push({ label: "Constitution", value: flat, signed: true });
+  }
+  if (avg !== rawAvg) {
+    terms.push({ label: "Minimum HP floor", value: avg - rawAvg, signed: true });
+  }
+  const formulaSpec = typeof buildFormulaSpec === "function"
+    ? buildFormulaSpec({
+        label: "Hit Points",
+        rule: `${count}d${die} + ${count} × Constitution modifier`,
+        terms,
+        total: `${avg} HP`
+      })
+    : {
+        label: "Hit Points",
+        rule: `${count}d${die} + ${count} × Constitution modifier`,
+        terms,
+        total: `${avg} HP`
+      };
+  return { count, die, flat, average: avg, formula, formulaSpec };
 }
 
 function sbCreatorParseHitDiceFormula(formula, fallbackSize = "Medium") {
@@ -4235,9 +4256,11 @@ function _sbMdNameWithCadence(item) {
   } else if (item.cadence === "perDay" && item.usesPerDay && !/\d+\s*\/\s*day/i.test(name)) {
     name += ` (${item.usesPerDay}/Day)`;
   } else if (item.cadence === "oncePerShortRest" && !/short(?:\s+or\s+long)?\s+rest|\/rest/i.test(name)) {
-    name += ` (${item.uses || 1}/Short Rest)`;
+    const u = Number(item.uses) || 1;
+    name += u === 1 ? " (once per Short Rest)" : ` (${u} per Short Rest)`;
   } else if (item.cadence === "oncePerLongRest" && !/long\s+rest/i.test(name)) {
-    name += ` (${item.uses || 1}/Long Rest)`;
+    const u = Number(item.uses) || 1;
+    name += u === 1 ? " (once per Long Rest)" : ` (${u} per Long Rest)`;
   } else if (item.cadence === "oncePerTurn" && !/1\s*\/\s*turn/i.test(name)) {
     name += " (1/Turn)";
   } else if (item.cadence === "oncePerRound" && !/1\s*\/\s*round/i.test(name)) {
@@ -5619,13 +5642,8 @@ function _renderSbTabCombat(body, d) {
     d.hpDiceCount = Math.max(1, Math.min(99, Math.round(Number(hdCountIn.value) || 1)));
     d.hpDieSize = Number(hdDieSel.value) || 8;
     const calc = sbCreatorComputeHitDice(d.size, d.hpDiceCount, d.scores.Constitution, d.hpDieSize);
-    const flatDisp = calc.flat === 0 ? "" : (calc.flat > 0 ? ` + ${calc.flat}` : ` \u2212 ${Math.abs(calc.flat)}`);
     hdPreview.replaceChildren();
-    renderFormulaBanner(hdPreview, {
-      rule: `${calc.count}d${calc.die} + ${calc.count} × Constitution modifier`,
-      equation: `${calc.count}d${calc.die}${flatDisp}`,
-      total: `${calc.average} HP`
-    });
+    renderFormulaBanner(hdPreview, calc.formulaSpec);
     if (applyToHp) {
       d.hpAverage = calc.average;
       d.hpFormula = calc.formula;

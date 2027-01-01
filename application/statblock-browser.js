@@ -304,8 +304,8 @@ function _sbBrowserFormatCadenceLabel(cadence, rechargeMin) {
   const c = String(cadence || "").trim();
   if (c === "oncePerTurn") return "1/Turn";
   if (c === "oncePerRound") return "1/Round";
-  if (c === "oncePerShortRest") return "1/Short Rest";
-  if (c === "oncePerLongRest") return "1/Long Rest";
+  if (c === "oncePerShortRest") return "Once per Short Rest";
+  if (c === "oncePerLongRest") return "Once per Long Rest";
   if (c === "perDay") return "Per Day";
   if (c === "recharge") return "Recharge";
   return "";

@@ -2471,246 +2471,40 @@ function canJumpToOwnedInventoryItem(itemId) {
 }
 
 function _renderInfoEntry(entry) {
-  if (!entry) return;
-  const titleEl = getElementById("infoTitle");
-  if (titleEl) titleEl.textContent = entry.name;
-  _syncInfoNavChrome();
-  const crumbsEl = getElementById("infoBreadcrumbs");
-  if (crumbsEl) {
-    crumbsEl.replaceChildren();
-    if (_infoNavStack.length > 1) {
-      crumbsEl.hidden = false;
-      _infoNavStack.forEach((item, idx) => {
-        if (idx > 0) {
-          const sep = appendText(crumbsEl, "span", "›");
-          sep.className = "infoCrumbSep";
-          sep.setAttribute("aria-hidden", "true");
-        }
-        if (idx < _infoNavStack.length - 1) {
-          const btn = appendText(crumbsEl, "button", item.name);
-          btn.type = "button";
-          btn.className = "infoCrumbBtn";
-          btn.addEventListener("click", () => jumpInfoModal(idx));
-        } else {
-          const cur = appendText(crumbsEl, "span", item.name);
-          cur.className = "infoCrumbCurrent";
-          cur.setAttribute("aria-current", "page");
-        }
-      });
-    } else {
-      crumbsEl.hidden = true;
-    }
+  if (typeof _renderInfoEntryImpl === "function") return _renderInfoEntryImpl(entry);
+  if (typeof ensurePlaySurfaceLoaded === "function") {
+    return ensurePlaySurfaceLoaded().then(() => (
+      typeof _renderInfoEntryImpl === "function" ? _renderInfoEntryImpl(entry) : undefined
+    ));
   }
-  const body = getElementById("infoBody");
-  if (!body) return;
-  body.replaceChildren();
-  const mountInfoArtwork = () => {
-    if (entry.artwork && entry.artwork.url) {
-      const slot = document.createElement("div");
-      slot.className = "swArtModalSlot";
-      const usePortrait = Boolean(entry.artwork.isPortraitConfigured && typeof createPortraitElement === "function");
-      const visual = usePortrait
-        ? createPortraitElement(entry.artwork, { variant: "companionInfo", loading: "eager" })
-        : createArtworkFigure(entry.artwork, {
-            variant: "modal",
-            onAllFailed: () => { slot.hidden = true; }
-          });
-      if (visual) {
-        slot.append(visual);
-        body.append(slot);
-      }
-    } else if (entry.artworkSpecies) {
-      const slot = document.createElement("div");
-      slot.className = "swArtModalSlot";
-      slot.hidden = true;
-      body.append(slot);
-      mountSpeciesArtworkAsync(slot, entry.artworkSpecies, entry.artworkHeritage || "", {
-        variant: "modal"
-      });
-    }
-  };
-  const renderEntryCore = () => {
-    mountInfoArtwork();
-    const facts = typeof entry.facts === "function" ? entry.facts() : entry.facts;
-    const infoDlgRef = getElementById("infoModal");
-    if (infoDlgRef) infoDlgRef._feedbackContext = extractInfoModalFeedbackContext(entry, facts);
-    if (entry.ownedItemId && !entry.readOnly && !entry.fromInventory && canJumpToOwnedInventoryItem(entry.ownedItemId)) {
-      const jumpBar = appendText(body, "div", "");
-      jumpBar.className = "infoActionBar";
-      const jumpBtn = appendText(jumpBar, "button", "View in Inventory");
-      jumpBtn.type = "button";
-      jumpBtn.id = "infoViewInInventoryBtn";
-      jumpBtn.className = "infoInventoryJumpBtn";
-      jumpBtn.addEventListener("click", () => {
-        const targetId = entry.ownedItemId;
-        const dlg = getElementById("infoModal");
-        if (dlg && dlg.open) {
-          _infoSuppressFocusRestore = true;
-          try { dlg.close(); } finally { _infoSuppressFocusRestore = false; }
-        }
-        if (typeof openAndFocusBinderTab === "function") {
-          openAndFocusBinderTab("inventory", { highlightItemId: targetId, focusTarget: true });
-        }
-      });
-    }
-    renderFactGrid(body, facts);
-    if (entry.rulesText) renderRules(body, entry.rulesText);
-    if (typeof entry.afterRender === "function") entry.afterRender(body);
-  };
-  const curSess = typeof app !== "undefined" ? app?.character?.session : null;
-  const curProf = typeof app !== "undefined" ? app?.character?.profile : null;
-  if (curSess && entry.name && !entry.readOnly && !curProf?.isStatblock) {
-    const ovKind = entry.ruleKind || (entry.navKey && entry.navKey.includes(":") ? entry.navKey.split(":")[0] : "element");
-    const ovKey = entry.ruleKey || entry.name;
-    const isItemKind = ovKind === "weapon" || ovKind === "equipment";
-    const matchedEq = (isItemKind && ovKey !== "unarmed" && Array.isArray(curSess.equipped))
-      ? (curSess.equipped.find(e => e.id === ovKey) || curSess.equipped.find(e => normalizeName(e.name) === normalizeName(entry.name)) || null)
-      : null;
-    const itemTw = (matchedEq) ? resolveItemMathTweaks(matchedEq, curSess) : null;
-    const activeOv = getElementOverride(curSess, ovKind, ovKey, entry.name);
-    const isOv = Boolean(
-      (activeOv && typeof hasElementOverride === "function" && hasElementOverride(curSess, ovKind, ovKey, entry.name)) ||
-      (itemTw && itemTw.hasAny)
-    );
-    if (isOv) {
-      const ovBan = appendText(body, "div", "");
-      ovBan.className = "overrideBanner is-adjusted";
-      const parts = [];
-      const bypassSum = (activeOv)
-        ? formatElementRestrictionBypassSummary(activeOv)
-        : "";
-      if (itemTw && itemTw.hasAny) {
-        const sum = formatItemTweakSummary(itemTw);
-        if (sum) parts.push(sum);
-        if (bypassSum && !parts.some(p => p.includes(bypassSum))) parts.push(bypassSum);
-        if (itemTw.note && !sum.includes(itemTw.note)) parts.push(itemTw.note);
-      } else if (activeOv) {
-        if (activeOv.toHitOverride != null) parts.push("To-Hit " + signed(activeOv.toHitOverride));
-        else if (activeOv.toHitBonus) parts.push("To-Hit " + signed(activeOv.toHitBonus));
-        if (activeOv.dcOverride != null) parts.push("DC " + activeOv.dcOverride);
-        else if (activeOv.dcBonus) parts.push("DC " + signed(activeOv.dcBonus));
-        if (activeOv.damageOverride) parts.push("Damage " + activeOv.damageOverride);
-        else if (activeOv.damageBonus) parts.push("Damage " + signed(activeOv.damageBonus));
-        if (activeOv.acBonus) parts.push("AC " + signed(activeOv.acBonus));
-        if (activeOv.saveBonus) parts.push("Saves " + signed(activeOv.saveBonus));
-        if (bypassSum) parts.push(bypassSum);
-        if (activeOv.note) parts.push(activeOv.note);
-      }
-      const prefix = (itemTw && itemTw.hasImported && !itemTw.hasManual) ? "Imported item bonus *: " : "Manual override *: ";
-      appendText(ovBan, "span", prefix + (parts.join(" · ") || "Active"));
-      const editOvBtn = appendText(ovBan, "button", "Edit override *");
-      editOvBtn.type = "button";
-      editOvBtn.className = "swPropChip is-adjusted";
-      editOvBtn.addEventListener("click", ev => {
-        openElementOverrideDialog(ovKind, ovKey, entry.name, ev.currentTarget, { onSave: () => _renderInfoEntry(entry) });
-      });
-    }
-    renderEntryCore();
-    if (!isOv) {
-      const ovFoot = appendText(body, "div", "");
-      ovFoot.className = "row wrap";
-      ovFoot.style.marginTop = "12px";
-      const addOvBtn = appendText(ovFoot, "button", "Override");
-      addOvBtn.type = "button";
-      addOvBtn.className = "swPropChip";
-      addOvBtn.addEventListener("click", ev => {
-        openElementOverrideDialog(ovKind, ovKey, entry.name, ev.currentTarget, { onSave: () => _renderInfoEntry(entry) });
-      });
-    }
-  } else {
-    renderEntryCore();
-  }
-  body.scrollTop = 0;
+  return undefined;
 }
 
 function _focusInfoModalNavTarget() {
-  if (typeof document === "undefined" || typeof getElementById !== "function") return;
-  const dlg = getElementById("infoModal");
-  if (!dlg || !dlg.open) return;
-  const ae = document.activeElement;
-  const aeValid = Boolean(
-    ae && ae !== document.body && ae !== document.documentElement &&
-    ae.isConnected && dlg.contains(ae) && !ae.hidden && !ae.disabled &&
-    (!ae.closest || !ae.closest("[hidden]"))
-  );
-  if (aeValid) return;
-  const backBtn = getElementById("infoBack");
-  const originBtn = getElementById("infoOriginBack");
-  const closeBtn = getElementById("closeInfo");
-  const target = [backBtn, originBtn, closeBtn].find(
-    el => el && el.isConnected && !el.hidden && !el.disabled && typeof el.focus === "function"
-  );
-  if (target) target.focus({ preventScroll: true });
+  if (typeof _focusInfoModalNavTargetImpl === "function") return _focusInfoModalNavTargetImpl();
+  return undefined;
 }
 
 function popInfoModal() {
-  if (_infoNavStack.length <= 1) return false;
-  _infoNavStack.pop();
-  _renderInfoEntry(_infoNavStack[_infoNavStack.length - 1]);
-  _focusInfoModalNavTarget();
-  return true;
+  if (typeof popInfoModalImpl === "function") return popInfoModalImpl();
+  return false;
 }
 
 function jumpInfoModal(index) {
-  const idx = Number(index);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= _infoNavStack.length - 1) return false;
-  _infoNavStack = _infoNavStack.slice(0, idx + 1);
-  _renderInfoEntry(_infoNavStack[_infoNavStack.length - 1]);
-  _focusInfoModalNavTarget();
-  return true;
+  if (typeof jumpInfoModalImpl === "function") return jumpInfoModalImpl(index);
+  return false;
 }
 
 function showInfo(name, facts, rulesText, opts = {}) {
-  const infoDialog = getElementById("infoModal");
-  if (infoDialog && !infoDialog._focusRestoreWired) {
-    infoDialog._focusRestoreWired = true;
-    infoDialog.addEventListener("close", () => {
-      if (infoDialog.open) return;
-      const returning = _infoReturningToOrigin || _infoSuppressFocusRestore;
-      clearInfoNavStack();
-      infoDialog._feedbackContext = null;
-      const trig = infoDialog._trigger;
-      infoDialog._trigger = null;
-      let targetTrig = trig;
-      if (targetTrig && !targetTrig.isConnected && targetTrig.dataset?.skill && typeof document !== "undefined") {
-        targetTrig = document.querySelector('#skillList button.skillCell[data-skill="' + targetTrig.dataset.skill.replace(/"/g, '\\"') + '"]');
-      }
-      if (!returning) {
-        restoreDialogFocus(targetTrig);
-      }
-    });
+  if (typeof showInfoImpl === "function") {
+    return showInfoImpl(name, facts, rulesText, opts);
   }
-  const wasOpen = Boolean(infoDialog && infoDialog.open);
-  const activeTrig = opts?.trigger || (typeof document !== "undefined" ? document.activeElement : null);
-  if (infoDialog && !wasOpen) infoDialog._trigger = activeTrig;
-  const entry = {
-    name: String(name || ""),
-    facts: facts || [],
-    rulesText: rulesText || "",
-    afterRender: opts?.afterRender || null,
-    navKey: opts?.navKey || String(name || "").trim().toLowerCase(),
-    ruleKind: opts?.ruleKind || "",
-    ruleKey: opts?.ruleKey || "",
-    ownedItemId: opts?.ownedItemId ? String(opts.ownedItemId) : "",
-    fromInventory: Boolean(opts?.fromInventory),
-    sourcebook: opts?.sourcebook || "",
-    readOnly: Boolean(opts?.readOnly),
-    artwork: opts?.artwork || null,
-    artworkSpecies: opts?.artworkSpecies || "",
-    artworkHeritage: opts?.artworkHeritage || ""
-  };
-  if (opts?.push && wasOpen && _infoNavStack.length) {
-    const top = _infoNavStack[_infoNavStack.length - 1];
-    if (top.navKey !== entry.navKey) _infoNavStack.push(entry);
-    else _infoNavStack[_infoNavStack.length - 1] = entry;
-  } else {
-    _infoNavStack = [entry];
-    const explicitOrigin = normalizeInfoReturnOrigin(opts?.returnTo);
-    _infoReturnOrigin = explicitOrigin || detectOpenOriginModal(infoDialog, activeTrig);
+  if (typeof ensurePlaySurfaceLoaded === "function") {
+    return ensurePlaySurfaceLoaded().then(() => (
+      typeof showInfoImpl === "function" ? showInfoImpl(name, facts, rulesText, opts) : undefined
+    ));
   }
-  _renderInfoEntry(entry);
-  if (infoDialog && !wasOpen) infoDialog.showModal();
-  else if (wasOpen) _focusInfoModalNavTarget();
+  return undefined;
 }
 
 /* Lightweight non-blocking Popover for read-only math breakdowns */
@@ -2787,7 +2581,9 @@ function renderFormulaBanner(parent, formulaSpec) {
         const termSpan = appendText(eqEl, "span", "");
         termSpan.className = "formulaTerm";
         if (t.raw) {
-          termSpan.textContent = _expandFormulaAbilityNames(raw);
+          termSpan.textContent = t.label
+            ? (_expandFormulaAbilityNames(t.label) + ": " + _expandFormulaAbilityNames(raw))
+            : _expandFormulaAbilityNames(raw);
         } else if (hasLabel) {
           const expandedLabel = _expandFormulaAbilityNames(t.label);
           const displayVal = idx === 0 ? (isNeg ? "−" + cleanVal : cleanVal) : cleanVal;
@@ -2817,123 +2613,17 @@ function renderFormulaBanner(parent, formulaSpec) {
 }
 
 function showMathPopover(trigger, title, facts, noteText = "", actions = [], formula = null, extraContent = null) {
-  const sameTrigger = activeMathPopover && activeMathPopover._trigger === trigger;
-  closeMathPopover(sameTrigger);
-  if (sameTrigger) return;
-
-  const entries = (facts || []).filter(([, v]) => v !== null && v !== undefined && v !== false && v !== "");
-  const pop = document.createElement("div");
-  pop.className = "mathPopover";
-  pop.setAttribute("role", "dialog");
-  pop.setAttribute("aria-label", title);
-  pop._trigger = trigger;
-
-  const supportsPopover = typeof pop.showPopover === "function";
-  if (supportsPopover) {
-    pop.setAttribute("popover", "auto");
-  } else {
-    pop.style.position = "fixed";
-    pop.style.zIndex = "40";
+  if (typeof showMathPopoverImpl === "function") {
+    return showMathPopoverImpl(trigger, title, facts, noteText, actions, formula, extraContent);
   }
-
-  const head = appendText(pop, "div", "");
-  head.className = "mathPopoverHead";
-  appendText(head, "h3", title);
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "mathPopoverClose";
-  closeBtn.setAttribute("aria-label", "Close " + title);
-  closeBtn.appendChild(createDialogCloseIcon());
-  closeBtn.addEventListener("click", () => closeMathPopover(true));
-  head.append(closeBtn);
-
-  if (formula) {
-    renderFormulaBanner(pop, formula);
+  if (typeof ensurePlaySurfaceLoaded === "function") {
+    return ensurePlaySurfaceLoaded().then(() => (
+      typeof showMathPopoverImpl === "function"
+        ? showMathPopoverImpl(trigger, title, facts, noteText, actions, formula, extraContent)
+        : null
+    ));
   }
-  if (entries.length) {
-    renderFactGrid(pop, entries, { compact: true });
-  }
-  if (noteText) {
-    const appendPopoverNoteText = (el, txt) => {
-      const m = String(txt || "").match(/^([^:]{2,48}):\s+(.*)$/);
-      if (m) {
-        const linkEl = createRuleLink(m[1].trim(), m[1].trim());
-        if (linkEl && linkEl.nodeType === 1) {
-          el.append(linkEl, document.createTextNode(": "));
-          renderFormattedRuleText(el, m[2], { mode: "inline" });
-          return;
-        }
-      }
-      renderFormattedRuleText(el, txt, { mode: "inline" });
-    };
-    const parts = String(noteText).split(/\s*·\s*|\n+/).map(s => s.trim()).filter(Boolean);
-    if (parts.length > 1) {
-      const ul = appendText(pop, "ul", "");
-      ul.className = "popoverNotesList";
-      for (const part of parts) {
-        const li = appendText(ul, "li", "");
-        appendPopoverNoteText(li, part);
-      }
-    } else {
-      const note = appendText(pop, "div", "");
-      note.className = "mathPopoverNote";
-      appendPopoverNoteText(note, noteText);
-    }
-  }
-
-  if (typeof extraContent === "function") {
-    extraContent(pop);
-  } else if (extraContent) {
-    pop.append(extraContent);
-  }
-
-  if (Array.isArray(actions) && actions.length) {
-    const actRow = appendText(pop, "div", "");
-    actRow.className = "row wrap mathPopoverActions";
-    for (const act of actions) {
-      if (!act || !act.label) continue;
-      const b = appendText(actRow, "button", act.label);
-      b.type = "button";
-      if (act.cls) b.className = act.cls;
-      b.addEventListener("click", ev => {
-        if (act.close !== false) closeMathPopover();
-        act.onClick?.(ev);
-      });
-    }
-  }
-
-  document.body.append(pop);
-  activeMathPopover = pop;
-
-  pop.tabIndex = -1;
-  if (supportsPopover) {
-    pop.addEventListener("toggle", ev => {
-      if (ev.newState === "closed") {
-        const wasActive = activeMathPopover === pop;
-        if (wasActive) activeMathPopover = null;
-        pop.remove();
-        if (wasActive) {
-          restoreDialogFocus(pop._trigger);
-        }
-      }
-    });
-    pop.showPopover();
-  }
-
-  const rect = trigger?.getBoundingClientRect ? trigger.getBoundingClientRect() : {left: 24, bottom: 24, top: 24};
-  const popRect = pop.getBoundingClientRect();
-  const vw = window.innerWidth || 1024;
-  const vh = window.innerHeight || 768;
-  let left = Math.min(Math.max(12, rect.left), Math.max(12, vw - popRect.width - 12));
-  let top = rect.bottom + 6;
-  if (top + popRect.height > vh - 12) {
-    top = rect.top - popRect.height - 6;
-  }
-  top = Math.max(12, Math.min(top, Math.max(12, vh - popRect.height - 12)));
-  pop.style.position = "fixed";
-  pop.style.left = Math.round(left) + "px";
-  pop.style.top = Math.round(top) + "px";
-  focusVisibleElement(pop);
+  return null;
 }
 
 if (typeof document !== "undefined") {
@@ -3057,7 +2747,6 @@ function createStepBreadcrumbs(steps, options = {}) {
   ol.className = "stepBreadcrumbList";
   nav.append(ol);
 
-  let activeEl = null;
   for (let i = 0; i < list.length; i++) {
     const step = list[i];
     const li = document.createElement("li");
@@ -3075,7 +2764,6 @@ function createStepBreadcrumbs(steps, options = {}) {
     }
     if (status === "active") {
       el.setAttribute("aria-current", "step");
-      activeEl = el;
     }
 
     const num = document.createElement("span");
@@ -3100,14 +2788,6 @@ function createStepBreadcrumbs(steps, options = {}) {
     el.append(textWrap);
     li.append(el);
     ol.append(li);
-  }
-
-  if (activeEl && typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => {
-      if (typeof activeEl.scrollIntoView === "function") {
-        activeEl.scrollIntoView({ inline: "nearest", block: "nearest" });
-      }
-    });
   }
 
   return nav;
@@ -3559,9 +3239,11 @@ function createDieRollField(body, {
   impactPreview = null,
   onChange = null
 }) {
-  const diceNotation = diceCount + "d" + dieSides;
+  let curSides = dieSides;
+  let curMinFloor = minFloor;
+  let diceNotation = diceCount + "d" + curSides;
   const minVal = diceCount;
-  const maxVal = diceCount * dieSides;
+  let maxVal = diceCount * curSides;
 
   const box = appendText(body, "div", "");
   box.className = "dieRollBox";
@@ -3600,13 +3282,21 @@ function createDieRollField(body, {
   row.append(rollBtn);
 
   const keyBtns = [];
-  if (diceCount === 1 && dieSides <= 12) {
-    const keypad = appendText(box, "div", "");
-    keypad.className = "dieKeypad";
+  let keypad = null;
+  const syncKeypadLayout = dieSides => {
+    if (diceCount !== 1 || dieSides > 12) {
+      if (keypad) keypad.hidden = true;
+      return;
+    }
+    if (!keypad) {
+      keypad = appendText(box, "div", "");
+      keypad.className = "dieKeypad";
+    }
+    keypad.hidden = false;
     const dieCols = dieKeypadColumns(dieSides);
     keypad.dataset.dieSides = String(dieSides);
     keypad.style.setProperty("--die-cols", String(dieCols));
-    for (let v = 1; v <= dieSides; v++) {
+    for (let v = keyBtns.length + 1; v <= dieSides; v++) {
       const kb = appendText(keypad, "button", String(v));
       kb.type = "button";
       kb.className = "dieKeyBtn";
@@ -3619,11 +3309,17 @@ function createDieRollField(body, {
       });
       keyBtns.push(kb);
     }
-  }
+    for (const kb of keyBtns) {
+      const v = Number(kb.dataset.dieValue);
+      kb.disabled = v > dieSides;
+      kb.hidden = v > dieSides;
+    }
+  };
+  syncKeypadLayout(dieSides);
 
   const computeTotal = raw => {
     const base = raw * multiplier + modifier;
-    return Math.max(minFloor, Math.max(0, base));
+    return Math.max(curMinFloor, Math.max(0, base));
   };
 
   const syncKeypad = rawVal => {
@@ -3662,7 +3358,7 @@ function createDieRollField(body, {
       totalEl.textContent = total + (unit ? " " + unit : "");
     } else if (modifier !== 0) {
       const modText = (modifier > 0 ? "+ " + modifier : "− " + Math.abs(modifier)) + (modifierLabel ? " (" + modifierLabel + ")" : "");
-      const floorNote = minFloor > 0 && total === minFloor && raw * multiplier + modifier < minFloor ? " (min " + minFloor + ")" : "";
+      const floorNote = curMinFloor > 0 && total === curMinFloor && raw * multiplier + modifier < curMinFloor ? " (min " + curMinFloor + ")" : "";
       formulaEl.textContent = "Roll " + raw + " " + modText + floorNote;
       totalEl.textContent = "+" + total + (unit ? " " + unit : "");
     } else if (multiplier !== 1) {
@@ -3678,10 +3374,27 @@ function createDieRollField(body, {
 
   rollBtn.addEventListener("click", () => {
     let rolled = 0;
-    for (let i = 0; i < diceCount; i++) rolled += rollDie(dieSides);
+    for (let i = 0; i < diceCount; i++) rolled += rollDie(curSides);
     input.value = String(rolled);
     syncPreview();
   });
+
+  const setDieSides = (nextSides, nextMinFloor, nextLabel) => {
+    const s = Math.max(2, Number(nextSides) || curSides);
+    curSides = s;
+    if (typeof nextMinFloor === "number") curMinFloor = nextMinFloor;
+    diceNotation = diceCount + "d" + curSides;
+    maxVal = diceCount * curSides;
+    input.max = String(maxVal);
+    rollBtn.textContent = "Roll " + diceNotation;
+    syncKeypadLayout(curSides);
+    if (nextLabel) {
+      padLabel.textContent = nextLabel + (diceCount === 1 && curSides <= 12 && keyBtns.length ? " — type, roll, or tap a value" : "");
+      input.setAttribute("aria-label", nextLabel);
+    }
+    if (input.value && Number(input.value) > maxVal) input.value = String(maxVal);
+    syncPreview();
+  };
   input.addEventListener("input", syncPreview);
   syncPreview();
 
@@ -3698,7 +3411,8 @@ function createDieRollField(body, {
       if (!rawStr) return NaN;
       return computeTotal(clamp(Math.floor(Number(rawStr)), minVal, maxVal));
     },
-    syncPreview
+    syncPreview,
+    setDieSides
   };
 }
 
@@ -4763,55 +4477,17 @@ function createSourcebookLink(label, sourcebookId, opts = {}) {
 }
 
 function openSourcebookSectionById(sourcebookIdOrTitle, opts = {}) {
-  const query = String(sourcebookIdOrTitle || "").trim();
-  if (!query) return Promise.resolve(false);
-  const infoDialog = typeof getElementById === "function" ? getElementById("infoModal") : null;
-  const shouldPush = opts.push ?? Boolean(infoDialog && infoDialog.open);
-  if (activeMathPopover) {
-    closeMathPopover(false);
+  if (typeof openSourcebookSectionByIdImpl === "function") {
+    return openSourcebookSectionByIdImpl(sourcebookIdOrTitle, opts);
   }
-  const findSection = () => {
-    const list = typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) ? SW5E_SOURCEBOOK_SECTIONS : [];
-    const nk = _normRuleKey(query);
-    return list.find(e => e && e.id === query) || list.find(e => e && _normRuleKey(e.title) === nk) || null;
-  };
-  const openMatched = () => {
-    const entry = findSection();
-    if (!entry) return false;
-    if (typeof openSourcebookSection === "function") {
-      openSourcebookSection(entry, {
-        push: shouldPush,
-        returnTo: opts?.returnTo || null,
-        trigger: opts?.trigger || null
-      });
-      return true;
-    }
-    const facts = [
-      ["Sourcebook", entry.source || ""],
-      ["Chapter", entry.chapterLabel || entry.chapterName || ""]
-    ].filter(([, v]) => Boolean(v));
-    showInfo(entry.title, facts, entry.text || entry.summary || "", {
-      push: shouldPush,
-      returnTo: opts?.returnTo || null,
-      trigger: opts?.trigger || null,
-      navKey: "sourcebook:" + entry.id,
-      ruleKind: "sourcebook",
-      sourcebook: entry.source || "",
-      readOnly: true
-    });
-    return true;
-  };
-  if (typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) && (typeof openSourcebookSection === "function" || typeof loadLazyScript !== "function")) {
-    return Promise.resolve(openMatched());
+  if (typeof ensurePlaySurfaceLoaded === "function") {
+    return ensurePlaySurfaceLoaded().then(() => (
+      typeof openSourcebookSectionByIdImpl === "function"
+        ? openSourcebookSectionByIdImpl(sourcebookIdOrTitle, opts)
+        : false
+    ));
   }
-  const loadGs = (typeof openSourcebookSection === "function" && typeof ensureSourcebooksLoaded === "function")
-    ? Promise.resolve()
-    : (typeof loadLazyScript === "function" ? loadLazyScript("application/global-search.js") : Promise.resolve());
-  return loadGs.then(() => {
-    if (typeof ensureSourcebooksLoaded === "function") return ensureSourcebooksLoaded();
-    if (typeof ensureLazyCatalogs === "function") return ensureLazyCatalogs(["sourcebooks"]);
-    return null;
-  }).then(() => openMatched()).catch(() => false);
+  return Promise.resolve(false);
 }
 
 function renderSourceLinks(items, opts = {}) {
@@ -4968,416 +4644,28 @@ function openRuleElement(source, opts = {}) {
     return false;
   }
 
-  const infoDialog = typeof getElementById === "function" ? getElementById("infoModal") : null;
-  const shouldPush = opts.push ?? Boolean(infoDialog && infoDialog.open);
-  if (activeMathPopover) {
-    closeMathPopover(false);
+  if (typeof openRuleElementModalImpl === "function") {
+    openRuleElementModalImpl(resolved, opts, profile, session);
+  } else if (typeof ensurePlaySurfaceLoaded === "function") {
+    ensurePlaySurfaceLoaded().then(() => {
+      if (typeof openRuleElementModalImpl === "function") {
+        openRuleElementModalImpl(resolved, opts, profile, session);
+      }
+    });
   }
-
-  if (resolved.kind === "equipment") {
-    const itemOpts = { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, profile, session };
-    if (typeof showItem === "function") {
-      showItem(resolved.name, resolved.equippedItem || null, itemOpts);
-      return true;
-    }
-    if (typeof ensureCollectionsLoaded === "function") {
-      ensureCollectionsLoaded().then(loaded => {
-        if (loaded && typeof showItem === "function") {
-          showItem(resolved.name, resolved.equippedItem || null, itemOpts);
-        }
-      });
-      return true;
-    }
-  }
-
-  const facts = [...resolved.facts];
-  if (Array.isArray(opts.extraFacts) && opts.extraFacts.length) {
-    for (const ef of opts.extraFacts) {
-      if (Array.isArray(ef) && ef[0] && ef[1]) facts.push(ef);
-    }
-  }
-  if (resolved.kind === "feat") {
-    if (resolved.selectionList?.length) {
-      facts.splice(Math.min(4, facts.length), 0, ["Selection", renderSourceLinks(resolved.selectionList.map(s => ({ label: s, source: s })), { push: true, profile, session })]);
-    }
-    if (resolved.powersChoice?.length) {
-      facts.splice(Math.min(5, facts.length), 0, ["Chosen powers", renderSourceLinks(resolved.powersChoice.map(p => ({ label: p, source: { kind: "power", name: p } })), { push: true, profile, session })]);
-    }
-  }
-  if (resolved.provenanceChain?.length) {
-    facts.push([
-      "Granted by",
-      renderSourceLinks(resolved.provenanceChain, { separator: " › ", className: "ruleLinkChain", push: true, profile, session })
-    ]);
-  }
-  if (resolved.relatedCoreRules?.length) {
-    facts.push([
-      "Core rules",
-      renderSourceLinks(resolved.relatedCoreRules, { separator: ", ", className: "ruleLinkChain", push: true, profile, session })
-    ]);
-  }
-  showInfo(opts.title || resolved.name, facts, opts.rulesText || resolved.rulesText, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, navKey: resolved.navKey, ruleKind: opts.ruleKind || resolved.kind, ruleKey: opts.ruleKey || resolved.name, readOnly: Boolean(opts.readOnly || resolved.readOnly), artwork: resolved.artwork || null, artworkSpecies: resolved.artworkSpecies || "", artworkHeritage: resolved.artworkHeritage || "", afterRender: opts.afterRender || resolved.afterRender || null });
   return true;
 }
 
 function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}) {
   const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   if (activeSurface && activeSurface.adapter?.readOnly) return;
-  const { profile: actorProfile, session: sess } = _resolveDocumentActor(opts.profile, opts.session);
-  if (!sess || !actorProfile || actorProfile.isStatblock) return;
-  const normKind = String(kind || "element").trim();
-  const isWeapon = normKind === "weapon";
-  const isEquipment = normKind === "equipment";
-  const isPower = normKind === "power";
-  const eqItem = ((isWeapon || isEquipment) && String(key || "") !== "unarmed" && Array.isArray(sess.equipped))
-    ? (sess.equipped.find(e => e.id === key) || sess.equipped.find(e => normalizeName(e.name) === normalizeName(label || key)) || null)
-    : null;
-  const effectiveKey = eqItem?.id || key;
-  const storeKey = elementOverrideKey(normKind, effectiveKey);
-  if (!storeKey) return;
-  const cur = (getElementOverride(sess, normKind, effectiveKey, label || eqItem?.name || "")) || {};
-  const itemTw = (eqItem) ? resolveItemMathTweaks(eqItem, sess) : null;
-  const { dialog, form, body, note, confirm } = createModalFrame("Override · " + (label || eqItem?.name || key), triggerEl);
-  note("Manual overrides persist across reloads, apply live to calculations, and can be reset to calculated values at any time.");
-  const activeImportItemTweaks = (actorProfile)
-    ? (eqItem?.id
-        ? getActiveImportTweaks(actorProfile, sess, { category: "item", itemId: eqItem.id })
-        : (isWeapon && String(key || "") === "unarmed"
-            ? getActiveImportTweaks(actorProfile, sess, { category: "unarmed" })
-            : []))
-    : [];
-  if (activeImportItemTweaks.length) {
-    const sec = appendText(body, "div", "");
-    sec.className = "statModImportSection overrideImportNote";
-    appendText(sec, "div", "Imported website modifier" + (activeImportItemTweaks.length > 1 ? "s" : "")).className = "statModImportTitle";
-    for (const tw of activeImportItemTweaks) {
-      const row = appendText(sec, "div", "");
-      row.className = "statModImportRow";
-      row.dataset.importTweakId = tw.id;
-      const info = appendText(row, "div", "");
-      info.className = "statModImportInfo";
-      const line = appendText(info, "div", "");
-      line.className = "statModImportLabelLine";
-      appendText(line, "strong", tw.label || tw.target || tw.id);
-      const tag = appendText(line, "span", tw.status === "kept" ? "Kept" : "Pending");
-      tag.className = "statModImportTag" + (tw.status === "kept" ? " is-kept" : " is-pending");
-      if (tw.matchSummary) appendText(info, "p", tw.matchSummary).className = "muted statModImportSummary";
-      const rmBtn = appendText(row, "button", "Remove");
-      rmBtn.type = "button";
-      rmBtn.className = "danger";
-      rmBtn.dataset.removeImportTweak = tw.id;
-      rmBtn.addEventListener("click", () => {
-        dialog.close();
-        update("Removed imported tweak: " + (tw.label || tw.target || tw.id), next => {
-          setImportTweakStatus(actorProfile, next, tw.id, "removed");
-        });
-        if (typeof opts.onSave === "function") opts.onSave();
-      });
-    }
-  } else if (itemTw?.hasImported) {
-    const impHint = appendText(body, "p", "Includes imported website item bonus(es) — edit any field or click Reset to calculated to clear.");
-    impHint.className = "overrideImportNote";
-  }
-
-  const grid = appendText(body, "div", "");
-  grid.className = "overrideFormGrid";
-  const makeField = (id, lbl, type, val, placeholder) => {
-    const wrap = appendText(grid, "label", "");
-    wrap.className = "overrideField";
-    appendText(wrap, "span", lbl).className = "muted";
-    const inp = document.createElement("input");
-    inp.type = type;
-    inp.id = id;
-    if (val !== undefined && val !== null && val !== "") inp.value = String(val);
-    if (placeholder) inp.placeholder = placeholder;
-    wrap.append(inp);
-    return inp;
-  };
-
-  let toHitBonusIn = null, toHitOverrideIn = null, dmgBonusIn = null, dmgOverrideIn = null, dcBonusIn = null, dcOverrideIn = null;
-  let acBonusIn = null, saveBonusIn = null;
-  if (isWeapon || isPower) {
-    const initHitBonus = itemTw ? (itemTw.toHitBonus || "") : (cur.toHitBonus ?? "");
-    const initHitOv = itemTw ? (itemTw.toHitOverride ?? "") : (cur.toHitOverride ?? "");
-    const initDmgBonus = itemTw ? (itemTw.damageBonus || "") : (cur.damageBonus ?? "");
-    const initDmgOv = itemTw ? (itemTw.damageOverride ?? "") : (cur.damageOverride ?? "");
-    toHitBonusIn = makeField("ovToHitBonus", "To-hit bonus (+/-)", "number", initHitBonus, "0");
-    toHitOverrideIn = makeField("ovToHitOverride", "To-hit exact override", "number", initHitOv, "Auto");
-    if (isPower) {
-      dcBonusIn = makeField("ovDcBonus", "Save DC bonus (+/-)", "number", cur.dcBonus ?? "", "0");
-      dcOverrideIn = makeField("ovDcOverride", "Save DC exact override", "number", cur.dcOverride ?? "", "Auto");
-    }
-    dmgBonusIn = makeField("ovDmgBonus", "Damage bonus (+/-)", "number", initDmgBonus, "0");
-    dmgOverrideIn = makeField("ovDmgOverride", "Damage notation override", "text", initDmgOv, "e.g. 2d8+4 energy");
-  }
-  if (isEquipment || (isWeapon && Boolean(eqItem))) {
-    const initAcBonus = itemTw ? (itemTw.acBonus || "") : (cur.acBonus ?? "");
-    const initSaveBonus = itemTw ? (itemTw.saveBonus || "") : (cur.saveBonus ?? "");
-    acBonusIn = makeField("ovAcBonus", "AC bonus (+/-)", "number", initAcBonus, "0");
-    saveBonusIn = makeField("ovSaveBonus", "All saves bonus (+/-)", "number", initSaveBonus, "0");
-  }
-  const initNote = itemTw ? (itemTw.note || "") : (cur.note ?? "");
-  const noteIn = makeField("ovNote", "House rule / override note", "text", initNote, "Optional custom rule or adjustment note");
-  if (noteIn?.parentElement) noteIn.parentElement.classList.add("overrideField--full");
-
-  // Contextual per-element restriction bypass controls (Pass 8.F7a)
-  const initBypasses = getElementRestrictionBypasses(sess, normKind, effectiveKey, label || eqItem?.name || "");
-  const bypassState = {
-    all: Boolean(initBypasses.all),
-    prerequisites: Boolean(!initBypasses.all && cur.bypassPrerequisites === true),
-    casting: Boolean(!initBypasses.all && cur.bypassCastingRestrictions === true),
-    state: Boolean(!initBypasses.all && cur.bypassStateRestrictions === true),
-    resources: Boolean(!initBypasses.all && cur.bypassResourceRestrictions === true)
-  };
-  const showCastingBypass = isPower || (!isWeapon && !isEquipment) || cur.bypassCastingRestrictions === true;
-  const bypassDefs = [
-    {
-      key: "prerequisites",
-      id: "ovBypassPrereq",
-      title: "Unmet prerequisites",
-      sub: "Ignore level, class, or prerequisite requirements"
-    },
-    ...(showCastingBypass ? [{
-      key: "casting",
-      id: "ovBypassCasting",
-      title: "Casting restrictions",
-      sub: "Ignore Force/Tech insensitivity & high-level caps"
-    }] : []),
-    {
-      key: "state",
-      id: "ovBypassState",
-      title: "Armor, shield & rage blocks",
-      sub: "Ignore armor, shield, rage, or runtime state gates"
-    },
-    {
-      key: "resources",
-      id: "ovBypassResource",
-      title: "Resource & eligibility gates",
-      sub: "Ignore point-pool, use-count, or action eligibility gates"
-    }
-  ];
-
-  const bypassSection = appendText(body, "div", "");
-  bypassSection.className = "overrideBypassSection";
-  bypassSection.dataset.overrideBypassSection = "true";
-  const bypassHeader = appendText(bypassSection, "div", "");
-  bypassHeader.className = "overrideBypassHeader";
-  appendText(bypassHeader, "span", "Restriction bypasses").className = "overrideBypassTitle";
-  const bypassBadge = appendText(bypassHeader, "span", "");
-  bypassBadge.className = "overrideBypassStatus";
-  bypassBadge.id = "ovBypassStatusBadge";
-
-  const makeBypassSwitch = (id, titleText, subText, isMaster = false) => {
-    const row = document.createElement("div");
-    row.id = id;
-    row.className = "overrideBypassToggle" + (isMaster ? " overrideBypassToggle--master" : "");
-    const textWrap = appendText(row, "span", "");
-    textWrap.className = "overrideBypassToggleText";
-    const tEl = appendText(textWrap, "span", titleText);
-    tEl.className = "overrideBypassToggleTitle";
-    const sEl = appendText(textWrap, "span", subText);
-    sEl.className = "overrideBypassToggleSub muted";
-
-    const seg = document.createElement("div");
-    seg.className = "overrideBypassSeg";
-    seg.setAttribute("role", "group");
-    seg.setAttribute("aria-label", titleText);
-
-    const enforceBtn = document.createElement("button");
-    enforceBtn.type = "button";
-    enforceBtn.className = "overrideBypassSegBtn";
-    enforceBtn.dataset.bypassChoice = "enforce";
-    enforceBtn.setAttribute("aria-pressed", "true");
-    enforceBtn.textContent = "Enforce";
-
-    const bypassBtn = document.createElement("button");
-    bypassBtn.type = "button";
-    bypassBtn.className = "overrideBypassSegBtn";
-    bypassBtn.dataset.bypassChoice = "bypass";
-    bypassBtn.setAttribute("aria-pressed", "false");
-    bypassBtn.textContent = "Bypass";
-
-    seg.append(enforceBtn, bypassBtn);
-    row.append(seg);
-    row._enforceBtn = enforceBtn;
-    row._bypassBtn = bypassBtn;
-    return row;
-  };
-
-  const masterBypassRow = makeBypassSwitch(
-    "ovBypassAll",
-    "Bypass all restrictions",
-    "Allow direct use even if prerequisites, casting rules, armor/rage, or resources would block it.",
-    true
+  const run = () => (
+    typeof openElementOverrideDialogImpl === "function"
+      ? openElementOverrideDialogImpl(kind, key, label, triggerEl, opts)
+      : null
   );
-  bypassSection.append(masterBypassRow);
-
-  const bypassGrid = appendText(bypassSection, "div", "");
-  bypassGrid.className = "overrideBypassGrid";
-  const subBypassRows = {};
-  for (const def of bypassDefs) {
-    const row = makeBypassSwitch(def.id, def.title, def.sub, false);
-    row.dataset.bypassKey = def.key;
-    subBypassRows[def.key] = row;
-    bypassGrid.append(row);
-  }
-
-  const syncBypassUI = () => {
-    const anyOn = Boolean(
-      bypassState.all ||
-      bypassState.prerequisites ||
-      bypassState.casting ||
-      bypassState.state ||
-      bypassState.resources
-    );
-    masterBypassRow.classList.toggle("is-adjusted", bypassState.all);
-    masterBypassRow._enforceBtn.setAttribute("aria-pressed", String(!bypassState.all));
-    masterBypassRow._enforceBtn.classList.toggle("is-selected", !bypassState.all);
-    masterBypassRow._bypassBtn.setAttribute("aria-pressed", String(bypassState.all));
-    masterBypassRow._bypassBtn.classList.toggle("is-selected", bypassState.all);
-    masterBypassRow._bypassBtn.textContent = bypassState.all ? "Bypass *" : "Bypass";
-
-    for (const def of bypassDefs) {
-      const row = subBypassRows[def.key];
-      const effectiveOn = bypassState.all || Boolean(bypassState[def.key]);
-      row.classList.toggle("is-adjusted", effectiveOn);
-      row.classList.toggle("is-included-by-all", bypassState.all);
-      row._enforceBtn.setAttribute("aria-pressed", String(!effectiveOn));
-      row._enforceBtn.classList.toggle("is-selected", !effectiveOn);
-      row._bypassBtn.setAttribute("aria-pressed", String(effectiveOn));
-      row._bypassBtn.classList.toggle("is-selected", effectiveOn);
-      row._bypassBtn.textContent = bypassState.all ? "All *" : (effectiveOn ? "Bypass *" : "Bypass");
-    }
-    bypassBadge.hidden = !anyOn;
-    bypassBadge.classList.toggle("is-adjusted", anyOn);
-    bypassBadge.textContent = bypassState.all ? "* All restrictions bypassed" : (anyOn ? "* Bypass active" : "");
-  };
-
-  masterBypassRow._enforceBtn.addEventListener("click", () => {
-    if (!bypassState.all) return;
-    bypassState.all = false;
-    syncBypassUI();
-  });
-  masterBypassRow._bypassBtn.addEventListener("click", () => {
-    if (bypassState.all) return;
-    bypassState.all = true;
-    bypassState.prerequisites = false;
-    bypassState.casting = false;
-    bypassState.state = false;
-    bypassState.resources = false;
-    syncBypassUI();
-  });
-  for (const def of bypassDefs) {
-    const row = subBypassRows[def.key];
-    row._enforceBtn.addEventListener("click", () => {
-      if (bypassState.all) {
-        bypassState.all = false;
-        for (const other of bypassDefs) {
-          bypassState[other.key] = other.key !== def.key;
-        }
-      } else if (bypassState[def.key]) {
-        bypassState[def.key] = false;
-      } else {
-        return;
-      }
-      syncBypassUI();
-    });
-    row._bypassBtn.addEventListener("click", () => {
-      if (bypassState.all || bypassState[def.key]) return;
-      bypassState[def.key] = true;
-      syncBypassUI();
-    });
-  }
-  syncBypassUI();
-
-  const clearItemImportedFields = next => {
-    if (Array.isArray(next.importTweaks) && actorProfile) {
-      for (const tw of next.importTweaks) {
-        if (!tw || tw.status === "removed") continue;
-        if ((eqItem?.id && tw.category === "item" && tw.itemId === eqItem.id) || (isWeapon && String(key || "") === "unarmed" && tw.category === "unarmed")) {
-          setImportTweakStatus(actorProfile, next, tw.id, "removed");
-        }
-      }
-    }
-    if (!eqItem || !Array.isArray(next.equipped)) return;
-    const target = next.equipped.find(e => e.id === eqItem.id);
-    if (!target) return;
-    target.attackBonus = 0;
-    target.damageBonus = 0;
-    target.toHitOverride = null;
-    target.damageOverride = null;
-    target.acBonus = 0;
-    target.saveBonus = 0;
-    delete target.customNote;
-  };
-  const deleteStoreKeys = next => {
-    if (!next.elementOverrides) return;
-    delete next.elementOverrides[storeKey];
-    if (eqItem?.name) {
-      const nameKey = normKind + ":" + normalizeName(eqItem.name);
-      if (nameKey !== storeKey) delete next.elementOverrides[nameKey];
-    }
-  };
-
-  const footer = form.querySelector("footer");
-  const resetBtn = appendText(footer, "button", "Reset to calculated");
-  resetBtn.type = "button";
-  resetBtn.className = "danger";
-  resetBtn.disabled = !(hasElementOverride(sess, normKind, effectiveKey, label || eqItem?.name || "") || Boolean(itemTw?.hasImported) || activeImportItemTweaks.length > 0);
-  resetBtn.addEventListener("click", () => {
-    dialog.close();
-    update("Reset " + (label || eqItem?.name || key) + " override", next => {
-      deleteStoreKeys(next);
-      clearItemImportedFields(next);
-    });
-    if (typeof opts.onSave === "function") opts.onSave();
-  });
-
-  confirm.textContent = "Save override";
-  form.addEventListener("submit", ev => {
-    ev.preventDefault();
-    const nextOv = {};
-    const readNum = (el) => {
-      if (!el || el.value.trim() === "") return null;
-      const n = Number(el.value);
-      return Number.isFinite(n) ? n : null;
-    };
-    if (isWeapon || isPower) {
-      const thb = readNum(toHitBonusIn); if (thb !== null && thb !== 0) nextOv.toHitBonus = thb;
-      const tho = readNum(toHitOverrideIn); if (tho !== null) nextOv.toHitOverride = tho;
-      const db = readNum(dmgBonusIn); if (db !== null && db !== 0) nextOv.damageBonus = db;
-      const dOv = (dmgOverrideIn?.value || "").trim(); if (dOv) nextOv.damageOverride = dOv;
-      if (isPower) {
-        const dcb = readNum(dcBonusIn); if (dcb !== null && dcb !== 0) nextOv.dcBonus = dcb;
-        const dco = readNum(dcOverrideIn); if (dco !== null) nextOv.dcOverride = dco;
-      }
-    }
-    if (acBonusIn) {
-      const acb = readNum(acBonusIn); if (acb !== null && acb !== 0) nextOv.acBonus = acb;
-    }
-    if (saveBonusIn) {
-      const svb = readNum(saveBonusIn); if (svb !== null && svb !== 0) nextOv.saveBonus = svb;
-    }
-    const nVal = (noteIn?.value || "").trim();
-    if (nVal) nextOv.note = nVal;
-    if (bypassState.all) {
-      nextOv.bypassRestrictions = true;
-    } else {
-      if (bypassState.prerequisites) nextOv.bypassPrerequisites = true;
-      if (bypassState.casting) nextOv.bypassCastingRestrictions = true;
-      if (bypassState.state) nextOv.bypassStateRestrictions = true;
-      if (bypassState.resources) nextOv.bypassResourceRestrictions = true;
-    }
-    dialog.close();
-    update("Updated " + (label || eqItem?.name || key) + " override", next => {
-      next.elementOverrides = next.elementOverrides || {};
-      clearItemImportedFields(next);
-      deleteStoreKeys(next);
-      if (Object.keys(nextOv).length) next.elementOverrides[storeKey] = nextOv;
-    });
-    if (typeof opts.onSave === "function") opts.onSave();
-  });
-  dialog.showModal();
+  if (typeof openElementOverrideDialogImpl === "function") return run();
+  return typeof ensurePlaySurfaceLoaded === "function" ? ensurePlaySurfaceLoaded().then(run) : null;
 }
 
 /* Interactive Binder proficiency & language inspection helpers (M6d) */

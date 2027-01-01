@@ -861,57 +861,18 @@ function _gmOvOpenDefensePopover(btn, row) {
   if (evalCtx?.profile && evalCtx?.session) {
     try {
       const ar = armorStats(evalCtx.profile, evalCtx.session);
-      const fp = ar?.formulaParts || null;
-      if (ar && Number.isFinite(Number(ar.value)) && fp) {
-        const terms = [];
-        if (fp.acOverride !== null && fp.acOverride !== undefined && Number.isFinite(Number(fp.acOverride))) {
-          terms.push({ label: "Armor Class Override", value: fp.acOverride });
-        } else if (ar.armor) {
-          terms.push({
-            label: ar.armor.name || "Armor",
-            value: Number.isFinite(Number(fp.base)) ? fp.base : row.ac,
-            source: ar.armor.name ? { kind: "equipment", name: ar.armor.name } : null
-          });
-          if (Number(fp.armorDex) !== 0 && Number.isFinite(Number(fp.armorDex))) {
-            terms.push({ label: "Dexterity", value: fp.armorDex, signed: true });
-          }
-        } else if (evalCtx.profile.isStatblock) {
-          terms.push({
-            label: ar.unarmoredLabel || "Base Armor Class",
-            value: Number.isFinite(Number(fp.base)) ? fp.base : row.ac
-          });
-        } else {
-          terms.push({ label: "Unarmored Base", value: Number.isFinite(Number(fp.base)) ? (fp.base - (Number(fp.dex) || 0) - (fp.allowUnarmored ? (Number(fp.unarmoredExtra) || 0) : 0)) : 10 });
-          if (Number(fp.dex) !== 0 && Number.isFinite(Number(fp.dex))) {
-            terms.push({ label: "Dexterity", value: fp.dex, signed: true });
-          }
-          if (fp.allowUnarmored && fp.unarmoredAbility && Number(fp.unarmoredExtra) !== 0 && Number.isFinite(Number(fp.unarmoredExtra))) {
-            terms.push({ label: fp.unarmoredAbility, value: fp.unarmoredExtra, signed: true });
-          }
-        }
-        if (Number(fp.shieldBonus) > 0) {
-          terms.push({
-            label: ar.shield?.name || "Shield",
-            value: fp.shieldBonus,
-            signed: true,
-            source: ar.shield?.name ? { kind: "equipment", name: ar.shield.name } : null
-          });
-        }
-        const totalMods = (Number(fp.exportBonus) || 0) + (Number(fp.allEffectBonus) || 0) + (Number(fp.itemACBonus) || 0) + (Number(fp.manualACMod) || 0);
-        if (totalMods !== 0) {
-          terms.push({ label: "Modifiers", value: totalMods, signed: true });
-        }
+      if (ar?.formulaSpec) {
+        const terms = Array.isArray(ar.formulaSpec.terms) ? ar.formulaSpec.terms.map(t => ({ ...t })) : [];
         const liveDelta = Number(row.ac) - Number(ar.value);
         if (Number.isFinite(liveDelta) && liveDelta !== 0) {
-          terms.push({ label: "Encounter Modifiers", value: liveDelta, signed: true });
+          terms.push({ label: "Encounter modifiers", value: liveDelta, signed: true });
         }
-        if (terms.length) {
-          acFormula = {
-            rule: ar.armor ? "Armor + Dexterity + Shield + Modifiers" : "Base Armor Class + Modifiers",
-            terms,
-            total: String(row.ac)
-          };
-        }
+        acFormula = buildFormulaSpec({
+          label: ar.formulaSpec.label || "Armor Class",
+          rule: ar.formulaSpec.rule || "Base Armor Class",
+          terms,
+          total: String(row.ac)
+        });
       }
     } catch {}
   }
@@ -919,12 +880,13 @@ function _gmOvOpenDefensePopover(btn, row) {
     const baseAc = Number.isFinite(Number(row.combatant?.ac)) ? Math.trunc(Number(row.combatant.ac)) : row.ac;
     const delta = row.ac - baseAc;
     const terms = [{ label: "Base Armor Class", value: baseAc }];
-    if (delta !== 0) terms.push({ label: "Active Modifiers", value: delta, signed: true });
-    acFormula = {
-      rule: "Base Armor Class + Active Modifiers",
+    if (delta !== 0) terms.push({ label: "Active modifiers", value: delta, signed: true });
+    acFormula = buildFormulaSpec({
+      label: "Armor Class",
+      rule: delta !== 0 ? "Base Armor Class + Active modifiers" : "Base Armor Class",
       terms,
       total: String(row.ac)
-    };
+    });
   }
   const facts = [
     ["Armor Class", _gmOvRuleLink("Armor Class " + row.ac, { kind: "sourcebook", id: "armor-class", name: "Armor Class" }, evalCtx)],
@@ -944,13 +906,44 @@ function _gmOvOpenHpPopover(btn, row) {
   const statusLabel = row.hp <= 0
     ? "0 HP"
     : (row.hpTone === "low" ? "Critical (\u2264 25%)" : (row.hpTone === "mid" ? "Bloodied (\u2264 50%)" : "Healthy"));
-  const hpTerms = [{ label: "Current HP", value: row.hp }];
-  if (row.tempHp > 0) hpTerms.push({ label: "Temp HP", value: row.tempHp, signed: true });
-  const hpFormula = {
-    rule: row.tempHp > 0 ? "Current HP + Temp HP (Max " + row.maxHp + ")" : "Current HP / Max HP",
-    terms: hpTerms,
-    total: row.tempHp > 0 ? (row.hp + " / " + row.maxHp + " (+" + row.tempHp + ")") : (row.hp + " / " + row.maxHp)
-  };
+  let hpFormula = null;
+  const rowMax = Math.trunc(Number(row.maxHp) || 0);
+  const maxHpPenalty = Math.max(0, Math.trunc(Number(row.maxHpPenalty) || 0));
+  if (evalCtx?.profile && evalCtx?.session) {
+    try {
+      const hb = hitPointBreakdown(evalCtx.profile, evalCtx.session);
+      if (hb?.formulaSpec) {
+        const terms = Array.isArray(hb.formulaSpec.terms) ? hb.formulaSpec.terms.map(t => ({ ...t })) : [];
+        if (maxHpPenalty > 0) {
+          terms.push({ label: "Maximum HP penalty", value: -maxHpPenalty, signed: true });
+        }
+        const expectedAfterPen = Number(hb.maxHp) - maxHpPenalty;
+        if (Number.isFinite(rowMax) && Number.isFinite(expectedAfterPen) && rowMax !== expectedAfterPen) {
+          terms.push({ label: "Encounter adjustment", value: rowMax - expectedAfterPen, signed: true });
+        }
+        hpFormula = buildFormulaSpec({
+          label: hb.formulaSpec.label || "Maximum HP",
+          rule: hb.formulaSpec.rule || "Maximum HP",
+          terms,
+          total: String(rowMax)
+        });
+      }
+    } catch {}
+  }
+  if (!hpFormula) {
+    const baseMax = Math.trunc(Number(row.baseMaxHp ?? row.maxHp) || 0);
+    const terms = [{ label: "Base Maximum HP", value: baseMax }];
+    if (maxHpPenalty > 0) terms.push({ label: "Maximum HP penalty", value: -maxHpPenalty, signed: true });
+    if (rowMax !== baseMax - maxHpPenalty) {
+      terms.push({ label: "Encounter adjustment", value: rowMax - (baseMax - maxHpPenalty), signed: true });
+    }
+    hpFormula = buildFormulaSpec({
+      label: "Maximum HP",
+      rule: maxHpPenalty > 0 ? "Base Maximum HP \u2212 Maximum HP penalty" : "Base Maximum HP",
+      terms,
+      total: String(rowMax)
+    });
+  }
   const facts = [
     ["Current HP", _gmOvRuleLink(row.hp + " / " + row.maxHp + " (" + row.hpPct + "%)", { kind: "sourcebook", id: "hit-points", name: "Hit Points" }, evalCtx)],
     ["Temp HP", row.tempHp > 0 ? ("+" + row.tempHp) : "None"],
@@ -968,42 +961,44 @@ function _gmOvOpenHpPopover(btn, row) {
 
 function _gmOvOpenSavePopover(btn, row, sv) {
   const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
-  const terms = [];
-  let ruleText = "1d20 + " + sv.ability + " Modifier + Proficiency + Bonuses";
-  let builtFromBreakdown = false;
-  if (evalCtx?.profile && evalCtx?.session && (row.combatant?.kind === "linked-pc" || evalCtx.profile.isStatblock)) {
+  let saveFormula = null;
+  if (evalCtx?.profile && evalCtx?.session) {
     try {
       const st = savingThrowTotal(evalCtx.profile, evalCtx.session, sv.ability);
-      if (st && typeof st === "object" && st.importTweakOverride == null && !(evalCtx.profile.isStatblock && evalCtx.profile.statblock?.saves && Number.isFinite(evalCtx.profile.statblock.saves[sv.ability]))) {
-        if (Number.isFinite(Number(st.baseMod))) {
-          terms.push({ label: sv.ability + " Modifier", value: st.baseMod, signed: true });
+      if (st?.formulaSpec) {
+        const terms = Array.isArray(st.formulaSpec.terms) ? st.formulaSpec.terms.map(t => ({ ...t })) : [];
+        const saveDelta = Number(sv.total) - Number(st.total);
+        if (Number.isFinite(saveDelta) && saveDelta !== 0) {
+          terms.push({ label: "Encounter modifiers", value: saveDelta, signed: true });
         }
-        const profBonus = (Number(st.saveRank) || 0) * (Number(evalCtx.profile.proficiency) || 0);
-        if (profBonus !== 0) {
-          terms.push({ label: st.saveRank >= 2 ? "Expertise" : "Proficiency", value: profBonus, signed: true });
+        if (Array.isArray(sv.saveBonusDice) && sv.saveBonusDice.length) {
+          const knownDice = new Set((st.saveBonusDice || []).map(d => String(d || "").trim().toLowerCase()));
+          for (const d of sv.saveBonusDice) {
+            const norm = String(d || "").trim().toLowerCase();
+            if (norm && !knownDice.has(norm)) terms.push({ value: d });
+          }
         }
-        const otherBonus = (Number(st.adaptBonus) || 0) + (Number(st.effectBonus) || 0) + (Number(st.itemSaveBonus) || 0) + (Number(st.importTweakBonus) || 0) + (Number(st.manualMod) || 0);
-        if (otherBonus !== 0) {
-          terms.push({ label: "Bonuses", value: otherBonus, signed: true });
-        }
-        if (terms.length) builtFromBreakdown = true;
+        saveFormula = buildFormulaSpec({
+          label: st.formulaSpec.label || (sv.ability + " Saving Throw"),
+          rule: st.formulaSpec.rule || ("1d20 + " + sv.ability),
+          terms,
+          total: sv.signed
+        });
       }
     } catch {}
   }
-  if (!builtFromBreakdown) {
-    ruleText = "1d20 + " + sv.ability + " Saving Throw";
-    terms.push({ label: sv.ability + " Save", value: sv.total, signed: true });
-  }
-  if (Array.isArray(sv.saveBonusDice) && sv.saveBonusDice.length) {
-    for (const d of sv.saveBonusDice) {
-      terms.push({ value: d });
+  if (!saveFormula) {
+    const terms = [{ label: sv.ability + " Save", value: sv.total, signed: true }];
+    if (Array.isArray(sv.saveBonusDice) && sv.saveBonusDice.length) {
+      for (const d of sv.saveBonusDice) terms.push({ value: d });
     }
+    saveFormula = buildFormulaSpec({
+      label: sv.ability + " Saving Throw",
+      rule: "1d20 + " + sv.ability + " Saving Throw",
+      terms,
+      total: sv.signed
+    });
   }
-  const saveFormula = {
-    rule: ruleText,
-    terms,
-    total: sv.signed
-  };
   const facts = [
     ["Saving Throw", _gmOvRuleLink(sv.ability + " " + sv.signed, { kind: "sourcebook", id: "saving-throws", name: "Saving Throws" }, evalCtx)],
     ["Roll State", sv.badgeKind === "auto-fail"

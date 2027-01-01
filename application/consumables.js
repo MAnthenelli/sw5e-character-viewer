@@ -327,20 +327,134 @@ function _resolveConsumableActor(options = {}) {
   return (typeof app !== "undefined" ? app.character : null);
 }
 
+function _resolveConsumableTurnSlotForUse(profile, session, item, spec, options = {}) {
+  if (typeof resolveConsumableTurnSlot === "function") {
+    return resolveConsumableTurnSlot(profile, session, item, spec, {
+      ...(options?.turnSlot !== undefined ? { turnSlot: options.turnSlot } : {})
+    });
+  }
+  if (options?.turnSlot !== undefined && options.turnSlot !== null && String(options.turnSlot).trim() !== "") {
+    const raw = String(options.turnSlot).trim().toLowerCase();
+    if (raw === "action" || raw === "bonus" || raw === "reaction") return raw;
+    if (raw === "free" || raw === "special" || raw === "no action") return null;
+    return null;
+  }
+  const base = spec?.combat ? String(spec.combat).trim().toLowerCase() : "";
+  if (base === "action" || base === "bonus" || base === "reaction") return base;
+  return null;
+}
+
+function _resolveConsumableTurnEconomyCtx(profile, session, hostAdapter = null) {
+  const gmExec = typeof resolveGmExecuteContext === "function"
+    ? resolveGmExecuteContext(hostAdapter?.gmExecuteContext)
+    : null;
+  if (gmExec) {
+    const gmTe = (typeof hostAdapter?.getTurnEconomy === "function" ? hostAdapter.getTurnEconomy() : null)
+      || (typeof gmExec.getTurnEconomy === "function" ? gmExec.getTurnEconomy() : null);
+    const gmStamp = typeof gmExec.getTurnStamp === "function" ? gmExec.getTurnStamp() : "";
+    return {
+      kind: "gm",
+      active: Boolean(gmTe),
+      isGmHosted: true,
+      isCompanionInInit: false,
+      ownerInfo: null,
+      turnEconomy: gmTe || null,
+      turnStamp: gmStamp || "",
+      isOnTurn: true
+    };
+  }
+  if (profile?.isCompanion && typeof _playerInitFindCompanionOwner === "function") {
+    const ownerInfo = _playerInitFindCompanionOwner(profile, session);
+    const ownerPc = ownerInfo?.session?.playerCombat;
+    if (ownerInfo && ownerPc?.active) {
+      const compRec = ownerPc.companions?.[ownerInfo.compId] || null;
+      const compTe = compRec?.turnEconomy
+        || (typeof createDefaultTurnEconomy === "function"
+          ? createDefaultTurnEconomy(Boolean(session?.reactionUsed))
+          : null);
+      return {
+        kind: "companion",
+        active: true,
+        isGmHosted: false,
+        isCompanionInInit: true,
+        ownerInfo,
+        turnEconomy: compTe,
+        turnStamp: "pc:" + (Number(ownerPc.turnSeq) || 1),
+        isOnTurn: ownerPc.phase !== "betweenTurns"
+      };
+    }
+  }
+  const pcActive = Boolean(session?.playerCombat?.active === true);
+  return {
+    kind: pcActive ? "playerCombat" : "none",
+    active: pcActive,
+    isGmHosted: false,
+    isCompanionInInit: false,
+    ownerInfo: null,
+    turnEconomy: pcActive ? (session.playerCombat.turnEconomy || null) : null,
+    turnStamp: pcActive ? ("pc:" + (Number(session.playerCombat.turnSeq) || 1)) : "",
+    isOnTurn: pcActive ? session.playerCombat.phase !== "betweenTurns" : true
+  };
+}
+
+function _evaluateConsumableTurnGate(profile, session, item, spec, options = {}, hostAdapter = null) {
+  const slot = _resolveConsumableTurnSlotForUse(profile, session, item, spec, options);
+  const ctx = _resolveConsumableTurnEconomyCtx(profile, session, hostAdapter);
+  if (!slot || typeof evaluatePreCommitTurnEconomyGate !== "function") {
+    return {
+      slot: slot || null,
+      ctx,
+      active: false,
+      allowed: true,
+      blocked: false,
+      reason: "",
+      costLabel: "Free Action",
+      costSummary: ""
+    };
+  }
+  const gate = evaluatePreCommitTurnEconomyGate(profile, session, slot, {
+    active: ctx.active,
+    ...(ctx.turnEconomy ? { turnEconomy: ctx.turnEconomy } : {}),
+    ...(ctx.turnStamp ? { turnStamp: ctx.turnStamp } : {}),
+    isOnTurn: ctx.isOnTurn,
+    bypassState: Boolean(options?.bypassState),
+    actionName: item?.name || ""
+  });
+  return { ...gate, slot, ctx };
+}
+
 function useConsumableItem(itemId, options = {}) {
   const actor = _resolveConsumableActor(options);
   if (!actor || !actor.profile || !actor.session) return;
   const { profile, session } = actor;
   const surfaceCtx = options?.surfaceCtx || null;
   const hostAdapter = options?.hostAdapter || surfaceCtx?.hostAdapter || null;
-  if (hostAdapter && typeof hostAdapter.onUseConsumable === "function") {
-    return hostAdapter.onUseConsumable(itemId, options);
-  }
   const item = (session.equipped || []).find(entry => entry.id === itemId);
-  if (!item) return;
-  const rule = itemRule(item.name, item);
-  const spec = consumableSpec(rule);
-  if (!spec) return;
+  const rule = item ? itemRule(item.name, item) : null;
+  const spec = rule ? consumableSpec(rule) : null;
+  const turnGate = _evaluateConsumableTurnGate(profile, session, item, spec, options, hostAdapter);
+  const effectiveTurnSlot = turnGate.slot;
+  if (hostAdapter && typeof hostAdapter.onUseConsumable === "function") {
+    const gmOpts = {
+      ...options,
+      ...(options.turnSlot === undefined ? { turnSlot: effectiveTurnSlot } : {}),
+      ...(options.bypassState && options.force === undefined ? { force: true } : {})
+    };
+    const gmRes = hostAdapter.onUseConsumable(itemId, gmOpts);
+    if (gmRes && gmRes.ok === false) {
+      return { ...gmRes, blocked: Boolean(gmRes.blocked || gmRes.reason) };
+    }
+    return gmRes;
+  }
+  if (!item || !spec) return;
+  if (turnGate.blocked) {
+    return {
+      ok: false,
+      blocked: true,
+      reason: turnGate.reason || "Turn economy slot unavailable",
+      slot: effectiveTurnSlot
+    };
+  }
   const target = options.target || (spec.selfAllowed ? "self" : "other");
   const targetLabel = options.targetLabel || (target === "self" ? profile.name : "Another creature");
   const targetItemId = options.targetItemId || "";
@@ -353,18 +467,11 @@ function useConsumableItem(itemId, options = {}) {
     ? Boolean(options.consumeInventory)
     : isEquipmentConsumptionTracked(session);
   const label = spec.verb + " " + item.name;
+  const bypassState = Boolean(options?.bypassState);
 
-  const effectiveTurnSlot = options.turnSlot || (options.fromUseAnObject ? (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action")) : null);
-  const usesHostMutate = Boolean(hostAdapter && typeof hostAdapter.mutate === "function");
-  const runMutation = usesHostMutate
-    ? (lbl, fn) => hostAdapter.mutate(lbl, fn, { turnSlot: effectiveTurnSlot })
-    : (surfaceCtx && typeof surfaceCtx.mutate === "function"
-      ? (lbl, fn) => surfaceCtx.mutate(lbl, fn)
-      : (lbl, fn) => update(lbl, fn));
-
-  runMutation(label, (next, prof) => {
-    const found = next.equipped.find(entry => entry.id === itemId);
-    if (!found) return;
+  const applyConsumableBody = (next, prof) => {
+    const found = (next.equipped || []).find(entry => entry.id === itemId);
+    if (!found) return false;
     if (shouldConsume) {
       if (spec.maxUses > 1) {
         const curUses = Number.isInteger(found.uses) && found.uses > 0 ? found.uses : spec.maxUses;
@@ -517,12 +624,93 @@ function useConsumableItem(itemId, options = {}) {
     if (spec.traumakit && mode === "tend") parts.push("Tended wounds (Healer)");
     if (spec.substance && target === "self") parts.push("High (" + (spec.substance.highDuration || "1 minute") + ")");
     if (note) parts.push(note);
-    const isGmHosted = Boolean(typeof resolveGmExecuteContext === "function" && resolveGmExecuteContext(hostAdapter?.gmExecuteContext));
-    if (!isGmHosted && effectiveTurnSlot && next.playerCombat?.active && typeof consumePlayerCombatSlotIfActive === "function") {
-      consumePlayerCombatSlotIfActive(next, prof || profile, effectiveTurnSlot);
-    }
     next.lastRoll = parts.join(" · ");
+    return true;
+  };
+
+  let blockedResult = null;
+  const turnCtx = turnGate.ctx;
+  if (turnCtx.isCompanionInInit && !turnCtx.isGmHosted && turnCtx.ownerInfo && typeof update === "function" && typeof updateCompanionInSession === "function" && !options?.isEphemeral) {
+    const compId = turnCtx.ownerInfo.compId;
+    const compLabel = (profile.name || "Companion") + ": " + label;
+    const runCompAtomic = () => update(compLabel, ownerNext => {
+      const ownerPc = ownerNext?.playerCombat;
+      let compApplied = false;
+      let pendingSlotRes = null;
+      const prevComp = ownerPc?.active
+        ? (ownerPc.companions?.[compId] || {
+          hasActedInCombat: false,
+          turnEconomy: typeof createDefaultTurnEconomy === "function" ? createDefaultTurnEconomy(false) : {}
+        })
+        : null;
+      const tStamp = ownerPc?.active ? ("pc:" + (Number(ownerPc.turnSeq) || 1)) : "";
+      if (ownerPc?.active && effectiveTurnSlot && typeof evaluatePreCommitTurnEconomyGate === "function" && typeof spendActorTurnSlotPure === "function") {
+        const innerGate = evaluatePreCommitTurnEconomyGate(profile, session, effectiveTurnSlot, {
+          active: true,
+          turnEconomy: prevComp.turnEconomy,
+          turnStamp: tStamp,
+          isOnTurn: ownerPc.phase !== "betweenTurns",
+          bypassState,
+          actionName: item.name
+        });
+        if (innerGate && innerGate.blocked) {
+          blockedResult = { ok: false, blocked: true, reason: innerGate.reason || "Turn economy slot unavailable", slot: effectiveTurnSlot };
+          return;
+        }
+        pendingSlotRes = spendActorTurnSlotPure(prevComp.turnEconomy, effectiveTurnSlot, { turnStamp: tStamp });
+      }
+      updateCompanionInSession(ownerNext, compId, c => {
+        const compProf = typeof buildCompanionActorProfile === "function"
+          ? buildCompanionActorProfile(c, turnCtx.ownerInfo.profile, ownerNext)
+          : profile;
+        compApplied = applyConsumableBody(c, compProf) === true;
+      });
+      if (compApplied && pendingSlotRes?.turnEconomy && ownerPc?.active) {
+        ownerPc.companions = ownerPc.companions || {};
+        ownerPc.companions[compId] = {
+          hasActedInCombat: Boolean(prevComp?.hasActedInCombat),
+          turnEconomy: pendingSlotRes.turnEconomy
+        };
+        if (Array.isArray(ownerNext.companions)) {
+          const cObj = ownerNext.companions.find(c => c && String(c.id) === compId);
+          if (cObj) cObj.reactionUsed = Boolean(pendingSlotRes.turnEconomy.reactionUsed);
+        }
+      }
+    });
+    if (typeof withoutPlaySurfaceContext === "function") withoutPlaySurfaceContext(runCompAtomic);
+    else runCompAtomic();
+    if (!blockedResult && surfaceCtx?.handle?.rerender) surfaceCtx.handle.rerender();
+    return blockedResult || { ok: true, blocked: false, slot: effectiveTurnSlot };
+  }
+
+  const usesHostMutate = Boolean(hostAdapter && typeof hostAdapter.mutate === "function");
+  const runMutation = usesHostMutate
+    ? (lbl, fn) => hostAdapter.mutate(lbl, fn, { turnSlot: effectiveTurnSlot })
+    : (surfaceCtx && typeof surfaceCtx.mutate === "function"
+      ? (lbl, fn) => surfaceCtx.mutate(lbl, fn)
+      : (lbl, fn) => update(lbl, fn));
+
+  runMutation(label, (next, prof) => {
+    const found = (next.equipped || []).find(entry => entry.id === itemId);
+    if (!found) return;
+    if (!turnCtx.isGmHosted && effectiveTurnSlot && next.playerCombat?.active && typeof consumePlayerCombatSlotIfActive === "function") {
+      const slotRes = consumePlayerCombatSlotIfActive(next, prof || profile, effectiveTurnSlot, {
+        actionName: item.name,
+        bypassState
+      });
+      if (slotRes && slotRes.blocked) {
+        blockedResult = {
+          ok: false,
+          blocked: true,
+          reason: slotRes.reason || "Turn economy slot unavailable",
+          slot: effectiveTurnSlot
+        };
+        return;
+      }
+    }
+    applyConsumableBody(next, prof);
   });
+  return blockedResult || { ok: true, blocked: false, slot: effectiveTurnSlot };
 }
 
 function _parseConsumableDamageComponent(formula, damageType) {
@@ -659,6 +847,47 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     uoCue.dataset.consumableUseObjectCue = uoSlot;
   }
 
+  const evalConsumableTurnGate = () => {
+    const liveActor = (typeof hostAdapter?.getActor === "function" ? hostAdapter.getActor() : null)
+      || _resolveConsumableActor(options)
+      || actor;
+    return _evaluateConsumableTurnGate(liveActor.profile, liveActor.session, item, spec, options, hostAdapter);
+  };
+  const initTurnGate = evalConsumableTurnGate();
+  let turnCostEl = null;
+  let turnValidationEl = null;
+  if (initTurnGate && initTurnGate.slot) {
+    turnCostEl = appendText(body, "p", initTurnGate.costSummary || "");
+    turnCostEl.id = "consumableTurnCost";
+    turnCostEl.className = "muted";
+    turnCostEl.dataset.turnEconomyCost = "true";
+    turnCostEl.hidden = !initTurnGate.active || !initTurnGate.costSummary;
+    turnValidationEl = appendText(body, "p", initTurnGate.blocked ? initTurnGate.reason : "");
+    turnValidationEl.id = "consumableTurnValidation";
+    turnValidationEl.className = "weaponAttackAmmo is-blocked";
+    turnValidationEl.setAttribute("role", "alert");
+    turnValidationEl.hidden = !initTurnGate.blocked;
+  }
+  const syncConsumableTurnGateUI = () => {
+    const liveGate = evalConsumableTurnGate();
+    if (turnCostEl) {
+      const showCost = Boolean(liveGate && liveGate.active && liveGate.costSummary);
+      turnCostEl.hidden = !showCost;
+      if (showCost) turnCostEl.textContent = liveGate.costSummary;
+    }
+    if (turnValidationEl) {
+      turnValidationEl.hidden = !liveGate?.blocked;
+      turnValidationEl.textContent = liveGate?.blocked ? (liveGate.reason || "Turn economy slot unavailable") : "";
+    }
+    if (liveGate?.blocked) {
+      confirm.disabled = true;
+      confirm.setAttribute("aria-label", confirm.textContent + " (disabled: " + (liveGate.reason || "Turn economy slot unavailable") + ")");
+    } else if (confirm.hasAttribute("aria-label")) {
+      confirm.removeAttribute("aria-label");
+    }
+    return liveGate;
+  };
+
   if (usesInfo) {
     const usesMeta = appendText(body, "p", "Remaining: " + usesInfo.current + " / " + usesInfo.max + " " + usesInfo.label +
       (item.quantity > 1 ? " (" + item.quantity + " carried)" : ""));
@@ -682,7 +911,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     const srcN = enh.source?.name || "Traumakit";
     const msg = tp.stabilizeRestoresAbility
       ? (srcN + ": Stabilizing a dying creature also restores " + Math.max(0, modifier(scores[tp.stabilizeRestoresAbility] || 10)) + " HP (" + tp.stabilizeRestoresAbility + " modifier).")
-      : (srcN + ": Stabilizing restores " + (tp.stabilizeRestoresHp || 1) + " HP · Tend wounds restores " + (tp.tendDice || "1d6") + " + " + (tp.tendFlat || 4) + " + target's max Hit Dice HP (1/short or long rest per target).");
+      : (srcN + ": Stabilizing restores " + (tp.stabilizeRestoresHp || 1) + " HP · Tend wounds restores " + (tp.tendDice || "1d6") + " + " + (tp.tendFlat || 4) + " + target's max Hit Dice HP (once per Short or Long Rest per target).");
     const hNote = appendText(body, "p", msg);
     hNote.className = "muted";
   }
@@ -1126,7 +1355,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       label: "Tend wounds roll (1d6)",
       impactPreview: (raw, total) => targetVal === "self" ? (total ? ("HP " + session.hp + " → " + Math.min(cMaxHP, session.hp + total) + " / " + cMaxHP) : ("Current HP " + session.hp + "/" + cMaxHP)) : "Applied to selected target"
     });
-    tendAllyHint = appendText(body, "p", "The target regains 1d6 + 4 + their maximum number of Hit Dice HP (1/short or long rest per target).");
+    tendAllyHint = appendText(body, "p", "The target regains 1d6 + 4 + their maximum number of Hit Dice HP (once per Short or Long Rest per target).");
     tendAllyHint.className = "muted";
     tendAllyHint.hidden = true;
   }
@@ -1136,14 +1365,22 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   recipientInput.placeholder = (spec.verb === "Throw" || spec.verb === "Set" || spec.verb === "Install") ? "Area or target note" : "Optional note";
 
   const trackDefault = isEquipmentConsumptionTracked(session);
-  const consumeRow = appendText(body, "label", "");
-  consumeRow.className = "row";
-  const consumeInput = document.createElement("input");
-  consumeInput.type = "checkbox";
+  let deductFromInventory = trackDefault;
+  const consumeRow = appendText(body, "div", "");
+  consumeRow.className = "row wrap";
+  const consumeInput = appendText(consumeRow, "button", "");
+  consumeInput.type = "button";
   consumeInput.id = "consumableDeductToggle";
-  consumeInput.checked = trackDefault;
-  consumeRow.append(consumeInput);
-  appendText(consumeRow, "span", "Deduct from inventory");
+  consumeInput.className = "swPropChip";
+  const syncDeductChip = () => {
+    consumeInput.setAttribute("aria-pressed", String(deductFromInventory));
+    consumeInput.textContent = deductFromInventory ? "Deduct from inventory: On" : "Deduct from inventory: Off";
+  };
+  syncDeductChip();
+  consumeInput.addEventListener("click", () => {
+    deductFromInventory = !deductFromInventory;
+    syncDeductChip();
+  });
 
   const syncUI = () => {
     const isSelf = targetVal === "self";
@@ -1196,6 +1433,10 @@ function openConsumableDialog(itemId, trigger, options = {}) {
         confirm.textContent = spec.verb + " " + item.name;
       }
     }
+    if (!dieFieldWrap && !tendFieldWrap) {
+      confirm.disabled = false;
+    }
+    syncConsumableTurnGateUI();
   };
 
   for (const opt of targetOptions) {
@@ -1516,7 +1757,8 @@ function openConsumableDialog(itemId, trigger, options = {}) {
 
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (confirm.disabled) return;
+    const liveSubmitGate = syncConsumableTurnGateUI();
+    if (liveSubmitGate?.blocked || confirm.disabled) return;
     const isSelf = targetVal === "self";
     const isEncCombatant = targetVal.startsWith("combatant:");
     const applyDirectHealing = isSelf || isEncCombatant;
@@ -1536,12 +1778,13 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       mode: spec.antitoxModes ? antitoxMode : (spec.traumakit ? traumakitMode : ""),
       ...(detonationMode ? { detonationMode } : {}),
       note: recipientInput.value.trim(),
-      consumeInventory: consumeInput.checked,
+      consumeInventory: deductFromInventory,
       ...(options?.actor ? { actor: options.actor } : {}),
       ...(surfaceCtx ? { surfaceCtx } : {}),
       ...(hostAdapter ? { hostAdapter } : {}),
       ...(options?.fromUseAnObject ? { fromUseAnObject: true } : {}),
-      ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {})
+      ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {}),
+      ...(options?.bypassState ? { bypassState: true } : {})
     };
     if (isImmediateSaveFlow() && saveData) {
       const preActor = (typeof hostAdapter?.getActor === "function" ? hostAdapter.getActor() : null)
@@ -1554,10 +1797,14 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       const maxUses = preUsesInfo ? preUsesInfo.max : (spec.maxUses || 1);
       const useCost = useOpts.useCost;
       const shouldConsume = Boolean(useOpts.consumeInventory);
-      const effTurnSlot = useOpts.turnSlot || (options.fromUseAnObject ? (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action")) : null);
-      const willSpendTurnSlot = Boolean(effTurnSlot && options.fromUseAnObject && preActor.session?.playerCombat?.active);
+      const effTurnSlot = liveSubmitGate?.slot || _resolveConsumableTurnSlotForUse(preActor.profile, preActor.session, preItem, spec, useOpts);
+      const willSpendTurnSlot = Boolean(effTurnSlot && !options?.bypassState && (liveSubmitGate?.active || preActor.session?.playerCombat?.active));
 
-      useConsumableItem(itemId, useOpts);
+      const useRes = useConsumableItem(itemId, useOpts);
+      if (useRes && useRes.blocked) {
+        syncUI();
+        return;
+      }
 
       const stateChanges = [];
       if (!shouldConsume) {
@@ -1583,12 +1830,17 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       renderSaveOutcomeStep();
       return;
     }
-    dialog.close();
     const needsDeployables = Boolean(spec.deployableSpec || (spec.timerDeployableSpec && detonationMode === "timer"));
     if (needsDeployables && typeof deployEquipmentObjectIfAny !== "function" && typeof ensureDeployablesLoaded === "function") {
+      dialog.close();
       ensureDeployablesLoaded().then(() => useConsumableItem(itemId, useOpts), () => useConsumableItem(itemId, useOpts));
     } else {
-      useConsumableItem(itemId, useOpts);
+      const useRes = useConsumableItem(itemId, useOpts);
+      if (useRes && useRes.blocked) {
+        syncUI();
+        return;
+      }
+      dialog.close();
     }
   });
 

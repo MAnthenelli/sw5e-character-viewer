@@ -457,6 +457,7 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   const hdGain = Math.max(1, Math.floor(Math.max(1, hdTotalMax) / 2));
   recoverHitDice(next, profile, hdGain);
   next.reckless = false;
+  next.castingRiderLedger = typeof resetCastingRiderLedgerPure === "function" ? resetCastingRiderLedgerPure(next).ledger : { powers: {}, creatures: {} };
   _applyRestTempForceGrants(profile, next);
   _clearExpiredRestTriggers(profile, next, "long");
   _applyRestChoicesMap(next, profile, "long", restChoices);
@@ -471,6 +472,7 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
   endRage(next, { profile, reason: "rest" });
   delete next.innateConcentrationEnded;
   delete next.endedInnateConcentrations;
+  next.castingRiderLedger = typeof resetCastingRiderLedgerPure === "function" ? resetCastingRiderLedgerPure(next).ledger : { powers: {}, creatures: {} };
   if (next.spent?.relentlessRage) next.spent.relentlessRage = 0;
   if (!profile?.isStatblock && Array.isArray(next.companions) && next.companions.length) {
     for (const comp of next.companions) shortRestCompanion(comp, profile);
@@ -758,7 +760,7 @@ function restSummary() {
     rest.forceRecovery = useFR;
     if (useFR) {
       const gain = Math.min(session.forceUsed || 0, forceRecoveryAmount(profile, session));
-      summary("Force Recovery · Restore " + gain + " Force Points (1/long rest)");
+      summary("Force Recovery · Restore " + gain + " Force Points (once per Long Rest)");
     }
     const hdBase = hitDiceState(profile, session);
     const tvBox = getElementById("restTimelessVessel");
@@ -788,7 +790,7 @@ function restSummary() {
     const useVV = Boolean(rest.canVigorousVirility && vvBox && vvBox.checked && (hdBase.totalCurrent - normRolls.length - (useTV ? 1 : 0)) > 0);
     rest.vigorousVirility = useVV;
     if (useVV) {
-      summary((rest.exhRestSource || "Short Rest Recovery") + " · Spend 1 Hit Die to remove 1 level of Exhaustion (1/long rest)");
+      summary((rest.exhRestSource || "Short Rest Recovery") + " · Spend 1 Hit Die to remove 1 level of Exhaustion (once per Long Rest)");
     }
     const preview = shortRestOutcome(session, profile, rest.rolls, useFR, useTV, useVV);
     const srNextResById = new Map(characterResources(profile, preview).map(r => [r.id, r]));
@@ -994,7 +996,7 @@ function openRest(kind, triggerEl = null) {
     frInput.checked = canForceRecovery;
     const gain = canForceRecovery ? Math.min(session.forceUsed || 0, forceRecoveryAmount(profile, session)) : 0;
     const frLabel = getElementById("restForceRecoveryLabel");
-    if (frLabel) frLabel.textContent = "Use Force Recovery (+" + gain + " Force Points · 1/long rest)";
+    if (frLabel) frLabel.textContent = "Use Force Recovery (+" + gain + " Force Points · once per Long Rest)";
   }
   const tvField = getElementById("restTimelessVesselField");
   const tvInput = getElementById("restTimelessVessel");
@@ -1025,6 +1027,8 @@ function openRest(kind, triggerEl = null) {
   if (vvField && vvInput) {
     vvField.hidden = !canVigorousVirility;
     vvInput.checked = false;
+    const vvLabel = getElementById("restVigorousVirilityLabel");
+    if (vvLabel) vvLabel.textContent = "Use " + (rest.exhRestSource || "Short Rest Recovery") + " (spend 1 Hit Die to remove 1 Exhaustion · once per Long Rest)";
   }
   const hdChips = getElementById("hitDieChips");
   if (hdChips) delete hdChips.dataset.dieSides;
@@ -1271,6 +1275,7 @@ function openRestTriggerChoiceDialog(specs, idx = 0, restKind = "short", swapsRe
   const stepSuffix = specs.length > 1 ? (" (" + (idx + 1) + " of " + specs.length + ")") : "";
   const titleSuffix = spec.rollMode === "recordRolls" ? "Rest Roll" : (spec.optionalSwap ? "Rest Swap" : "Rest Choice");
   const { dialog, form, body, note, cancel, confirm } = createModalFrame(spec.featureName + " — " + titleSuffix, null, { size: "reading" });
+  dialog.id = "restTriggerChoiceDialog";
   dialog.dataset.restTriggerFeature = spec.featureName;
   dialog.dataset.restTriggerMode = spec.rollMode === "recordRolls" ? "recordRolls" : (spec.optionalSwap ? "optionalSwap" : "rollTable");
   if (stepSuffix) {
@@ -1384,7 +1389,7 @@ function openRestTriggerChoiceDialog(specs, idx = 0, restKind = "short", swapsRe
     pickSec.className = "restSwapSection";
     const pickLbl = appendText(pickSec, "span", swapState.isInfuse
       ? ("Select item to infuse (+" + (spec.infuseBonus || 1) + "):")
-      : ("Choose replacement" + (remaining > 1 ? (" (" + remaining + " swaps remaining)") : "") + ":"));
+      : ("Choose replacement" + (remaining >= 1 ? (" (" + remaining + " swap" + (remaining === 1 ? "" : "s") + " remaining)") : "") + ":"));
     pickLbl.className = "restSwapLabel";
 
     const syncSwapBtn = () => {

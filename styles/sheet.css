@@ -715,6 +715,11 @@ button.activeEffectTrigger:hover {
   border-top: 0;
   padding-top: 2px;
 }
+.resourceInvGroupHead + .resourceManaBlock,
+.resourceInvGroupHead + .resourceRow {
+  border-top: 0;
+  padding-top: 0;
+}
 .resourceInvLead {
   flex: 1 1 130px;
   min-width: 0;
@@ -1510,6 +1515,9 @@ button.activeEffectTrigger:hover {
   color: var(--blue);
 }
 @media (max-width: 720px) {
+  .activeEffectCard .effectActions button {
+    min-height: 40px;
+  }
   .moveStepperBtn,
   .activeEffectCard .effectActions .moveStepperBtn {
     min-width: 40px;
@@ -2169,6 +2177,13 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 .sheetDialog.modalCatalog, :where(#itemCatalog, #featCatalog, #powerCatalog, #optionCatalog) { width: min(calc(100% - 24px), 48rem) }
 .sheetDialog[open], .sheetDialog > form { display: flex; flex-direction: column; max-height: calc(100dvh - 24px) }
 .sheetDialog > form { min-height: 0 }
+dialog.sheetDialog[open][data-feedback-open="true"] {
+  margin-bottom: var(--feedback-modal-clearance, 0px);
+  max-height: calc(100dvh - 12px - var(--feedback-modal-clearance, 0px));
+}
+dialog.sheetDialog[open][data-feedback-open="true"] > form {
+  max-height: calc(100dvh - 12px - var(--feedback-modal-clearance, 0px));
+}
 .sheetDialog::backdrop { background: var(--backdrop); backdrop-filter: blur(2px) }
 .dialogHeader, .dialogFooter { flex: none; padding: 12px var(--dialog-inset); background: var(--overlay-surface, var(--surface)) }
 .dialogHeader { border-bottom: 1px solid var(--line); min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 10px }
@@ -2425,6 +2440,19 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
     display: none;
   }
 }
+body[data-feedback-nonmodal="true"] main {
+  padding-bottom: max(100px, var(--feedback-nonmodal-bottom-clearance, 84px));
+}
+body[data-feedback-nonmodal="true"][data-feedback-top-dock="true"] main {
+  padding-top: var(--feedback-nonmodal-top-clearance, 72px);
+}
+#feedback:not(:popover-open)[data-feedback-placement="custom"] {
+  top: var(--feedback-nonmodal-top, auto);
+  bottom: var(--feedback-nonmodal-bottom, auto);
+  left: var(--feedback-nonmodal-left, auto);
+  right: var(--feedback-nonmodal-right, auto);
+  transform: none;
+}
 
 /* Responsive Breakpoints: Desktop Sticky Jump Bar (>720px), Tablet (<=1000px) & Mobile (<=720px / <=480px) */
 .stickyState { display: none }
@@ -2487,7 +2515,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 
 @media (max-width: 720px) {
   main { padding: calc(58px + env(safe-area-inset-top, 0px)) 10px 100px }
-  body:has(#sheetJumpNav[hidden]) main { padding-top: calc(14px + env(safe-area-inset-top, 0px)) }
+  body:has(#sheetJumpNav[hidden]):not([data-feedback-top-dock="true"]) main { padding-top: calc(14px + env(safe-area-inset-top, 0px)) }
   main > .top { margin-bottom: 10px; gap: 6px }
   .panel { padding: 13px; border-radius: 12px }
   .mobileNav, .stickyState {
@@ -2524,6 +2552,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 }
 
 @media (max-width: 440px) {
+  .formStats { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline-end: 4px }
   .saveGrid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .saveGrid .detailName { flex-wrap: wrap; row-gap: 2px }
   .saveLabelMain { flex-wrap: wrap }
@@ -4856,7 +4885,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 /* Shared Phased-Modal Step Breadcrumb Bar (M7p.39j, reused by M7p.39l & M7p.39m) */
 .stepBreadcrumbs {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: nowrap;
   gap: 8px;
   padding-bottom: 10px;
@@ -4894,20 +4923,14 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbList {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
   list-style: none;
   margin: 0;
   padding: 0;
   min-width: 0;
   flex: 1 1 auto;
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-.stepBreadcrumbList::-webkit-scrollbar {
-  display: none;
+  overflow: visible;
 }
 .stepBreadcrumbItem {
   display: inline-flex;
@@ -4915,7 +4938,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   flex: 0 0 auto;
   gap: 6px;
   min-width: 0;
-  max-width: none;
+  max-width: 100%;
 }
 .stepBreadcrumbItem:not(:last-child)::after {
   content: "›";
@@ -4927,7 +4950,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbNode {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  flex-shrink: 1;
   gap: 6px;
   min-height: 40px;
   max-width: 100%;
@@ -4997,14 +5020,15 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .stepBreadcrumbText {
   display: inline-flex;
   align-items: baseline;
-  flex-wrap: nowrap;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  white-space: normal;
   gap: 4px;
   min-width: 0;
 }
 .stepBreadcrumbLabel {
   font-weight: 650;
   line-height: 1.25;
+  overflow-wrap: break-word;
 }
 .stepBreadcrumbSummary {
   font-size: var(--fs-xs);
@@ -5016,6 +5040,12 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   text-overflow: ellipsis;
 }
 @media (max-width: 520px) {
+  .stepBreadcrumbs {
+    flex-wrap: wrap;
+  }
+  .stepBreadcrumbList {
+    flex: 1 1 100%;
+  }
   .stepBreadcrumbSummary {
     max-width: 96px;
   }
@@ -13970,9 +14000,12 @@ body[data-theme="ship-hud"]::before {
 }
 #playerTurnPromptBanner,
 [data-surface-slot="playerTurnPromptBanner"] {
+  grid-template-columns: minmax(0, 1fr);
   margin: -2px 0 10px 0;
   padding: 8px 12px;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 #playerTurnPromptBanner[hidden],
 [data-surface-slot="playerTurnPromptBanner"][hidden],
@@ -13984,6 +14017,29 @@ body[data-theme="ship-hud"]::before {
 [data-surface-slot="playerTurnPromptBanner"] .swAction {
   padding: 6px 0;
   border-top: 1px solid var(--line);
+  min-width: 0;
+  max-width: 100%;
+}
+#playerTurnPromptBanner .rowStatic,
+[data-surface-slot="playerTurnPromptBanner"] .rowStatic {
+  margin: 0;
+  padding: 4px 0;
+  min-width: 0;
+  max-width: 100%;
+}
+#playerTurnPromptBanner .rowTriggerTitle,
+[data-surface-slot="playerTurnPromptBanner"] .rowTriggerTitle,
+#playerTurnPromptBanner .muted,
+[data-surface-slot="playerTurnPromptBanner"] .muted {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+#playerTurnPromptBanner .swPropChips,
+[data-surface-slot="playerTurnPromptBanner"] .swPropChips {
+  margin-top: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 @media (max-width: 720px) {
   #playerInitBar button,
@@ -13993,8 +14049,16 @@ body[data-theme="ship-hud"]::before {
   .gmPopoverExecBtn {
     min-height: 40px;
   }
+  #playerTurnPromptBanner .rowStatic,
+  [data-surface-slot="playerTurnPromptBanner"] .rowStatic {
+    margin: 0;
+    padding: 6px 0;
+    min-height: 0;
+  }
   #playerInitBar .gmTurnStatusTitle,
-  [data-surface-slot="playerInitBar"] .gmTurnStatusTitle {
+  [data-surface-slot="playerInitBar"] .gmTurnStatusTitle,
+  #playerTurnPromptBanner .gmTurnStatusTitle,
+  [data-surface-slot="playerTurnPromptBanner"] .gmTurnStatusTitle {
     max-width: 100%;
     white-space: normal;
   }
@@ -23505,6 +23569,7 @@ body[data-reduce-motion="true"][data-theme="holopad"]::after {
 @media (max-width: 520px) {
   .compPlaySurfaceHost .formStats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline-end: 4px;
   }
 }
 .compPlaySurfaceHost .dashboardFormHead {

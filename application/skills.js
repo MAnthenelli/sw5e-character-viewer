@@ -53,28 +53,7 @@ function skillFactsList(name, ability, effAb, profile, session, rank, value, mod
 }
 
 function skillFormulaSpec(name, ability, effAb, profile, session, rank, value, extras) {
-  const c = conditionState(session, profile);
-  const abMod = effectiveModifier(profile, session, effAb, c);
-  const manualMod = Number(session?.statModifiers?.["skill:" + name]) || 0;
-  const skTw = resolveImportTweakStatDelta(profile, session, "skill:" + name);
-  const terms = [];
-  if (skTw.override !== null && skTw.override !== undefined) {
-    terms.push({ label: "Imported override", value: signed(skTw.override), signed: true });
-  } else {
-    terms.push({ label: effAb.slice(0, 3).toUpperCase(), value: signed(abMod), signed: true });
-    if (rank === 2) terms.push({ label: "Expertise (2×" + profile.proficiency + ")", value: signed(2 * profile.proficiency), signed: true });
-    else if (rank === 1) terms.push({ label: "Prof", value: signed(profile.proficiency), signed: true });
-    else if (extras.ledByForceBonus) terms.push({ label: "½ Prof", value: signed(extras.ledByForceBonus), signed: true });
-    if (extras.effectBonus) terms.push({ label: "Effects", value: signed(extras.effectBonus), signed: true });
-    if (Number.isFinite(extras?.sbSkillDelta) && extras.sbSkillDelta !== 0) terms.push({ label: "Statblock", value: signed(extras.sbSkillDelta), signed: true });
-    if (skTw.bonus) terms.push({ label: "Imported tweak", value: signed(skTw.bonus), signed: true });
-  }
-  if (manualMod) terms.push({ label: "Manual", value: signed(manualMod), signed: true });
-  return {
-    rule: "1d20 + Ability Mod + Training + Bonuses",
-    terms,
-    total: signed(value)
-  };
+  return skillBreakdown(profile, session, name, conditionState(session, profile)).formulaSpec;
 }
 
 function skillInfo(trigger, name, ability, effAb, profile, session, rank, value, mode, extras) {

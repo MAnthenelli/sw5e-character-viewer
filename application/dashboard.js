@@ -162,18 +162,6 @@ function _senseExplanation(senseStr) {
  return "Special sensory range granted by your species, features, or active effects.";
 }
 
-function sizeFormulaSpec(sz) {
- const info = (SW5E_SIZE_RULES[sz]) || { space: "5 × 5 ft", carry: "×1 normal" };
- const order = ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"];
- const idx = order.indexOf(sz);
- const grappleMax = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : "Gargantuan";
- const carryShort = String(info.carry || "×1").split(" ")[0];
- return {
- rule: "Size → Space · Carry Mult · Grapple Limit",
- equation: sz + " → " + info.space + " · " + carryShort + " carry · Grapple ≤ " + grappleMax
- };
-}
-
 function renderDefensePills(defense, profile, session, opts = {}) {
  if (!defense || !profile || !session) return 0;
  defense.replaceChildren();
@@ -238,15 +226,9 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  };
  const concList = activeConcentrations(session);
  const isDualConc = concList.length >= 2;
- const dualCombinedLevels = isDualConc ? concList.reduce((sum, name) => {
- const eff = (session.effects || []).find(e => e.fromConcentration && normalizeName(e.name) === normalizeName(name));
- const p = powerRule(name);
- return sum + Number(eff?.castLevel ?? p?.level ?? 0);
- }, 0) : 0;
  for (const concName of concList) {
  const concPill = addDefPill((isDualConc ? "Dual Conc: " : "Concentrating: ") + concName, "is-concentration", ev => {
   const pwr = powerRule(concName);
-  const conSave = savingThrowTotal(profile, session, "Constitution", c, effMods);
   const concEff = (session.effects || []).find(e => normalizeName(e.name) === normalizeName(concName));
   const concLinkSource = pwr
   ? { kind: "power", name: concName }
@@ -277,17 +259,14 @@ function renderDefensePills(defense, profile, session, opts = {}) {
    onClick: () => onDropAllConc()
   });
   }
-  const dmgBaseDC = isDualConc ? (10 + dualCombinedLevels) : 10;
+  const concInfo = concentrationBreakdown(profile, session, c);
   const dualEffInfo = isDualConc ? resolveCastingEffects(profile, session) : null;
   const dualPopoverText = dualEffInfo?.dualConcentrationNote
   ? ((dualEffInfo.dualConcentrationSource ? dualEffInfo.dualConcentrationSource + ": " : "") + dualEffInfo.dualConcentrationNote)
   : "Spend your Action each round to maintain both powers; end-of-turn Constitution saving throw (DC 10 + complete rounds) or drop one as a free action. Failing a concentration saving throw ends both powers.";
   showMathPopover(ev.currentTarget, isDualConc ? "Dual Concentration" : "Concentration", facts, isDualConc
   ? dualPopoverText
-  : "Casting another concentration power, becoming Incapacitated, or failing a Constitution saving throw after taking damage ends concentration.", actions, {
-  rule: "max(" + dmgBaseDC + ", floor(Damage / 2))",
-  equation: "Constitution save " + (conSave.displayTotal || (formatToHitDisplay(conSave.total, conSave.saveBonusDice))) + " vs DC max(" + dmgBaseDC + ", floor(Damage / 2))"
-  });
+  : "Casting another concentration power, becoming Incapacitated, or failing a Constitution saving throw after taking damage ends concentration.", actions, concInfo.formulaSpec);
  }, "Inspect or drop concentration on " + concName);
  if (concPill) {
   prependUiIcon(concPill, "concentration", { className: "swUiIcon--pill" });
@@ -297,16 +276,6 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  const openCarryPopover = trigger => {
  if (!carryNow) return;
  const nextMode = carryNow.mode === "variant" ? "Standard" : "Variant";
- const strScore = scores.Strength || 10;
- const baseCap = strScore * 15;
- const totalMult = baseCap > 0 ? +(carryNow.capacity / baseCap).toFixed(2) : 1;
- const carryFormula = {
-  rule: carryNow.mode === "variant"
-  ? "STR × 15 × Size/Feature Mult (Variant: ×5 Encumbered · ×10 Heavy · ×30 Max Load)"
-  : "STR × 15 × Size Mult × Feature Mult (Max Load ×30)",
-  equation: "STR " + strScore + " × 15" + (totalMult !== 1 ? (" × " + totalMult) : ""),
-  total: carryNow.capacity + " lb"
- };
  const exemptFact = carryNow.exemptCount > 0 ? (() => {
   const wrap = document.createElement("span");
   wrap.append(document.createTextNode("−" + carryNow.exemptWeight + " lb (" + carryNow.exemptCount + " light item" + (carryNow.exemptCount === 1 ? "" : "s")));
@@ -327,9 +296,9 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  showMathPopover(trigger, "Carrying & Encumbrance", [
   ["Carried weight", carryNow.carried + " lb"],
   ["Weight exemption", exemptFact],
-  ["Mode", carryNow.mode === "variant" ? "Variant (5× / 10× / 15× STR)" : "Standard (15× STR)"],
+  ["Mode", carryNow.mode === "variant" ? "Variant (5× / 10× / 15× Strength)" : "Standard (15× Strength)"],
   ["Encumbered at", carryNow.mode === "variant" ? carryNow.encumberedAt + " lb (−10 ft)" : "—"],
-  ["Heavily encumbered", carryNow.mode === "variant" ? carryNow.heavilyEncumberedAt + " lb (−20 ft, Disadv. STR/DEX/CON)" : "—"],
+  ["Heavily encumbered", carryNow.mode === "variant" ? carryNow.heavilyEncumberedAt + " lb (−20 ft, Disadvantage on Strength, Dexterity, and Constitution)" : "—"],
   ["Carrying capacity", carryNow.capacity + " lb (over: 5 ft max)"],
   ["Push / Drag / Lift", carryNow.maxLoad + " lb (over: 0 ft)"]
  ], "Store items in Inventory to exclude them from carried weight.", [
@@ -340,7 +309,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
    next.encumbranceMode = curMode === "variant" ? "standard" : "variant";
   })
   }
- ], carryFormula);
+ ], carryNow.formulaSpec);
  };
  if (carryNow?.overloaded) {
  addDefPill("Overloaded (" + carryNow.carried + "/" + carryNow.maxLoad + " lb · 0 ft)", "is-vulnerability", ev => openCarryPopover(ev.currentTarget), "View carrying capacity breakdown");
@@ -868,32 +837,22 @@ function renderHealth(profile, session, effectCount) {
  } else if (profile.background) {
  appendText(roleRoot, "span", profile.background);
  }
- const profBtn = appendText(roleRoot, "button", "Prof +" + (profile.proficiency || 2));
+ const profBtn = appendText(roleRoot, "button", "Proficiency +" + (profile.proficiency || 2));
  profBtn.type = "button";
  profBtn.className = "dashMetaBtn";
  profBtn.setAttribute("aria-label", "Proficiency bonus +" + (profile.proficiency || 2));
  profBtn.addEventListener("click", ev => {
- const lvl = profile.level || 1;
- const prof = profile.proficiency || 2;
- if (profile.isStatblock && profile.statblock) {
-  const crStr = String(profile.statblock.cr ?? "0");
+ const pbInfo = proficiencyBonusBreakdown(profile, session);
+ if (pbInfo.isStatblock) {
   showMathPopover(ev.currentTarget, "Proficiency Bonus", [
-  ["Challenge Rating", "CR " + crStr],
+  ["Challenge Rating", "CR " + pbInfo.cr],
   ["Progression", "CR 0–4: +2 · CR 5–8: +3 · CR 9–12: +4 · CR 13–16: +5 · CR 17–20: +6 · CR 21+: +7 to +9"]
-  ], "Added to proficient attacks, saving throws, skills, and power save DCs.", [], {
-  rule: "Statblock CR Proficiency Bonus",
-  equation: "CR " + crStr,
-  total: signed(prof)
-  });
+  ], "Added to proficient attacks, saving throws, skills, and power save DCs.", [], pbInfo.formulaSpec);
   return;
  }
  showMathPopover(ev.currentTarget, "Proficiency Bonus", [
   ["Progression", "L1–4: +2 · L5–8: +3 · L9–12: +4 · L13–16: +5 · L17–20: +6"]
- ], "Added to proficient weapon attacks, proficient skills & saving throws, and your power/maneuver save DCs.", [], {
-  rule: "floor((Level − 1) / 4) + 2",
-  equation: "floor((" + lvl + " − 1) / 4) + 2",
-  total: signed(prof)
- });
+ ], "Added to proficient weapon attacks, proficient skills & saving throws, and your power/maneuver save DCs.", [], pbInfo.formulaSpec);
  });
  const castNow = castingStats(profile, session);
  const _powAtkDiceCtx = () => {
@@ -1093,10 +1052,6 @@ function renderHealth(profile, session, effectCount) {
  focusBtn.addEventListener("click", ev => {
   const prof = focNow.prof;
   const focusAb = focNow.ability;
-  const focusMod = focNow.mod;
-  const manDC = focNow.manualFocusDC;
-  const manAtk = focNow.manualFocusAttack;
-  const abShort = focusAb.slice(0, 3).toUpperCase();
   const focusFeatLink = createRuleLink("Focus", { kind: "classFeature", name: "Focus", className: "Monk" }, { profile, session });
   const focusOvTrait = (!["Wisdom", "Charisma"].includes(focusAb))
   ? (resolveDefenseEffects(profile, session).combatTraits || []).find(ct => ct.kind === "focusAbilityOverride" && ct.sourceObj)
@@ -1105,36 +1060,16 @@ function renderHealth(profile, session, effectCount) {
   ? (() => { const sp = document.createElement("span"); sp.append(document.createTextNode(focusAb + " ("), createRuleLink(focusOvTrait.sourceObj.name || focusOvTrait.source || "Override", focusOvTrait.sourceObj, { profile, session }), document.createTextNode(")")); return sp; })()
   : focusAb;
   const focTrig = ev.currentTarget;
+  const _fAct = _liveActor();
+  const fLive = focusStats(_fAct.profile, _fAct.session);
   showMathPopover(focTrig, "Monk Focus", [
   ["Feature", focusFeatLink],
   ["Focus ability", focusAbVal],
-  ["Focus Points", (() => { const _fAct = _liveActor(); const fLive = focusStats(_fAct.profile, _fAct.session); return fLive.focusRemaining + " / " + fLive.focusMax + (fLive.manualFocusMax ? " *" : "") + (fLive.tempFocusMaxReduction ? (" (−" + fLive.tempFocusMaxReduction + " max)") : ""); })()],
+  ["Focus Points", fLive.focusRemaining + " / " + fLive.focusMax + (fLive.manualFocusMax ? " *" : "") + (fLive.tempFocusMaxReduction ? (" (−" + fLive.tempFocusMaxReduction + " max)") : "")],
   ["Recharge", "Short or long rest (30 minutes of meditation)"]
   ], "Used for Monk focus features such as Stunning Strike and focus attacks.", [
   { label: focAdj ? "Override *" : "Override", onClick: () => openCastingOverrideDialog("focus", focTrig) }
-  ], [
-  {
-   label: "Focus Save DC",
-   rule: "8 + Proficiency + " + abShort + (manDC ? " + Manual" : ""),
-   terms: [
-   { value: "8", raw: true },
-   { label: "Proficiency", value: signed(prof), signed: true },
-   { label: abShort, value: signed(focusMod), signed: true },
-   ...(manDC ? [{ label: "Manual", value: signed(manDC), signed: true }] : [])
-   ],
-   total: "DC " + focNow.focusDC
-  },
-  {
-   label: "Focus Attack",
-   rule: "Proficiency + " + abShort + (manAtk ? " + Manual" : ""),
-   terms: [
-   { label: "Proficiency", value: signed(prof), signed: true },
-   { label: abShort, value: signed(focusMod), signed: true },
-   ...(manAtk ? [{ label: "Manual", value: signed(manAtk), signed: true }] : [])
-   ],
-   total: signed(focNow.focusAttack)
-  }
-  ]);
+  ], fLive.formulaSpecs);
  });
  }
  const supNow = !profile.isStatblock ? superiorityStats(profile, session) : null;
@@ -1147,62 +1082,16 @@ function renderHealth(profile, session, effectCount) {
  mBtn.type = "button";
  mBtn.className = "dashMetaBtn" + (mAdj ? " is-adjusted" : "");
  mBtn.addEventListener("click", ev => {
-  const prof = profile.proficiency || 2;
-  const manDC = supNow.manualManeuverDC || 0;
   const mTrig = ev.currentTarget;
-  const formulas = isSplashOnly ? [
-  {
-   label: "Maneuver Save DC",
-   rule: "8 + Proficiency + STR/DEX" + (manDC ? " + Manual" : ""),
-   terms: [
-   { value: "8", raw: true },
-   { label: "Proficiency", value: signed(prof), signed: true },
-   { label: "STR/DEX", value: signed(supNow.splashFighterDC - 8 - prof - manDC), signed: true },
-   ...(manDC ? [{ label: "Manual", value: signed(manDC), signed: true }] : [])
-   ],
-   total: "DC " + supNow.splashFighterDC
-  }
-  ] : [
-  {
-   label: "Physical Maneuver DC",
-   rule: "8 + Proficiency + Best Physical Mod" + (manDC ? " + Manual" : ""),
-   terms: [
-   { value: "8", raw: true },
-   { label: "Proficiency", value: signed(prof), signed: true },
-   { label: "Phys", value: signed(supNow.physicalMod), signed: true },
-   ...(manDC ? [{ label: "Manual", value: signed(manDC), signed: true }] : [])
-   ],
-   total: "DC " + supNow.physicalDC
-  },
-  {
-   label: "Mental Maneuver DC",
-   rule: "8 + Proficiency + Best Mental Mod" + (manDC ? " + Manual" : ""),
-   terms: [
-   { value: "8", raw: true },
-   { label: "Proficiency", value: signed(prof), signed: true },
-   { label: "Ment", value: signed(supNow.mentalMod), signed: true },
-   ...(manDC ? [{ label: "Manual", value: signed(manDC), signed: true }] : [])
-   ],
-   total: "DC " + supNow.mentalDC
-  },
-  {
-   label: "General Maneuver DC",
-   rule: "8 + Proficiency + Best Ability Mod" + (manDC ? " + Manual" : ""),
-   terms: [
-   { value: "8", raw: true },
-   { label: "Proficiency", value: signed(prof), signed: true },
-   { label: "Best", value: signed(supNow.generalMod), signed: true },
-   ...(manDC ? [{ label: "Manual", value: signed(manDC), signed: true }] : [])
-   ],
-   total: "DC " + supNow.generalDC
-  }
-  ];
+  const _sAct = _liveActor();
+  const sLive = superiorityStats(_sAct.profile, _sAct.session);
+  const sLiveSplash = sLive.qty === 0 && sLive.splashFighterD4Max > 0;
   showMathPopover(mTrig, "Maneuvers & Superiority", [
-  ["Superiority Dice", (() => { const _sAct = _liveActor(); const sLive = superiorityStats(_sAct.profile, _sAct.session); return sLive.qty > 0 ? (sLive.remaining + " / " + sLive.qty + " " + sLive.size + (sLive.manualSuperiorityMax ? " *" : "")) : (sLive.splashFighterD4Max ? (sLive.splashFighterD4Max + " d4 (Splash)") : "—"); })()],
-  ["Maneuvers known", (session.maneuvers || []).length + (supNow.knownCap ? (" / " + supNow.knownCap) : "")]
+  ["Superiority Dice", sLive.qty > 0 ? (sLive.remaining + " / " + sLive.qty + " " + sLive.size + (sLive.manualSuperiorityMax ? " *" : "")) : (sLive.splashFighterD4Max ? (sLive.splashFighterD4Max + " d4 (Splash)") : "—")],
+  ["Maneuvers known", (_sAct.session.maneuvers || []).length + (sLive.knownCap ? (" / " + sLive.knownCap) : "")]
   ], "Physical maneuvers use Strength, Dexterity, or Constitution; Mental maneuvers use Intelligence, Wisdom, or Charisma; General maneuvers use your highest ability modifier.", [
   { label: mAdj ? "Override *" : "Override", onClick: () => openManeuverOverrideDialog(mTrig) }
-  ], formulas);
+  ], sLiveSplash ? sLive.splashFormulaSpecs : sLive.formulaSpecs);
  });
  }
  if (!profile.isStatblock) {
@@ -1508,162 +1397,10 @@ function renderHealth(profile, session, effectCount) {
  ["Passive bonus", insPassiveBonus ? signed(insPassiveBonus) : ""]
  ];
 
- const acFormula = () => {
- const { profile: p, session: s } = _liveActor();
- const a = armorStats(p, s);
- const fp = a.formulaParts || {};
- const terms = [];
- let rule = "10 + DEX";
- if (fp.acOverride !== null && fp.acOverride !== undefined) {
-  rule = "Override + Effects + Manual";
-  terms.push({ label: "Override", value: String(fp.acOverride) });
- } else if (isStatblockProfile(p)) {
-  const sbSrc = p.statblock.ac?.source || "Statblock Base";
-  rule = "Statblock AC" + (p.statblock.ac?.source ? (" (" + p.statblock.ac.source + ")") : "") + (fp.allEffectBonus ? " + Effects" : "") + (fp.manualACMod ? " + Manual" : "");
-  terms.push({ label: sbSrc, value: String(fp.base) });
- } else if (a.armor) {
-  const hasDex = /Dex modifier/i.test(a.armor.ac || "");
-  const activeShRule = (a.shield && fp.shieldBonus > 0) ? " + Shield" : "";
-  rule = hasDex
-  ? (Number.isFinite(fp.dexLimit) ? ("Armor Base + DEX (max +" + fp.dexLimit + ")" + activeShRule) : ("Armor Base + DEX" + activeShRule))
-  : ("Armor Base" + activeShRule);
-  terms.push({ label: a.armor.name, value: String(fp.base) });
-  if (hasDex) {
-  const capNote = Number.isFinite(fp.dexLimit) && fp.dex > fp.dexLimit ? " capped" : "";
-  terms.push({ label: "DEX" + capNote, value: signed(fp.armorDex), signed: true });
-  }
- } else if (fp.allowUnarmored && fp.unarmoredAbility) {
-  const abShort = fp.unarmoredAbility.slice(0, 3).toUpperCase();
-  rule = "10 + DEX + " + abShort + ((a.shield && fp.shieldBonus > 0) ? " + Shield" : "");
-  terms.push({ label: "Unarmored", value: "10" });
-  terms.push({ label: "DEX", value: signed(fp.dex), signed: true });
-  terms.push({ label: abShort, value: signed(fp.unarmoredExtra), signed: true });
- } else {
-  rule = (a.unarmoredLabel || "10 + DEX") + ((a.shield && fp.shieldBonus > 0) ? " + Shield" : "");
-  if (fp.base === 10 + (fp.dex || 0)) {
-  terms.push({ label: "Unarmored", value: "10" });
-  terms.push({ label: "DEX", value: signed(fp.dex || 0), signed: true });
-  } else {
-  terms.push({ label: "Base", value: String(fp.base) });
-  }
- }
- if (fp.shieldBonus) terms.push({ label: "Shield", value: signed(fp.shieldBonus), signed: true });
- if (fp.exportBonus) terms.push({ label: "Export", value: signed(fp.exportBonus), signed: true });
- if (fp.allEffectBonus) terms.push({ label: (a.effectSources?.length ? a.effectSources.join(", ") : "Active Effects"), value: signed(fp.allEffectBonus), signed: true });
- if (Array.isArray(a.itemACSources) && a.itemACSources.length) {
-  for (const src of a.itemACSources) {
-  terms.push({ label: src.label, value: signed(src.value), signed: true });
-  }
- }
- if (fp.manualACMod) terms.push({ label: "Manual", value: signed(fp.manualACMod), signed: true });
- return { rule, terms, total: String(a.value) };
- };
-
- const speedFormula = () => {
- const { profile: p, session: s } = _liveActor();
- const cond = conditionState(s, p);
- const sp2 = speedBreakdown(p, s, cond);
- const manualSpd = Number(s.statModifiers?.speed) || 0;
- const terms = [{ label: "Base", value: sp2.speciesBase + " ft" }];
- if (sp2.unarmoredBonus) terms.push({ label: "Unarmored", value: "+" + sp2.unarmoredBonus + " ft" });
- if (sp2.featBonus) terms.push({ label: (sp2.featSources?.length ? sp2.featSources.join(", ") : "Feats"), value: signed(sp2.featBonus) + " ft" });
- if (sp2.effectBonus) terms.push({ label: (sp2.effectSources?.length ? sp2.effectSources.join(", ") : "Active Effects"), value: signed(sp2.effectBonus) + " ft" });
- if (sp2.primitiveWalkBonus) terms.push({ label: (sp2.primitiveWalkSources?.length ? sp2.primitiveWalkSources.join(", ") : "Gear & Traits"), value: signed(sp2.primitiveWalkBonus) + " ft" });
- if (sp2.primitiveWalkMultiplier === 0) {
-  const zeroSrcs = (sp2.primitiveWalkMultiplierSources || []).filter(m => m.multiplier === 0);
-  const firstSrc = zeroSrcs.length === 1 ? zeroSrcs[0].sourceObj : null;
-  terms.push({ label: (zeroSrcs.length ? zeroSrcs.map(m => m.label).join(", ") : "Deployed gear"), value: "0 ft", ...(firstSrc ? { source: firstSrc } : {}) });
- } else if (sp2.primitiveWalkMultiplier != null && sp2.primitiveWalkMultiplier !== 1) {
-  const mSrcs = sp2.primitiveWalkMultiplierSources || [];
-  const firstSrc = mSrcs.length === 1 ? mSrcs[0].sourceObj : null;
-  terms.push({
-  label: (mSrcs.length ? mSrcs.map(m => m.label).join(", ") : "Gear & Traits"),
-  value: sp2.primitiveWalkMultiplier === 0.5 ? "×½" : ("×" + sp2.primitiveWalkMultiplier),
-  ...(firstSrc ? { source: firstSrc } : {})
-  });
- }
- if (sp2.armorPenalty) terms.push({ label: "Armor Strength", value: "−" + sp2.armorPenalty + " ft" });
- if (sp2.heavilyEncumbered) terms.push({ label: "Heavily encumbered", value: "−20 ft" });
- else if (sp2.encumbered) terms.push({ label: "Encumbered", value: "−10 ft" });
- if (cond.speedZero) {
-  terms.push({ label: (cond.speedZeroSources?.length ? cond.speedZeroSources.join(", ") : "Immobilized"), value: "0 ft" });
- } else if (cond.slowed === 4) {
-  terms.push({ label: (cond.restrained ? "Restrained (Slowed 4)" : "Slowed 4"), value: "0 ft" });
- } else if (cond.slowed > 0) {
-  const slowPen = sp2.slowedStep ? (cond.slowed * sp2.slowedStep) : [0, 15, 25, 30][cond.slowed];
-  terms.push({ label: "Slowed " + cond.slowed, value: "−" + slowPen + " ft" });
- }
- if (manualSpd) terms.push({ label: "Manual", value: signed(manualSpd) + " ft" });
- return {
-  rule: (p.isStatblock ? "Statblock Base" : "Species Base") + " + Bonuses − Penalties",
-  terms,
-  total: sp2.live + " ft"
- };
- };
-
- const initFormula = () => {
- const { profile: p, session: s } = _liveActor();
- const curManual = Number(s.statModifiers?.initiative) || 0;
- const initTw = resolveImportTweakStatDelta(p, s, "initiative");
- const origInitOv = profile.initiativeOverride !== null && profile.initiativeOverride !== undefined ? profile.initiativeOverride : null;
- const origInitBon = Number(profile.initiativeBonus) || 0;
- const liveInitOv = p.initiativeOverride !== null && p.initiativeOverride !== undefined ? p.initiativeOverride : null;
- const liveInitBon = Number(p.initiativeBonus) || 0;
- const effFlat = (effMods.initiativeFlatBonus || 0) + (initEff.bonus || 0) + effInitAbilityAdd;
- const liveTotal = (liveInitOv !== null ? liveInitOv : (effInitMod + effInitProf + liveInitBon)) + effFlat + curManual;
- const terms = [];
- if (liveInitOv !== null) {
-  terms.push({ label: initTw.override !== null ? "Imported override" : "Override", value: signed(liveInitOv), signed: true });
- } else {
-  terms.push({ label: initAbility.slice(0, 3).toUpperCase(), value: signed(effInitMod), signed: true });
-  if (effInitProf) terms.push({ label: (traits.alert || initEff.proficiency) ? "Proficiency" : "½ Proficiency", value: signed(effInitProf), signed: true });
-  if (liveInitBon) terms.push({ label: initTw.bonus ? "Imported tweak" : "Export", value: signed(liveInitBon), signed: true });
- }
- if (effFlat) terms.push({ label: (effMods.initiativeFlatSources?.length ? effMods.initiativeFlatSources.join(", ") : "Active Effects"), value: signed(effFlat), signed: true });
- if (curManual) terms.push({ label: "Manual", value: signed(curManual), signed: true });
- const initDiceList = (initEff.dice || []).map(d => String(d).split(" ")[0]).filter(Boolean);
- for (const dStr of (initEff.dice || [])) {
-  const m = String(dStr).match(/^([^\s]+)\s*\(([^)]+)\)/);
-  const rawD = (m ? m[1] : String(dStr).split(" ")[0]).trim();
-  if (!rawD) continue;
-  const sgn = rawD.startsWith("-") || rawD.startsWith("\u2212") ? "\u2212" : "+";
-  const cleanD = rawD.replace(/^[+\u2212-]/, "");
-  terms.push({ label: m ? m[2] : "Bonus die", value: sgn + cleanD, signed: true });
- }
- return {
-  rule: "Ability Mod + Proficiency (if any) + Bonuses",
-  terms,
-  total: (initDiceList.length) ? formatToHitDisplay(liveTotal, initDiceList) : signed(liveTotal)
- };
- };
-
- const passiveFormula = (skillName, abilityName, basePassive, origManual, pBonus, statKey) => () => {
- const { profile: p, session: s } = _liveActor();
- const cond = conditionState(s, p);
- const abMod = effectiveModifier(p, s, abilityName, cond);
- const rank = training[skillName] || 0;
- const curManual = Number(s.statModifiers?.[statKey]) || 0;
- const liveTotal = basePassive - origManual + curManual;
- const terms = [
-  { value: "10", raw: true },
-  { label: abilityName.slice(0, 3).toUpperCase(), value: signed(abMod), signed: true }
- ];
- if (rank === 2) terms.push({ label: "Expertise", value: signed(2 * p.proficiency), signed: true });
- else if (rank === 1) terms.push({ label: "Proficiency", value: signed(p.proficiency), signed: true });
- else {
-  const tr2 = characterTraits(p, s);
-  const skEff2 = resolveSkillEffects(p, s, skillName, abilityName, cond);
-  const halfP = (tr2.isSentinel || skEff2?.halfProficiency) ? Math.floor((p.proficiency || 2) / 2) : 0;
-  if (halfP) terms.push({ label: "½ Proficiency", value: signed(halfP), signed: true });
- }
- if (pBonus) terms.push({ label: "Passive Feature", value: signed(pBonus), signed: true });
- if (curManual) terms.push({ label: "Manual", value: signed(curManual), signed: true });
- return {
-  rule: "10 + " + abilityName.slice(0, 3).toUpperCase() + " + Training + Bonuses",
-  terms,
-  total: String(liveTotal)
- };
- };
+ const acFormula = () => { const { profile: p, session: s } = _liveActor(); return armorStats(p, s).formulaSpec; };
+ const speedFormula = () => { const { profile: p, session: s } = _liveActor(); return speedBreakdown(p, s, conditionState(s, p)).formulaSpec; };
+ const initFormula = () => { const { profile: p, session: s } = _liveActor(); return initiativeBreakdown(p, s, conditionState(s, p)).formulaSpec; };
+ const passiveFormula = (skillName) => () => { const { profile: p, session: s } = _liveActor(); return passiveScoreBreakdown(p, s, skillName, conditionState(s, p)).formulaSpec; };
 
  const statItems = [
  { label: "AC", value: ac, statKey: "ac", title: "Armor Class", getFacts: acFacts, getFormula: acFormula, note: "" },
@@ -1678,9 +1415,9 @@ function renderHealth(profile, session, effectCount) {
   isSize: true,
   title: "Creature Size"
  },
- { label: "Passive Perception", value: passivePerc, statKey: "passivePerception", title: "Passive Perception", getFacts: percFacts, getFormula: passiveFormula("Perception", "Wisdom", passivePerc, manualPercMod, percPassiveBonus, "passivePerception"), note: "" },
- { label: "Passive Investigation", value: passiveInv, statKey: "passiveInvestigation", title: "Passive Investigation", getFacts: invFacts, getFormula: passiveFormula("Investigation", "Intelligence", passiveInv, manualInvMod, invPassiveBonus, "passiveInvestigation"), note: "" },
- { label: "Passive Insight", value: passiveIns, statKey: "passiveInsight", title: "Passive Insight", getFacts: insFacts, getFormula: passiveFormula("Insight", "Wisdom", passiveIns, manualInsMod, insPassiveBonus, "passiveInsight"), note: "" }
+ { label: "Passive Perception", value: passivePerc, statKey: "passivePerception", title: "Passive Perception", getFacts: percFacts, getFormula: passiveFormula("Perception"), note: "" },
+ { label: "Passive Investigation", value: passiveInv, statKey: "passiveInvestigation", title: "Passive Investigation", getFacts: invFacts, getFormula: passiveFormula("Investigation"), note: "" },
+ { label: "Passive Insight", value: passiveIns, statKey: "passiveInsight", title: "Passive Insight", getFacts: insFacts, getFormula: passiveFormula("Insight"), note: "" }
  ];
 
  const speedSub = speedTileSubtext(spd, c);
@@ -1801,37 +1538,7 @@ function renderHealth(profile, session, effectCount) {
    ["Roll rules", rerollVal]
   ];
   };
-  const abFormula = () => {
-  const { profile: p, session: s } = _liveActor();
-  const baseVal = (p.baseScores || p.scores || {})[ability] || 10;
-  const live = effectiveScores(p, s)[ability];
-  const adj = (Number(s.statModifiers?.["ability:" + ability]) || 0) + (Number(s.abilityAdjustments?.[ability]) || 0);
-  const abTw = resolveImportTweakStatDelta(p, s, "ability:" + ability);
-  const terms = [];
-  if (abTw.override !== null && abTw.override !== undefined) {
-   terms.push({ label: "Imported override", value: String(abTw.override) });
-  } else {
-   const featDelta = live - baseVal - adj - (abTw.bonus || 0);
-   terms.push({ label: "Base", value: String(baseVal) });
-   if (featDelta) terms.push({ label: "Feats", value: signed(featDelta), signed: true });
-   if (abTw.bonus) terms.push({ label: "Imported tweak", value: signed(abTw.bonus), signed: true });
-  }
-  if (adj) terms.push({ label: "Manual", value: signed(adj), signed: true });
-  return [
-   {
-   label: "Score",
-   rule: "Base + Feats + Manual",
-   terms,
-   total: String(live)
-   },
-   {
-   label: "Modifier",
-   rule: "floor((Score − 10) / 2)",
-   equation: "floor((" + live + " − 10) / 2)",
-   total: signed(modifier(live))
-   }
-  ];
-  };
+  const abFormula = () => { const { profile: p, session: s } = _liveActor(); return abilityScoreBreakdown(p, s, ability).formulaSpec; };
   const abGov = { Strength: "Melee attacks, Athletics, carrying capacity", Dexterity: "AC, initiative, ranged & finesse attacks, Stealth", Constitution: "Hit points, concentration saves, physical endurance", Intelligence: "Techcasting, Investigation, Lore, Nature, Technology", Wisdom: "Forcecasting, Perception, Insight, Medicine, Survival", Charisma: "Forcecasting, Deception, Intimidation, Performance, Persuasion" };
   const rowWrap = appendText(abRoot, "div", ""); rowWrap.className = "abilityRowWrap";
   const rowBtn = appendText(rowWrap, "button", ""); rowBtn.type = "button";
@@ -1922,45 +1629,7 @@ function renderHealth(profile, session, effectCount) {
   const tag = appendText(mainSpan, "small", st.saveRank === 2 ? "E" : "P");
   tag.className = "saveProfTag" + (st.saveRank === 2 ? " is-exp" : "");
  }
- const saveFormula = () => {
-  const { profile: p, session: s } = _liveActor();
-  const cond2 = conditionState(s, p);
-  const em2 = activeEffectModifiers(p, s);
-  const st2 = savingThrowTotal(p, s, ability, cond2, em2);
-  const abLabel = (st2.substitutedFrom || ability) + (st2.rigidNote ? " (½)" : "");
-  const terms = [];
-  if (st2.importTweakOverride !== null && st2.importTweakOverride !== undefined) {
-  terms.push({ label: "Imported override", value: signed(st2.importTweakOverride), signed: true });
-  } else {
-  terms.push({ label: abLabel, value: signed(st2.baseMod), signed: true });
-  if (st2.saveRank === 2) terms.push({ label: "Expertise", value: signed(2 * p.proficiency), signed: true });
-  else if (st2.saveRank === 1) terms.push({ label: "Proficiency", value: signed(p.proficiency), signed: true });
-  if (st2.adaptBonus) terms.push({ label: "Adaptability Routine", value: signed(st2.adaptBonus), signed: true, source: { kind: "classOption", name: "Adaptability Routine" } });
-  if (st2.effectBonus) terms.push({ label: "Effects", value: signed(st2.effectBonus), signed: true });
-  if (Array.isArray(st2.itemSaveSources) && st2.itemSaveSources.length) {
-   for (const src of st2.itemSaveSources) {
-   terms.push({ label: src.label, value: signed(src.value), signed: true });
-   }
-  }
-  if (st2.importTweakBonus) terms.push({ label: "Imported tweak", value: signed(st2.importTweakBonus), signed: true });
-  if (isStatblockProfile(p) && p.statblock.saves && Number.isFinite(p.statblock.saves[ability])) {
-   const sbSaveDelta = st2.total - (st2.baseMod + st2.saveRank * (p.proficiency || 2) + (st2.adaptBonus || 0) + (st2.effectBonus || 0) + (st2.manualMod || 0));
-   if (sbSaveDelta) terms.push({ label: "Statblock", value: signed(sbSaveDelta), signed: true });
-  }
-  }
-  if (st2.manualMod) terms.push({ label: "Manual", value: signed(st2.manualMod), signed: true });
-  if (Array.isArray(st2.saveBonusDieEntries) && st2.saveBonusDieEntries.length) {
-   for (const d of st2.saveBonusDieEntries) {
-    if (!d?.die) continue;
-    terms.push({ label: d.source || "Effect", value: d.die, op: d.neg ? "−" : "+" });
-   }
-  }
-  return {
-  rule: "1d20 + Ability Mod + Training + Bonuses",
-  terms,
-  total: formatToHitDisplay(st2.total, st2.saveBonusDice)
-  };
- };
+ const saveFormula = () => { const { profile: p, session: s } = _liveActor(); const cond2 = conditionState(s, p); return savingThrowTotal(p, s, ability, cond2, activeEffectModifiers(p, s)).formulaSpec; };
  label.type = "button";
  label.className = "detailName" + (isSaveAdjusted ? " is-adjusted" : "");
  label.setAttribute("aria-label", ability + " save " + (mode.automatic ? "automatically fails" : saveBonusDisplay) + (isSaveAdjusted ? " (adjusted)" : "") + ". Roll saving throw, inspect modifiers, or adjust.");

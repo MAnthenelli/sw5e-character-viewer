@@ -16973,7 +16973,7 @@ const SW5E_SOURCEBOOK_SECTIONS = [
     "category": "casting",
     "title": "Force & Tech Points, Power Level Costs, Upcasting & Casting in Armor",
     "audited": true,
-    "summary": "Casting a 1st- through 9th-level power spends Power Level + 1 Force or Tech Points (2–10 points; at-will powers cost 0). Force Points recover on a Long Rest while Tech Points recover on a Short or Long Rest. Upcasting assumes the higher level (Force Potency / Overcharge Tech) up to Max Power Level, 6th–9th level powers are each limited to 1/Long Rest, and you must be proficient with worn armor to cast.",
+    "summary": "Casting a 1st- through 9th-level power spends Power Level + 1 Force or Tech Points (2–10 points; at-will powers cost 0). Force Points recover on a Long Rest while Tech Points recover on a Short or Long Rest. Upcasting assumes the higher level (Force Potency / Overcharge Tech) up to Max Power Level, 6th–9th level powers are each limited to once per Long Rest, and you must be proficient with worn armor to cast.",
     "keywords": [
       "force points",
       "tech points",
@@ -17116,22 +17116,22 @@ const SW5E_SOURCEBOOK_SECTIONS = [
           [
             "6th",
             "7",
-            "Power Level + 1 (High-Level Casting: 1/Long Rest)"
+            "Power Level + 1 (High-Level Casting: once per Long Rest)"
           ],
           [
             "7th",
             "8",
-            "Power Level + 1 (High-Level Casting: 1/Long Rest)"
+            "Power Level + 1 (High-Level Casting: once per Long Rest)"
           ],
           [
             "8th",
             "9",
-            "Power Level + 1 (High-Level Casting: 1/Long Rest)"
+            "Power Level + 1 (High-Level Casting: once per Long Rest)"
           ],
           [
             "9th",
             "10",
-            "Power Level + 1 (High-Level Casting: 1/Long Rest)"
+            "Power Level + 1 (High-Level Casting: once per Long Rest)"
           ]
         ]
       },
@@ -17183,7 +17183,7 @@ const SW5E_SOURCEBOOK_SECTIONS = [
             "text": "Many powers gain enhanced effects when cast at a higher level, detailed in the Force Potency (Force powers) or Overcharge Tech (Tech powers) section of the power's description."
           },
           {
-            "label": "Max Power Level & 6th–9th Level 1/Long Rest Cap",
+            "label": "Max Power Level & 6th–9th Level Once-per-Long-Rest Cap",
             "text": "Your Max Power Level caps both the highest-level powers you can learn and the highest level at which you can upcast. Per class Forcecasting and Techcasting rules, you may cast only one power at 6th level, one at 7th level, one at 8th level, and one at 9th level before finishing a Long Rest — even if you have enough points remaining (for multiclass Max Power Level and High-Level Casting, see Chapter 6: Multiclassing)."
           }
         ]
@@ -38387,7 +38387,7 @@ const SW5E_SOURCEBOOK_SECTIONS = [
     "title": "Poisoner's Kit: Skills, Enhanced Poison & Sample DCs",
     "audited": true,
     "catalogOverlapKinds": [],
-    "summary": "Specialist's kit for crafting and storing poisons. Synergizes with Investigation, Medicine, and Nature; DC 15 rest check raises a poison's save DC to 8 + proficiency bonus + Intelligence modifier and adds Intelligence modifier poison damage, plus 1/long rest disadvantage on the target's save; Sample DCs 10 and 20.",
+    "summary": "Specialist's kit for crafting and storing poisons. Synergizes with Investigation, Medicine, and Nature; DC 15 rest check raises a poison's save DC to 8 + proficiency bonus + Intelligence modifier and adds Intelligence modifier poison damage, plus once per Long Rest disadvantage on the target's save; Sample DCs 10 and 20.",
     "keywords": [
       "poisoner's kit",
       "poison",
@@ -38458,7 +38458,7 @@ const SW5E_SOURCEBOOK_SECTIONS = [
         "title": "Special Use — Enhance Poison (Short or Long Rest, DC 15)",
         "items": [
           "Improve Potency (Short or Long Rest, DC 15): With a Poisoner's kit and one dose of poison within reach, succeed on a DC 15 Poisoner's kit check over a short or long rest. If the poison is applied before the end of your next short or long rest, its DC becomes 8 + your proficiency bonus + your Intelligence modifier, and it deals extra poison damage equal to your Intelligence modifier.",
-          "Improve Capability (1/Long Rest): Additionally, with a Poisoner's kit and one dose of poison within reach, you can improve the capability of one dose of poison. If the poison is applied before the end of your next short or long rest, the target has disadvantage on the saving throw made to resist your poison. Once you've used this feature, you must complete a long rest before you can use it again."
+          "Improve Capability (once per Long Rest): Additionally, with a Poisoner's kit and one dose of poison within reach, you can improve the capability of one dose of poison. If the poison is applied before the end of your next short or long rest, the target has disadvantage on the saving throw made to resist your poison. Once you've used this feature, you must complete a long rest before you can use it again."
         ],
         "ruleRefs": [
           {

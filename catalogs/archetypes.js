@@ -1124,7 +1124,7 @@ const SW5E_ARCHETYPES = [
         "triggerWhen": "onUse",
         "kind": "prompt",
         "label": "Hunter's Call",
-        "note": "When you enter your rage (5/long rest; 6 at 17th), choose up to 5 visible allies within 30 ft: gain 5 temporary hit points per creature, and once per turn during your rage each affected ally adds +{rageDamage} to a weapon attack's damage roll.",
+        "note": "When you enter your rage (5 per Long Rest; 6 at 17th), choose up to 5 visible allies within 30 ft: gain 5 temporary hit points per creature, and once per turn during your rage each affected ally adds +{rageDamage} to a weapon attack's damage roll.",
         "when": {
           "minLevel": 14
         }
@@ -1565,7 +1565,7 @@ const SW5E_ARCHETYPES = [
         "triggerWhen": "onUse",
         "kind": "prompt",
         "label": "Hunter's Call",
-        "note": "When you enter your rage (5/long rest; 6 at 17th), choose up to 5 visible allies within 30 ft: gain 5 temporary hit points per creature, and once per turn during your rage each affected ally adds +{rageDamage} to a weapon attack's damage roll.",
+        "note": "When you enter your rage (5 per Long Rest; 6 at 17th), choose up to 5 visible allies within 30 ft: gain 5 temporary hit points per creature, and once per turn during your rage each affected ally adds +{rageDamage} to a weapon attack's damage roll.",
         "when": {
           "minLevel": 14
         }
@@ -2223,6 +2223,7 @@ const SW5E_ARCHETYPES = [
         "abilities": "all",
         "mode": "bonus",
         "condition": "add your Strength or Dexterity modifier (your choice, if not already included) to avoid being knocked prone, pushed, grappled, or restrained",
+        "pillLabel": "+STR/DEX vs prone/push/grapple/restrain",
         "when": {
           "minLevel": 6
         }
@@ -2232,6 +2233,7 @@ const SW5E_ARCHETYPES = [
         "skills": "all",
         "mode": "bonus",
         "condition": "add your Strength or Dexterity modifier (your choice, if not already included) to avoid being knocked prone, pushed, grappled, or restrained",
+        "pillLabel": "+STR/DEX vs prone/push/grapple/restrain",
         "modifiesActions": [
           "Grapple & Shove"
         ],
@@ -7393,7 +7395,7 @@ const SW5E_ARCHETYPES = [
             "name": "Now I Am The Master",
             "minLevel": 18,
             "cadence": "oncePerLongRest",
-            "text": "As an action (1/long rest) for 1 minute: gains temporary hit points equal to twice its level, rolls one additional die once per turn when dealing damage or restoring hit points, and gains resistance to kinetic and energy damage.",
+            "text": "As an action (once per Long Rest) for 1 minute: gains temporary hit points equal to twice its level, rolls one additional die once per turn when dealing damage or restoring hit points, and gains resistance to kinetic and energy damage.",
             "effects": [
               {
                 "type": "actionGrant",
@@ -7612,7 +7614,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "casting",
         "title": "Strength Flows from the Force",
-        "text": "When casting a power that affects only your companion, expend a use ({prof}/long rest) to treat it as cast at your Max Power Level.",
+        "text": "When casting a power that affects only your companion, expend a use ({prof} per Long Rest) to treat it as cast at your Max Power Level.",
         "castingScope": {
           "powerType": "all"
         },
@@ -17733,6 +17735,7 @@ const SW5E_ARCHETYPES = [
         "value": "1d4",
         "cadence": "oncePerShortRest",
         "condition": "once per short or long rest on a Strength, Dexterity, Constitution, or Charisma check (on success, charm up to {chaModMin1} visible creature(s) within 30 ft, Wisdom save DC {dcCHA})",
+        "pillLabel": "+1d4 STR/DEX/CON/CHA check (once per rest)",
         "when": {
           "minLevel": 3,
           "maxLevel": 4
@@ -17755,6 +17758,7 @@ const SW5E_ARCHETYPES = [
         "value": "1d6",
         "cadence": "oncePerShortRest",
         "condition": "once per short or long rest on a Strength, Dexterity, Constitution, or Charisma check (on success, charm up to {chaModMin1} visible creature(s) within 30 ft, Wisdom save DC {dcCHA})",
+        "pillLabel": "+1d6 STR/DEX/CON/CHA check (once per rest)",
         "when": {
           "minLevel": 5,
           "maxLevel": 8
@@ -17777,6 +17781,7 @@ const SW5E_ARCHETYPES = [
         "value": "1d8",
         "cadence": "oncePerShortRest",
         "condition": "once per short or long rest on a Strength, Dexterity, Constitution, or Charisma check (on success, charm up to {chaModMin1} visible creature(s) within 30 ft, Wisdom save DC {dcCHA})",
+        "pillLabel": "+1d8 STR/DEX/CON/CHA check (once per rest)",
         "when": {
           "minLevel": 9,
           "maxLevel": 12
@@ -17799,6 +17804,7 @@ const SW5E_ARCHETYPES = [
         "value": "1d10",
         "cadence": "oncePerShortRest",
         "condition": "once per short or long rest on a Strength, Dexterity, Constitution, or Charisma check (on success, charm up to {chaModMin1} visible creature(s) within 30 ft, Wisdom save DC {dcCHA})",
+        "pillLabel": "+1d10 STR/DEX/CON/CHA check (once per rest)",
         "when": {
           "minLevel": 13,
           "maxLevel": 16
@@ -17821,6 +17827,7 @@ const SW5E_ARCHETYPES = [
         "value": "1d12",
         "cadence": "oncePerShortRest",
         "condition": "once per short or long rest on a Strength, Dexterity, Constitution, or Charisma check (on success, charm up to {chaModMin1} visible creature(s) within 30 ft, Wisdom save DC {dcCHA})",
+        "pillLabel": "+1d12 STR/DEX/CON/CHA check (once per rest)",
         "when": {
           "minLevel": 17
         }
@@ -18612,7 +18619,7 @@ const SW5E_ARCHETYPES = [
             "name": "On Your Six",
             "minLevel": 10,
             "cadence": "oncePerLongRest",
-            "text": "When its creator initiates On Your Six (bonus action, 1/long rest, 1 minute): while within 5 feet of its creator and neither wields a shield, gains +{halfProf} AC (ends early if either is incapacitated or dies).",
+            "text": "When its creator initiates On Your Six (bonus action, once per Long Rest, 1 minute): while within 5 feet of its creator and neither wields a shield, gains +{halfProf} AC (ends early if either is incapacitated or dies).",
             "effects": [
               {
                 "type": "actionGrant",
@@ -18686,7 +18693,7 @@ const SW5E_ARCHETYPES = [
             "name": "On Your Six",
             "minLevel": 10,
             "cadence": "oncePerLongRest",
-            "text": "When its creator initiates On Your Six (bonus action, 1/long rest, 1 minute): while within 5 feet of its creator and neither wields a shield, gains +{halfProf} AC (ends early if either is incapacitated or dies).",
+            "text": "When its creator initiates On Your Six (bonus action, once per Long Rest, 1 minute): while within 5 feet of its creator and neither wields a shield, gains +{halfProf} AC (ends early if either is incapacitated or dies).",
             "effects": [
               {
                 "type": "actionGrant",
@@ -18778,7 +18785,7 @@ const SW5E_ARCHETYPES = [
             "name": "On Your Six",
             "minLevel": 10,
             "cadence": "oncePerLongRest",
-            "text": "When its creator initiates On Your Six (bonus action, 1/long rest, 1 minute): while within 5 feet of its creator and neither wields a shield, gains +{halfProf} AC (ends early if either is incapacitated or dies).",
+            "text": "When its creator initiates On Your Six (bonus action, once per Long Rest, 1 minute): while within 5 feet of its creator and neither wields a shield, gains +{halfProf} AC (ends early if either is incapacitated or dies).",
             "effects": [
               {
                 "type": "actionGrant",
@@ -21536,7 +21543,7 @@ const SW5E_ARCHETYPES = [
             "name": "Master of Adaptation",
             "minLevel": 20,
             "cadence": "oncePerLongRest",
-            "text": "While its creator is conscious and the droid is within 60 feet during Master of Adaptation (1 minute, 1/long rest): resistance to ion damage, no disadvantage on saves vs ion/lightning or tech attacks, enemies cannot have advantage on saves vs its tech powers, and adds its governing ability modifier (min +1) to tech power damage or healing.",
+            "text": "While its creator is conscious and the droid is within 60 feet during Master of Adaptation (1 minute, once per Long Rest): resistance to ion damage, no disadvantage on saves vs ion/lightning or tech attacks, enemies cannot have advantage on saves vs its tech powers, and adds its governing ability modifier (min +1) to tech power damage or healing.",
             "effects": [
               {
                 "type": "actionGrant",
@@ -22603,7 +22610,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Rush up to 30 ft without provoking opportunity attacks; creatures within 5 ft of your path make a Dexterity saving throw (DC 8 + weapon attack bonus) for normal weapon damage (half on success). Dual-wielding proficient light/vibroweapons or a double weapon imposes disadvantage and adds Strength or Dexterity modifier (minimum 1) if not already included (1/short or long rest).",
+        "summary": "Rush up to 30 ft without provoking opportunity attacks; creatures within 5 ft of your path make a Dexterity saving throw (DC 8 + weapon attack bonus) for normal weapon damage (half on success). Dual-wielding proficient light/vibroweapons or a double weapon imposes disadvantage and adds Strength or Dexterity modifier (minimum 1) if not already included (once per Short or Long Rest).",
         "when": {
           "minLevel": 15
         },
@@ -23858,7 +23865,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "When you reduce a hostile creature to 0 HP or restore HP to a 0-HP ally with a force power, gain {forceModMin1} temporary Force Points (1/short or long rest).",
+        "summary": "When you reduce a hostile creature to 0 HP or restore HP to a 0-HP ally with a force power, gain {forceModMin1} temporary Force Points (once per Short or Long Rest).",
         "when": {
           "minLevel": 7
         },
@@ -23877,7 +23884,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "casting",
         "title": "Enlightenment",
-        "text": "If this force power reduces a hostile creature to 0 HP or restores HP to a 0-HP ally, gain {forceModMin1} temporary Force Points (1/short or long rest).",
+        "text": "If this force power reduces a hostile creature to 0 HP or restores HP to a 0-HP ally, gain {forceModMin1} temporary Force Points (once per Short or Long Rest).",
         "castingScope": {
           "powerType": "Force",
           "hasDamageOrHealing": true
@@ -23906,7 +23913,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Redirect a single-target weapon or force power (attack roll or Dexterity saving throw) affecting only you to another target within 30 ft (melee/ranged force attack {forceAttack} or Dexterity saving throw vs DC {forceDC}; 1/short or long rest).",
+        "summary": "Redirect a single-target weapon or force power (attack roll or Dexterity saving throw) affecting only you to another target within 30 ft (melee/ranged force attack {forceAttack} or Dexterity saving throw vs DC {forceDC}; once per Short or Long Rest).",
         "when": {
           "minLevel": 15
         },
@@ -25586,11 +25593,11 @@ const SW5E_ARCHETYPES = [
         "mustUseNew": true,
         "cadence": "oncePerLongRest",
         "pillLabel": "Reroll failed STR/DEX/CON save",
-        "note": "Reroll a failed Strength, Dexterity, or Constitution saving throw and use the new roll (1/long rest; 2/long rest at Guardian level 15).",
+        "note": "Reroll a failed Strength, Dexterity, or Constitution saving throw and use the new roll (once per Long Rest; 2 per Long Rest at Guardian level 15).",
         "when": {
           "minLevel": 7
         },
-        "condition": "reroll the die and use the new roll (1/long rest; 2/long rest at Guardian level 15)",
+        "condition": "reroll the die and use the new roll (once per Long Rest; 2 per Long Rest at Guardian level 15)",
         "featureName": "Unwavering Self"
       }
     ],
@@ -27269,7 +27276,7 @@ const SW5E_ARCHETYPES = [
           {
             "name": "The Way of the Hydra",
             "cadence": "oncePerLongRest",
-            "text": "Synchronized stance (1 minute, 1/long rest, within 10 feet of creator): once per turn, when either hits a creature with an attack, the other has advantage on the next attack it makes against that same target before the end of the creator's next turn.",
+            "text": "Synchronized stance (1 minute, once per Long Rest, within 10 feet of creator): once per turn, when either hits a creature with an attack, the other has advantage on the next attack it makes against that same target before the end of the creator's next turn.",
             "effects": [
               {
                 "type": "actionGrant",
@@ -27333,7 +27340,7 @@ const SW5E_ARCHETYPES = [
           {
             "name": "The Way of the Hydra",
             "cadence": "oncePerLongRest",
-            "text": "Synchronized stance (1 minute, 1/long rest, within 30 feet of creator): once per turn, when either hits a creature with an attack, the other has advantage on the next attack it makes against that same target before the end of the creator's next turn.",
+            "text": "Synchronized stance (1 minute, once per Long Rest, within 30 feet of creator): once per turn, when either hits a creature with an attack, the other has advantage on the next attack it makes against that same target before the end of the creator's next turn.",
             "effects": [
               {
                 "type": "actionGrant",
@@ -27417,7 +27424,7 @@ const SW5E_ARCHETYPES = [
           {
             "name": "The Way of the Hydra",
             "cadence": "oncePerLongRest",
-            "text": "Synchronized stance (1 minute, 1/long rest, within 60 feet of creator): once per turn, when either hits a creature with an attack, the other has advantage on the next attack it makes against that same target before the end of the creator's next turn.",
+            "text": "Synchronized stance (1 minute, once per Long Rest, within 60 feet of creator): once per turn, when either hits a creature with an attack, the other has advantage on the next attack it makes against that same target before the end of the creator's next turn.",
             "effects": [
               {
                 "type": "actionGrant",
@@ -27468,7 +27475,7 @@ const SW5E_ARCHETYPES = [
             "name": "Master of Unity",
             "minLevel": 20,
             "cadence": "oncePerLongRest",
-            "text": "While within 60 feet of its creator during Master of Unity (1 minute, 1/long rest): resistance to kinetic and energy damage, cannot have disadvantage on attack rolls, and critical hit range increases by 1 (19–20).",
+            "text": "While within 60 feet of its creator during Master of Unity (1 minute, once per Long Rest): resistance to kinetic and energy damage, cannot have disadvantage on attack rolls, and critical hit range increases by 1 (19–20).",
             "effects": [
               {
                 "type": "actionGrant",
@@ -28326,7 +28333,7 @@ const SW5E_ARCHETYPES = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Strike up to 6 visible creatures within 30 ft without provoking opportunity attacks, returning to start: Dexterity save (DC = 8 + weapon attack bonus) or normal weapon damage (half on success); if wielding separate proficient weapons in each hand, targets save with disadvantage and take +{wisChaMod} additional damage on a failed save if not already included (1/short or long rest).",
+        "summary": "Strike up to 6 visible creatures within 30 ft without provoking opportunity attacks, returning to start: Dexterity save (DC = 8 + weapon attack bonus) or normal weapon damage (half on success); if wielding separate proficient weapons in each hand, targets save with disadvantage and take +{wisChaMod} additional damage on a failed save if not already included (once per Short or Long Rest).",
         "when": {
           "minLevel": 15
         },
@@ -33938,7 +33945,7 @@ const SW5E_ARCHETYPES = [
         "type": "castingModifier",
         "kind": "note",
         "label": "Harmonious Rakatan",
-        "text": "Cast Analyze as 1 action without expending Tech Points (1/short or long rest); suppresses constant Detect Enhancement until you finish a short or long rest.",
+        "text": "Cast Analyze as 1 action without expending Tech Points (once per Short or Long Rest); suppresses constant Detect Enhancement until you finish a short or long rest.",
         "castingScope": {
           "powerType": "Tech",
           "powerNames": [
@@ -42107,7 +42114,7 @@ const SW5E_ARCHETYPES = [
         "triggerWhen": "onUse",
         "kind": "prompt",
         "label": "Mutagenic Transformation",
-        "note": "When targeting yourself with Critical Analysis, you may activate Mutagenic Transformation for 1 hour (2/long rest).",
+        "note": "When targeting yourself with Critical Analysis, you may activate Mutagenic Transformation for 1 hour (2 per Long Rest).",
         "when": {
           "minLevel": 6,
           "caTargetMode": "self"
@@ -43434,7 +43441,7 @@ const SW5E_ARCHETYPES = [
         "type": "castingModifier",
         "kind": "note",
         "label": "System Override",
-        "text": "Cast at 3rd level without expending tech points using System Override (3/long rest).",
+        "text": "Cast at 3rd level without expending tech points using System Override (3 per Long Rest).",
         "castingScope": {
           "powerType": "Tech",
           "powerNames": [
@@ -44018,7 +44025,7 @@ const SW5E_ARCHETYPES = [
             "name": "Feral Ferocity",
             "minLevel": 17,
             "cadence": "oncePerLongRest",
-            "text": "Commanded furious state (1 minute, 1/long rest, within 30 feet of creator): advantage on Strength checks/saves (Medium or larger) or Dexterity checks/saves (Small or smaller), +{caMod} bonus damage on hits, and resistance to kinetic and energy damage.",
+            "text": "Commanded furious state (1 minute, once per Long Rest, within 30 feet of creator): advantage on Strength checks/saves (Medium or larger) or Dexterity checks/saves (Small or smaller), +{caMod} bonus damage on hits, and resistance to kinetic and energy damage.",
             "effects": [
               {
                 "type": "actionGrant",
@@ -47738,7 +47745,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "casting",
         "title": "Improved Techcasting",
-        "text": "3/4 tech casting progression via Mechanist Techcasting table (7–26 known, 1.5× Scout level + Intelligence modifier Tech Points, up to 7th-level powers; 5th–7th-level 1/long rest).",
+        "text": "3/4 tech casting progression via Mechanist Techcasting table (7–26 known, 1.5× Scout level + Intelligence modifier Tech Points, up to 7th-level powers; 5th–7th-level once per Long Rest).",
         "castingScope": {
           "hideInCastDialog": true
         },
@@ -48143,7 +48150,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "casting",
         "title": "Improved Techcasting",
-        "text": "3/4 tech casting progression via Mechanist Techcasting table (7–26 known, 1.5× Scout level + Intelligence modifier Tech Points, up to 7th-level powers; 5th–7th-level 1/long rest).",
+        "text": "3/4 tech casting progression via Mechanist Techcasting table (7–26 known, 1.5× Scout level + Intelligence modifier Tech Points, up to 7th-level powers; 5th–7th-level once per Long Rest).",
         "castingScope": {
           "hideInCastDialog": true
         },
@@ -55598,7 +55605,7 @@ const SW5E_ARCHETYPES = [
           "Marksman": "d6=4 · Steady Shot advantage >30 ft, Placed Shots (Body Shot / Head Shot), distant sight Perception; L9: ranged attacks against you have disadvantage.",
           "Skirmish": "d6=5 · Ignore difficult terrain, movement Acrobatics advantage, Dash grants Disengage + ranged retaliation; L9: Dash also grants Dodge."
         },
-        "label": "Stochastic Core — Active Configuration (1d6 on short/long rest)",
+        "label": "Stochastic Core — Active Configuration (1d6 on Short or Long Rest)",
         "restTrigger": {
           "restKinds": [
             "short",

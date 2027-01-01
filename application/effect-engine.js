@@ -170,7 +170,7 @@ function resolveCriticalAnalysisContextSummary(profile, session = null, caMode =
  if (mode === "hostile") {
  baselineText = `Use ${caAbility} (${caModSigned}) for finesse & blaster weapon attack and damage rolls against target`;
  } else if (mode === "ally") {
- baselineText = `Target may end Critical Analysis (no action) to add ${caModSigned} (${caAbility}) to 1 attack, check, or save (1/short rest)`;
+ baselineText = `Target may end Critical Analysis (no action) to add ${caModSigned} (${caAbility}) to 1 attack, check, or save (once per Short Rest)`;
  } else if (mode === "self") {
  baselineText = "You are the target of your Critical Analysis";
  } else if (mode === "object") {
@@ -1848,6 +1848,7 @@ function resolveSaveAbilityAddMod(e, profile, session, saveAbility = "", default
 function resolveSaveEffects(profile, session, ability) {
  const all = collectCharacterEffects(profile, session);
  let bonus = 0;
+ const bonusSources = [];
  const advantage = [];
  const disadvantage = [];
  const conditional = [];
@@ -1884,10 +1885,16 @@ function resolveSaveEffects(profile, session, ability) {
  if (e.mode === "advantage") advantage.push(srcLabel);
  else if (e.mode === "disadvantage") disadvantage.push(srcLabel);
  else if (e.mode === "noDisadvantage") noDisadvantage = true;
- else if (e.mode === "bonus" && (Number.isFinite(scaledSaveNum) || Number.isFinite(e.value))) bonus += (Number.isFinite(scaledSaveNum) ? scaledSaveNum : e.value);
- else if (e.mode === "abilityAdd" && e.ability) {
+ else if (e.mode === "bonus" && (Number.isFinite(scaledSaveNum) || Number.isFinite(e.value))) {
+ const bv = Number.isFinite(scaledSaveNum) ? scaledSaveNum : e.value;
+ bonus += bv;
+ if (bv) bonusSources.push({ label: srcLabel, value: bv, source: e.source || srcLabel });
+ } else if (e.mode === "abilityAdd" && e.ability) {
  const abAdd = resolveSaveAbilityAddMod(e, profile, session, ability, 0);
- if (!abAdd.excluded && abAdd.bonus !== 0) bonus += abAdd.bonus;
+ if (!abAdd.excluded && abAdd.bonus !== 0) {
+ bonus += abAdd.bonus;
+ bonusSources.push({ label: srcLabel + " (" + abAdd.ability + ")", value: abAdd.bonus, source: e.source || srcLabel });
+ }
  } else if (e.mode === "swap" && e.ability) {
  const swapAb=_resSaveAb(e.ability,profile,session);
  if (swapAb) swapAbilities.push({ ability: swapAb, source: srcLabel });
@@ -2008,7 +2015,7 @@ function resolveSaveEffects(profile, session, ability) {
  if (!isBroadSaveEffect(e)) localConditional.push(msg);
  }
  }
- return { bonus, advantage, disadvantage, noDisadvantage, conditional, localConditional, rollFloor, rollFloorSource, concentrationAdv, concentrationBonus, concentrationRollFloor, halfPositiveMod, swapAbilities, saveBonusDice, saveBonusDieEntries };
+ return { bonus, bonusSources, advantage, disadvantage, noDisadvantage, conditional, localConditional, rollFloor, rollFloorSource, concentrationAdv, concentrationBonus, concentrationRollFloor, halfPositiveMod, swapAbilities, saveBonusDice, saveBonusDieEntries };
 }
 function evaluateAcBonusFormula(formula, profile, session = null) {
  const f = String(formula || "").trim();
@@ -4008,7 +4015,11 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  const sess = (session && typeof session === "object") ? session : {};
  const o = (opts && typeof opts === "object") ? opts : {};
  const combatTiming = (o.combatTiming && typeof o.combatTiming === "object") ? o.combatTiming : null;
- const cEff = resolveCombatEffects(profile, sess);
+ const hasExplicitTarget = o.targetHpBelowMax !== undefined || (o.target && typeof o.target === "object");
+ const targetEvalCtx = hasExplicitTarget
+  ? { ...(o.targetHpBelowMax !== undefined ? { targetHpBelowMax: Boolean(o.targetHpBelowMax) } : {}), ...(o.target && typeof o.target === "object" ? { target: o.target } : {}) }
+  : { targetHpBelowMax: true };
+ const cEff = resolveCombatEffects(profile, sess, targetEvalCtx);
  if (!cEff || !Array.isArray(cEff.attackDamageMods) || !cEff.attackDamageMods.length) return [];
  const phase = String(o.phase || "action").trim().toLowerCase();
  const isOpportunityAttack = o.isOpportunityAttack !== undefined
@@ -4054,6 +4065,7 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  const skipItemModalScopes = new Set(["canister", "explosive", "poison", "power"]);
  const out = [];
  const seenKeys = new Set();
+ const interp = s => _riderInterpolateString(String(s), profile, sess, null);
  const scopeMatches = (sc) => {
  if (!sc || sc === "weapon" || sc === "all") return true;
  if (skipItemModalScopes.has(sc)) return false;
@@ -4092,144 +4104,117 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  const normSource = normalizeName(sourceName);
  const cadence = String(am.cadence || "unlimited").trim();
  const costLabel = cadence === "oncePerTurn" ? "1/turn" : (cadence === "oncePerRound" ? "1/round" : "Free");
- if (am.tradeoff && typeof am.tradeoff === "object" && !(am.source?.kind === "property" && am.tradeoff.trigger)) {
- const tr = am.tradeoff;
- const trKind = String(tr.kind || "").trim();
- if (trKind !== "forgoProficiency" && trKind !== "forgoAdvantage") continue;
- if (trKind === "forgoProficiency" && !proficient) continue;
- if (existingRiderKeys.has(normDisplay) || existingRiderKeys.has(canonicalActionKey(displayBase)) || (am.source?.kind === "activePower" && existingRiderKeys.has(normSource))) continue;
- const atkPen = _evalTradeoffPbFormula(tr.attackPenalty, prof);
- const dcPen = _evalTradeoffPbFormula(tr.dcPenalty, prof);
- let dmgBonus = 0;
- let gripTag = "";
- if (fireMode === "rapid" && tr.rapidDamageBonus != null) {
- dmgBonus = _evalTradeoffPbFormula(tr.rapidDamageBonus, prof);
- gripTag = "rapid";
- } else if (fireMode === "burst" && tr.burstDamageBonus != null) {
- dmgBonus = _evalTradeoffPbFormula(tr.burstDamageBonus, prof);
- gripTag = "burst";
- } else if (isTwoHandedGrip && tr.damageBonusTwoHanded != null) {
- dmgBonus = _evalTradeoffPbFormula(tr.damageBonusTwoHanded, prof);
- gripTag = "2h";
- } else if (!isTwoHandedGrip && tr.damageBonusOneHanded != null) {
- dmgBonus = _evalTradeoffPbFormula(tr.damageBonusOneHanded, prof);
- gripTag = "1h";
- } else if (tr.damageBonus != null) {
- dmgBonus = _evalTradeoffPbFormula(tr.damageBonus, prof);
- }
- const subTag = tr.freeLightsaberForm ? "freeform" : (am.secondaryTarget ? "cleave" : (sc || trKind));
- const key = `tradeoff:${normalizeName(displayBase)}:${trKind.toLowerCase()}:${subTag}`;
- if (seenKeys.has(key)) continue;
- seenKeys.add(key);
- const grant = {
- name: displayBase,
- attackBonus: atkPen > 0 ? -atkPen : 0,
- dcPenalty: dcPen > 0 ? dcPen : 0,
- rollModeMod: trKind === "forgoAdvantage" ? "forgoAdvantage" : null,
- critRangeDelta: Number(tr.critRangeDelta) || 0,
- extraAttacks: Number(tr.extraAttacks) || 0,
- extraAttackZone: String(tr.extraAttackZone || ""),
- freeLightsaberForm: Boolean(tr.freeLightsaberForm)
- };
- if (dmgBonus > 0) {
- grant.damage = { flat: dmgBonus, damageType: "weapon", doublesOnCrit: false };
- } else if (am.secondaryTarget && typeof am.secondaryTarget === "object") {
- grant.damage = {
- formula: String(am.secondaryTarget.damageFormula || ""),
- damageType: String(am.secondaryTarget.damageType || "weapon"),
- doublesOnCrit: am.secondaryTarget.doublesOnCrit === true,
- secondaryTargetOnly: true
- };
- }
- if (tr.maximizeDamage === true) {
- grant.maximizeDamage = (am.maximizeDamage && typeof am.maximizeDamage === "object")
- ? Object.assign({}, am.maximizeDamage)
- : { enabled: true, requiresForgoAdvantage: trKind === "forgoAdvantage" };
- }
- let label = displayBase;
- if (tr.freeLightsaberForm) label = `${displayBase} (Free Form)`;
- else if (am.secondaryTarget) label = `${displayBase} (Cleave)`;
- else if (gripTag === "2h") label = `${displayBase} (2H)`;
- else if (gripTag === "1h") label = `${displayBase} (1H)`;
- else if (gripTag === "burst") label = `${displayBase} (Burst)`;
- else if (gripTag === "rapid") label = `${displayBase} (Rapid)`;
- let summary = "";
- if (dcPen > 0 && dmgBonus > 0) summary = `−${dcPen} save DC, +${dmgBonus} damage`;
- else if (atkPen > 0 && dmgBonus > 0) summary = `−${atkPen} to hit, +${dmgBonus} damage`;
- else if (tr.summary) summary = _riderInterpolateString(tr.summary, profile, sess, null);
- else if (am.actionModNote) summary = _riderInterpolateString(am.actionModNote, profile, sess, null);
- out.push({
- id: key,
- key,
- canonicalKey: key,
- kind: "tradeoff",
- tradeoffKind: trKind,
- name: label,
- title: label,
- label,
- summary,
- phase: "preAttack",
- cadence,
- costLabel,
- scope: am.scope || "",
- available: true,
- disabledReason: "",
- requiresAdvantage: trKind === "forgoAdvantage",
- firstTurnOnly: Boolean(am.firstTurnOnly),
- firstRoundOnly: Boolean(am.firstRoundOnly),
- conditionKind: String(am.conditionKind || "").trim(),
- sourceName,
- sourceKind: am.source?.kind || "feature",
- source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
- grant
+ const mkOpt = (key, kind, label, summary, grant, extra = null) => ({
+  id: key, key, canonicalKey: key, kind, tradeoffKind: extra?.tradeoffKind || kind,
+  name: label, title: label, label, summary, phase: "preAttack", cadence, costLabel,
+  scope: am.scope || "", available: true, disabledReason: "",
+  sourceName, sourceKind: am.source?.kind || "feature",
+  source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
+  grant, ...(extra || {})
  });
- continue;
+ if (am.tradeoff && typeof am.tradeoff === "object" && !(am.source?.kind === "property" && am.tradeoff.trigger)) {
+  const tr = am.tradeoff;
+  const trKind = String(tr.kind || "").trim();
+  if (trKind !== "forgoProficiency" && trKind !== "forgoAdvantage") continue;
+  if (trKind === "forgoProficiency" && !proficient) continue;
+  if (existingRiderKeys.has(normDisplay) || existingRiderKeys.has(canonicalActionKey(displayBase)) || (am.source?.kind === "activePower" && existingRiderKeys.has(normSource))) continue;
+  const atkPen = _evalTradeoffPbFormula(tr.attackPenalty, prof);
+  const dcPen = _evalTradeoffPbFormula(tr.dcPenalty, prof);
+  let dmgBonus = 0, gripTag = "";
+  if (fireMode === "rapid" && tr.rapidDamageBonus != null) { dmgBonus = _evalTradeoffPbFormula(tr.rapidDamageBonus, prof); gripTag = "rapid"; }
+  else if (fireMode === "burst" && tr.burstDamageBonus != null) { dmgBonus = _evalTradeoffPbFormula(tr.burstDamageBonus, prof); gripTag = "burst"; }
+  else if (isTwoHandedGrip && tr.damageBonusTwoHanded != null) { dmgBonus = _evalTradeoffPbFormula(tr.damageBonusTwoHanded, prof); gripTag = "2h"; }
+  else if (!isTwoHandedGrip && tr.damageBonusOneHanded != null) { dmgBonus = _evalTradeoffPbFormula(tr.damageBonusOneHanded, prof); gripTag = "1h"; }
+  else if (tr.damageBonus != null) { dmgBonus = _evalTradeoffPbFormula(tr.damageBonus, prof); }
+  const subTag = tr.freeLightsaberForm ? "freeform" : (am.secondaryTarget ? "cleave" : (sc || trKind));
+  const key = `tradeoff:${normDisplay}:${trKind.toLowerCase()}:${subTag}`;
+  if (seenKeys.has(key)) continue;
+  seenKeys.add(key);
+  const grant = {
+   name: displayBase, attackBonus: atkPen > 0 ? -atkPen : 0, dcPenalty: dcPen > 0 ? dcPen : 0,
+   rollModeMod: trKind === "forgoAdvantage" ? "forgoAdvantage" : null,
+   critRangeDelta: Number(tr.critRangeDelta) || 0, extraAttacks: Number(tr.extraAttacks) || 0,
+   extraAttackZone: String(tr.extraAttackZone || ""), freeLightsaberForm: Boolean(tr.freeLightsaberForm)
+  };
+  if (dmgBonus > 0) grant.damage = { flat: dmgBonus, damageType: "weapon", doublesOnCrit: false };
+  else if (am.secondaryTarget && typeof am.secondaryTarget === "object") {
+   grant.damage = { formula: String(am.secondaryTarget.damageFormula || ""), damageType: String(am.secondaryTarget.damageType || "weapon"), doublesOnCrit: am.secondaryTarget.doublesOnCrit === true, secondaryTargetOnly: true };
+  }
+  if (tr.maximizeDamage === true) {
+   grant.maximizeDamage = (am.maximizeDamage && typeof am.maximizeDamage === "object") ? { ...am.maximizeDamage } : { enabled: true, requiresForgoAdvantage: trKind === "forgoAdvantage" };
+  }
+  const tagMap = { "2h": "2H", "1h": "1H", burst: "Burst", rapid: "Rapid" };
+  const label = tr.freeLightsaberForm ? `${displayBase} (Free Form)` : (am.secondaryTarget ? `${displayBase} (Cleave)` : (tagMap[gripTag] ? `${displayBase} (${tagMap[gripTag]})` : displayBase));
+  let summary = "";
+  if (dcPen > 0 && dmgBonus > 0) summary = `−${dcPen} save DC, +${dmgBonus} damage`;
+  else if (atkPen > 0 && dmgBonus > 0) summary = `−${atkPen} to hit, +${dmgBonus} damage`;
+  else if (tr.summary) summary = interp(tr.summary);
+  else if (am.actionModNote) summary = interp(am.actionModNote);
+  out.push(mkOpt(key, "tradeoff", label, summary, grant, {
+   tradeoffKind: trKind, requiresAdvantage: trKind === "forgoAdvantage",
+   firstTurnOnly: Boolean(am.firstTurnOnly), firstRoundOnly: Boolean(am.firstRoundOnly),
+   conditionKind: String(am.conditionKind || "").trim()
+  }));
+  continue;
  }
-  const rawRm = String(am.rollMode || "").trim().toLowerCase();
-  if ((rawRm === "advantage" || rawRm === "disadvantage") && (am.optional === true || am.targetSpecific === true || am.consumeEffectOnAttack === true || Boolean(am.condition))) {
-   const key = `rollmode:${normalizeName(displayBase)}:${rawRm}`;
-   if (!seenKeys.has(key)) {
+ const rawRm = String(am.rollMode || "").trim().toLowerCase();
+ if ((rawRm === "advantage" || rawRm === "disadvantage") && (am.optional === true || am.targetSpecific === true || am.consumeEffectOnAttack === true || Boolean(am.condition))) {
+  const key = `rollmode:${normDisplay}:${rawRm}`;
+  if (!seenKeys.has(key)) {
+   seenKeys.add(key);
+   const rmTxt = rawRm === "advantage" ? "Advantage" : "Disadvantage";
+   const actEff = typeof am.when?.activeEffect === "string" ? am.when.activeEffect : "";
+   const summary = am.note ? interp(am.note ): `${rmTxt} on attack roll${am.condition ? ` (${interp(am.condition)})` : ""}.`;
+   out.push(mkOpt(key, "rollModeMod", `${displayBase} (${rmTxt})`, summary,
+    { name: displayBase, rollModeMod: rawRm, targetSpecific: Boolean(am.targetSpecific), consumeEffectOnAttack: Boolean(am.consumeEffectOnAttack), activeEffectName: actEff },
+    { tradeoffKind: rawRm, requiresAdvantage: false, targetSpecific: Boolean(am.targetSpecific), consumeEffectOnAttack: Boolean(am.consumeEffectOnAttack), activeEffectName: actEff }
+   ));
+  }
+ }
+ if (am.ignoresShieldAC === true) {
+  const key = `shield-bypass:${normSource}`;
+  if (seenKeys.has(key)) continue;
+  seenKeys.add(key);
+  const label = `${displayBase} (Shield Bypass)`;
+  const summary = am.actionModNote ? interp(am.actionModNote ): "Target gains no AC benefit from its shield for this attack.";
+  out.push(mkOpt(key, "ignoresShieldAC", label, summary, { name: label, ignoresShieldAC: true }, {
+   requiresAdvantage: false, firstTurnOnly: Boolean(am.firstTurnOnly), firstRoundOnly: Boolean(am.firstRoundOnly),
+   conditionKind: String(am.conditionKind || "").trim()
+  }));
+ }
+ if (am.when?.targetHpBelowMax === true) {
+  const rawDmg = am.extraDice || am.extraDamageFormula || "";
+  const flatDmg = Number(am.damageBonus) || 0;
+  if (rawDmg || flatDmg > 0) {
+   const key = `conddmg:${normDisplay}`;
+   if (!seenKeys.has(key) && !existingRiderKeys.has(normDisplay)) {
     seenKeys.add(key);
-    const rmTxt = rawRm === "advantage" ? "Advantage" : "Disadvantage";
-    const label = `${displayBase} (${rmTxt})`;
-    const actEff = typeof am.when?.activeEffect === "string" ? am.when.activeEffect : "";
-    const summary = am.note ? _riderInterpolateString(am.note, profile, sess, null) : `${rmTxt} on attack roll${am.condition ? ` (${_riderInterpolateString(String(am.condition), profile, sess, null)})` : ""}.`;
-    out.push({ id: key, key, canonicalKey: key, kind: "rollModeMod", tradeoffKind: rawRm, name: label, title: label, label, summary, phase: "preAttack", cadence, costLabel, scope: am.scope || "", available: true, disabledReason: "", requiresAdvantage: false, targetSpecific: Boolean(am.targetSpecific), consumeEffectOnAttack: Boolean(am.consumeEffectOnAttack), activeEffectName: actEff, sourceName, sourceKind: am.source?.kind || "feature", source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" }, grant: { name: displayBase, rollModeMod: rawRm, targetSpecific: Boolean(am.targetSpecific), consumeEffectOnAttack: Boolean(am.consumeEffectOnAttack), activeEffectName: actEff } });
+    const dmg = rawDmg
+     ? { formula: interp(rawDmg), damageType: String(am.damageType || "weapon"), doublesOnCrit: am.doublesOnCrit !== false }
+     : { flat: flatDmg, damageType: String(am.damageType || "weapon"), doublesOnCrit: am.doublesOnCrit !== false };
+    const summary = am.note ? interp(am.note) : (am.condition ? interp(am.condition) : "When target is below max HP.");
+    out.push(mkOpt(key, "conditionalDamage", displayBase, summary, { name: displayBase, damage: dmg }, { defaultIncluded: false, requiresTargetHpBelowMax: true }));
    }
   }
- if (am.ignoresShieldAC === true) {
- const key = `shield-bypass:${normalizeName(sourceName)}`;
- if (seenKeys.has(key)) continue;
- seenKeys.add(key);
- const label = `${displayBase} (Shield Bypass)`;
- const summary = am.actionModNote
- ? _riderInterpolateString(am.actionModNote, profile, sess, null)
- : "Target gains no AC benefit from its shield for this attack.";
- out.push({
- id: key,
- key,
- canonicalKey: key,
- kind: "ignoresShieldAC",
- tradeoffKind: "ignoresShieldAC",
- name: label,
- title: label,
- label,
- summary,
- phase: "preAttack",
- cadence,
- costLabel,
- scope: am.scope || "",
- available: true,
- disabledReason: "",
- requiresAdvantage: false,
- firstTurnOnly: Boolean(am.firstTurnOnly),
- firstRoundOnly: Boolean(am.firstRoundOnly),
- conditionKind: String(am.conditionKind || "").trim(),
- sourceName,
- sourceKind: am.source?.kind || "feature",
- source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
- grant: { name: label, ignoresShieldAC: true }
- });
+ }
+ const isNonHeadlineAtk = Boolean(am.condition || cadence === "oncePerTurn" || cadence === "oncePerRound" || am.when?.activeEffect);
+ if (isNonHeadlineAtk && (am.attackBonus != null || am.attackBonusDie)) {
+  const atkStr = am.attackBonus != null ? interp(am.attackBonus).replace(/\u2212/g, "-") : "";
+  const atkNum = atkStr !== "" ? Number(atkStr) : 0;
+  const hasFlat = Number.isFinite(atkNum) && atkNum !== 0 && !(Array.isArray(stats.attackBreakdown) && stats.attackBreakdown.some(t => t && normalizeName(t.source || t.label || "") === normSource));
+  const evalDie = am.attackBonusDie ? interp(am.attackBonusDie).replace(/^\+\s*/, "").trim() : "";
+  const hasDie = Boolean(evalDie) && !(Array.isArray(stats.attackBonusDice) && stats.attackBonusDice.some(d => d && normalizeName(d.sourceName || d.source?.name || d.label || "") === normSource));
+  if (hasFlat || hasDie) {
+   const key = `atkbonus:${normDisplay}`;
+   if (!seenKeys.has(key) && !existingRiderKeys.has(normDisplay)) {
+    seenKeys.add(key);
+    const grant = { name: displayBase, ...(hasFlat ? { attackBonus: Math.trunc(atkNum) } : {}), ...(hasDie ? { attackBonusDie: evalDie } : {}) };
+    const defaultInc = Boolean(am.when?.activeEffect && !am.requiresRangersQuarryTarget && !am.optional && !am.targetSpecific);
+    const valTxt = [hasFlat ? (atkNum > 0 ? `+${Math.trunc(atkNum)}` : `${Math.trunc(atkNum)}`) : "", hasDie ? `+${evalDie}` : ""].filter(Boolean).join(" ");
+    const summary = am.note ? interp(am.note) : `${valTxt} to attack roll${am.requiresRangersQuarryTarget ? " vs Ranger's Quarry" : ""}.`;
+    out.push(mkOpt(key, "attackRollBonus", displayBase, summary, grant, { defaultIncluded: defaultInc }));
+   }
+  }
  }
  }
  return out;
@@ -5856,19 +5841,54 @@ function isStandalonePassiveRollFloorNote(cn, allEffects) {
  }
  return false;
 }
+function _stripPillDanglingTail(s) {
+ let out = String(s || "").replace(/[,;:\-–—\s]+$/, "").trim();
+ const tailRe = /\s+(?:of|to|in|on|at|by|for|with|from|against|vs\.?|and|or|nor|the|a|an|that|which|who|your|you|their|its|this|these|those|when|while|if|as|than|into|onto|upon|via|is|are|be|been|being|has|have|had|would|could|should|may|might|can)$/i;
+ let prev = "";
+ while (out && out !== prev) {
+ prev = out;
+ out = out.replace(tailRe, "").replace(/[,;:\-–—\s]+$/, "").trim();
+ }
+ return out;
+}
 function _compactSituationalPillLabel(prefix, condText, scopeTag = "") {
  const rawCond = String(condText || "").trim();
- const isWhileCond = /^(?:while|when|if)\s+/i.test(rawCond);
- let clean = rawCond
- .replace(/\s*\([^)]*\)\s*$/g, "")
- .replace(/^(?:against|vs\.?|to avoid being|to avoid|avoiding|on|when|while|if|made to|related to)\s+/i, "")
+ const isWhileCond = /^(?:while|when|if|during)\s+/i.test(rawCond);
+ let clean = rawCond;
+ while (/\([^()]*\)/.test(clean)) clean = clean.replace(/\s*\([^()]*\)/g, "");
+ clean = clean
+ .replace(/\s+[—–-]\s+(?:proficient|expertise|see\b|until\b|rolled\b).*$/i, "")
+ .replace(/^(?:against|versus|vs\.?|to resist being|to resist|to avoid being|to avoid|avoiding|on|when|while|if|made to|made|related to|attempting to|trying to|relying on|detecting the presence of)\s+/i, "")
+ .replace(/^to\s+(locate|find|identify|detect|conceal|determine)\s+/i, (_, v) => (v.toLowerCase().replace(/e$/, "") + "ing "))
  .replace(/\.+$/, "")
  .trim();
- if (clean.length > 28) {
- const cut = clean.slice(0, 28);
- const sp = cut.lastIndexOf(" ");
- clean = (sp > 14 ? cut.slice(0, sp) : cut).replace(/[,;:\s]+$/, "") + "…";
+ clean = clean
+ .replace(/\bexhaustion due to extreme (heat|cold)(?:\s+or\s+(heat|cold))?/gi, (_, a, b) => b ? ("exhaustion (extreme " + a + "/" + b + ")") : ("exhaustion (extreme " + a + ")"))
+ .replace(/\beffects dealing ([a-z]+(?: or [a-z]+)?) damage\b/gi, (_, dmg) => dmg.replace(/\s+or\s+/i, "/") + " damage")
+ .replace(/\bfeet\b/gi, "ft")
+ .replace(/\bor having your mind read or affected\b/gi, "or mind-affecting")
+ .replace(/\bthat force you to act against your will,\s*frighten you,\s*or prevent you from attacking\b/gi, "compulsion/fear/pacify")
+ .replace(/\bhumanoids and beasts within (\d+\s*ft)\b/gi, "humanoids/beasts ($1)")
+ .replace(/\bproficient,\s*or expertise if already proficient\b/gi, "")
+ .replace(/\s{2,}/g, " ")
+ .trim();
+ if (clean.length > 48) {
+ const semi = clean.split(/[;]/)[0].trim();
+ if (semi.length >= 10 && semi.length <= 48) clean = semi;
+ else {
+ const clauseTrim = clean
+ .replace(/\s+(?:or seeing whether|after spending|before the end of|if you could already|while (?:wearing|wielding))\b.*$/i, "")
+ .replace(/\s+while on the same planet\b/i, " (same planet)")
+ .replace(/\s+and for \d+\s*minutes? after\b/i, "")
+ .trim();
+ if (clauseTrim.length >= 8 && clauseTrim.length < clean.length) clean = clauseTrim;
  }
+ }
+ if (clean.length > 58) {
+ const subParts = clean.split(/\s+(?:—|–|:\s+|\s+-\s+)\s*/);
+ if (subParts[0] && subParts[0].trim().length >= 8) clean = subParts[0].trim();
+ }
+ clean = _stripPillDanglingTail(clean).replace(/\u2026|\.{3}/g, "").trim();
  const sep = prefix.endsWith(":") ? " " : (isWhileCond ? " · " : " vs ");
  const core = clean ? (prefix + sep + clean) : prefix;
  return scopeTag ? (core + " (" + scopeTag + ")") : core;
@@ -5981,12 +6001,8 @@ function _saveNotePillLabel(e, cleanTxt, profile, session) {
  const explicit = _interpolatePillLabel(e.pillLabel, profile, session, _effectInterpOpts(e));
  if (explicit) return explicit;
  }
- let fallback = String(cleanTxt || "").split(/[.;]/)[0].trim();
- if (fallback.length > 36) {
- const cut = fallback.slice(0, 36);
- const sp = cut.lastIndexOf(" ");
- fallback = (sp > 16 ? cut.slice(0, sp) : cut).replace(/[,;:\s]+$/, "") + "…";
- }
+ let fallback = String(cleanTxt || "").split(/[.;]/)[0].replace(/\s*\([^)]*\)\s*$/g, "").replace(/\u2026|\.{3}/g, "").trim();
+ fallback = _stripPillDanglingTail(fallback);
  return fallback || (e?.title || "Save modifier");
 }
 function resolveBroadSaveModifiers(profile, session = null) {
@@ -6310,6 +6326,8 @@ function resolveInitiativeEffects(profile, session = null) {
  for (const e of all) {
  if (e.type !== "initiativeMod") continue;
  const src = e.source?.name || "Effect";
+ if (e.note) notes.push(`${_interp(e.note, profile, session, _effectInterpOpts(e))} (${src})`);
+ if (e.cost || e.optional) continue;
  if (Number.isFinite(e.bonus)) {
  bonus += e.bonus;
  sources.push(`${src} (${signed(e.bonus)})`);
@@ -6341,10 +6359,6 @@ function resolveInitiativeEffects(profile, session = null) {
  if (e.die) {
  dice.push(`${e.die} (${src})`);
  sources.push(`${src} (${e.die})`);
- }
- if (e.note) {
- const noteTxt = _interp(e.note, profile, session, _effectInterpOpts(e));
- notes.push(`${noteTxt} (${src})`);
  }
  }
  return { bonus, advantage, advantageSources, proficiency, proficiencySources, halfProficiency, halfProficiencySources, abilityAdds, abilityOverrides, dice, notes, sources };
@@ -8583,6 +8597,29 @@ function resolveHideAttemptProfile(profile, session = null, ctx = null) {
  activeObserverPenalty += pen.perceptionPenalty;
  if (pen.observerDisadvantage) hasObserverDisadvantage = true;
  }
+ const hideTerms = [];
+ if (hasOverride) {
+ hideTerms.push({ label: "Imported override", value: importTweak.override, signed: true });
+ _pushSignedTerm(hideTerms, "Manual modifier", manualMod);
+ } else {
+ hideTerms.push({ label: ability, value: abilityMod, signed: true });
+ if (rank === 2) _pushSignedTerm(hideTerms, "Expertise", rank * prof);
+ else if (rank === 1) _pushSignedTerm(hideTerms, "Proficiency", prof);
+ else _pushSignedTerm(hideTerms, "½ Proficiency", halfProf);
+ _pushSignedTerm(hideTerms, "Active effects", effectBonus);
+ _pushSignedTerm(hideTerms, "Statblock", statblockDelta);
+ _pushSignedTerm(hideTerms, "Imported tweak", +importTweak.bonus || 0);
+ _pushSignedTerm(hideTerms, "Manual modifier", manualMod);
+ }
+ for (const d of stealthBonusDice) {
+ const tok = typeof d === "string" ? d : String(d?.die || "").trim();
+ if (!tok) continue;
+ const src = (typeof d === "object" && d.source) ? d.source : "Bonus die";
+ hideTerms.push({ label: src, value: /^[+−-]/.test(tok) ? tok : "+" + tok, source: (typeof d === "object" && d.source) ? d.source : undefined });
+ }
+ const formulaSpec = typeof buildFormulaSpec === "function"
+ ? buildFormulaSpec({ label: "Stealth (Hide)", rule: formulaRule, terms: hideTerms, total: stealthModDisplay })
+ : { label: "Stealth (Hide)", rule: formulaRule, terms: hideTerms, total: stealthModDisplay };
  return {
  skill: SKILL,
  ability,
@@ -8592,6 +8629,7 @@ function resolveHideAttemptProfile(profile, session = null, ctx = null) {
  formulaRule,
  formulaEqTerms,
  formulaEq,
+ formulaSpec,
  rollMode,
  rollFloor: +skillFx?.rollFloor || 0,
  rollFloorSource: skillFx?.rollFloorSource || "",
@@ -8609,6 +8647,26 @@ function resolveHideAttemptProfile(profile, session = null, ctx = null) {
  hasObserverDisadvantage,
  allHideRules
  };
+}
+function resolveStabilizeFormulaSpec(profile, session = null, kind = "organic", opts = {}) {
+ const isDroid = String(kind || "").trim().toLowerCase() === "droid";
+ const skill = isDroid ? "Technology" : "Medicine";
+ const defaultAbility = isDroid ? "Intelligence" : "Wisdom";
+ const dc = Number.isFinite(opts?.dc) ? opts.dc : 10;
+ const G = typeof globalThis !== "undefined" ? globalThis : window;
+ const bd = typeof G.skillBreakdown === "function" ? G.skillBreakdown(profile, session, skill) : null;
+ const ability = bd?.governingAbility || defaultAbility;
+ const total = bd ? bd.total : (profile?.scores ? Math.floor(((profile.scores[ability] ?? 10) - 10) / 2) : 0);
+ const totalDisplay = bd?.displayTotal || (typeof G.formatToHitDisplay === "function" ? G.formatToHitDisplay(total, []) : _formatSignedInt(total));
+ const needRoll = dc - total;
+ const needLabel = needRoll <= 1 ? "Auto-succeeds (DC met)" : ("Needs " + needRoll + "+ on d20");
+ const terms = bd?.formulaSpec?.terms?.length ? bd.formulaSpec.terms : [{ label: ability + " (" + skill + ")", value: total, signed: true }];
+ const label = "Stabilize (" + (isDroid ? "Droid / Construct" : "Organic") + ")";
+ const rule = "DC " + dc + " " + ability + " (" + skill + ")";
+ const formulaSpec = typeof buildFormulaSpec === "function"
+ ? buildFormulaSpec({ label, rule, terms, total: totalDisplay + " — " + needLabel })
+ : { label, rule, terms, total: totalDisplay + " — " + needLabel };
+ return { kind: isDroid ? "droid" : "organic", skill, ability, dc, total, totalDisplay, needLabel, formulaSpec };
 }
 const _SAVE_MODAL_ABILITY_MAP = Object.freeze({
  strength: "Strength", str: "Strength",

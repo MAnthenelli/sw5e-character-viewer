@@ -407,6 +407,88 @@ function resolvePcCompanionGrants(profile, session) {
   return out;
 }
 
+function resolveCompanionLiveGrant(companion, ownerProfile = null, ownerSession = null) {
+  if (!companion || typeof companion !== "object" || !ownerProfile || ownerProfile.isStatblock) return null;
+  const grants = resolvePcCompanionGrants(ownerProfile, ownerSession);
+  if (!grants.length) return null;
+  return matchBuildCompanionGrant(companion, grants);
+}
+
+function applyLiveCompanionGrantTraits(companion, ownerProfile = null, ownerSession = null, baseTraits = [], baseSenses = undefined) {
+  const list = Array.isArray(baseTraits) ? baseTraits : [];
+  const baseTelepathy = Number(companion?.telepathyRange) > 0 ? Number(companion.telepathyRange) : 0;
+  const matchedGrant = resolveCompanionLiveGrant(companion, ownerProfile, ownerSession);
+  if (!matchedGrant) {
+    return {
+      grant: null,
+      traits: [...list],
+      senses: baseSenses,
+      effectiveTelepathyRange: baseTelepathy
+    };
+  }
+  const effectiveTelepathyRange = Math.max(baseTelepathy, Number(matchedGrant.telepathyRange) > 0 ? Number(matchedGrant.telepathyRange) : 0);
+  const liveMap = new Map();
+  if (matchedGrant.scalingNote) {
+    liveMap.set(_compNormName("Companion Bond"), {
+      name: "Companion Bond",
+      text: matchedGrant.scalingNote,
+      cadence: "unlimited",
+      effects: [{ type: "contextualNote", surface: "combat.special", title: "Companion Bond", text: matchedGrant.scalingNote }]
+    });
+  }
+  if (effectiveTelepathyRange > 0) {
+    liveMap.set(_compNormName("Telepathic Bond"), {
+      name: "Telepathic Bond",
+      text: `Communicates telepathically with its bonded character within ${effectiveTelepathyRange} feet.`,
+      cadence: "unlimited",
+      effects: [{ type: "sense", kind: "telepathy", range: effectiveTelepathyRange }]
+    });
+  }
+  for (const ct of (Array.isArray(matchedGrant.companionTraits) ? matchedGrant.companionTraits : [])) {
+    if (!ct || !ct.name) continue;
+    liveMap.set(_compNormName(ct.name), structuredClone(ct));
+  }
+  const consumed = new Set();
+  const nextTraits = [];
+  for (const tr of list) {
+    const key = tr && tr.name ? _compNormName(tr.name) : "";
+    if (key && liveMap.has(key)) {
+      if (!consumed.has(key)) {
+        nextTraits.push(structuredClone(liveMap.get(key)));
+        consumed.add(key);
+      }
+      continue;
+    }
+    nextTraits.push(tr);
+  }
+  for (const [key, liveTr] of liveMap.entries()) {
+    if (!consumed.has(key)) {
+      nextTraits.push(structuredClone(liveTr));
+      consumed.add(key);
+    }
+  }
+  let nextSenses = baseSenses;
+  if (effectiveTelepathyRange > 0) {
+    const srcSenses = (baseSenses && typeof baseSenses === "object") ? baseSenses : {};
+    const clonedSenses = { ...srcSenses, telepathy: effectiveTelepathyRange };
+    const rawStr = String(srcSenses.raw || "").trim();
+    if (/telepathy\s+\d+\s*ft\.?/i.test(rawStr)) {
+      clonedSenses.raw = rawStr.replace(/telepathy\s+\d+\s*ft\.?/i, `telepathy ${effectiveTelepathyRange} ft.`);
+    } else if (rawStr) {
+      clonedSenses.raw = `telepathy ${effectiveTelepathyRange} ft., ${rawStr}`;
+    } else {
+      clonedSenses.raw = `telepathy ${effectiveTelepathyRange} ft.`;
+    }
+    nextSenses = clonedSenses;
+  }
+  return {
+    grant: matchedGrant,
+    traits: nextTraits,
+    senses: nextSenses,
+    effectiveTelepathyRange
+  };
+}
+
 function buildCompanionTemplateFromGrant(grant, profile, session) {
   const rawKind = _compNormalizeKind(grant?.kind || "custom");
   const pcLevel = Math.max(1, Math.min(20, Number(profile?.level) || 1));
@@ -431,11 +513,14 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
       name: atkName,
       isMultiattack: false,
       cadence: "unlimited",
+      baseTemplateWeapon: true,
       text: `${atkKind === "ranged" ? "Ranged" : "Melee"} Weapon Attack: ${companionSigned(toHit)} to hit, ${distLabel}, one target. Hit: ${avg} (${formula}) ${dmgType} damage.${extraText ? " " + extraText : ""}`,
       attack: {
         kind: atkKind,
         ability,
         toHit,
+        baseDieCount: dieCount,
+        baseDieSize: dieSize,
         reach: atkKind === "melee" ? rangeOrReach : "",
         range: atkKind === "ranged" ? rangeOrReach : "",
         target: "one target",
@@ -514,12 +599,12 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
         {
           name: "Droid Systems & Maintenance Mode",
           cadence: "unlimited",
-          text: "Does not need to eat or drink, does not require a tech focus to cast tech powers, cannot use force powers (Force Insensitive), and spends 3 hours in maintenance mode during a long rest (disadvantage on Perception).",
+          text: "Does not need to eat or drink, does not require a tech focus to cast tech powers, cannot use force powers (Force Insensitive), and spends 3 hours in maintenance mode during a Long Rest (disadvantage on Perception).",
           effects: [
             {
               type: "biologyRule",
               kind: "droid",
-              note: "Does not need to eat or drink; requires no tech focus; 3-hour Maintenance Mode during long rests."
+              note: "Does not need to eat or drink; requires no tech focus; 3-hour Maintenance Mode during Long Rests."
             },
             {
               type: "castingRestriction",
@@ -530,8 +615,15 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
               type: "conditionalCheckMod",
               skills: ["Perception"],
               mode: "disadvantage",
-              condition: "while in 3-hour maintenance mode during a long rest",
+              condition: "while in 3-hour maintenance mode during a Long Rest",
               pillLabel: "Disadv Perception (maintenance)"
+            },
+            {
+              type: "contextualNote",
+              surface: "rests",
+              restKind: "long",
+              title: "Maintenance Mode",
+              text: "Spend 3 hours performing routine maintenance during a Long Rest (disadvantage on Wisdom (Perception) checks)."
             }
           ]
         }
@@ -576,12 +668,12 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
         {
           name: "Droid Systems & Tracker Interface",
           cadence: "unlimited",
-          text: "Valid target of the tracker droid interface tech power. Does not need to eat or drink, requires no tech focus, cannot wear or integrate armor, cannot use force powers (Force Insensitive), and uses 3-hour Maintenance Mode during long rests.",
+          text: "Valid target of the tracker droid interface tech power. Does not need to eat or drink, requires no tech focus, cannot wear or integrate armor, cannot use force powers (Force Insensitive), and uses 3-hour Maintenance Mode during Long Rests.",
           effects: [
             {
               type: "biologyRule",
               kind: "droid",
-              note: "Valid target of tracker droid interface; does not eat or drink; 3-hour Maintenance Mode during long rests."
+              note: "Valid target of tracker droid interface; does not eat or drink; 3-hour Maintenance Mode during Long Rests."
             },
             {
               type: "castingRestriction",
@@ -592,7 +684,7 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
               type: "conditionalCheckMod",
               skills: ["Perception"],
               mode: "disadvantage",
-              condition: "while in 3-hour maintenance mode during a long rest",
+              condition: "while in 3-hour maintenance mode during a Long Rest",
               pillLabel: "Disadv Perception (maintenance)"
             },
             {
@@ -600,6 +692,13 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
               surface: "defenses",
               title: "No Armor",
               text: "Cannot wear or integrate armor (AC 10 + Dexterity modifier)."
+            },
+            {
+              type: "contextualNote",
+              surface: "rests",
+              restKind: "long",
+              title: "Maintenance Mode",
+              text: "Spend 3 hours performing routine maintenance during a Long Rest (disadvantage on Wisdom (Perception) checks)."
             }
           ]
         }
@@ -878,6 +977,7 @@ function createCompanionRecord(statblock, opts = {}) {
     statModifiers: opts.statModifiers && typeof opts.statModifiers === "object" ? { ...opts.statModifiers } : {},
     forceUsed: Math.max(0, Number(opts.forceUsed) || 0),
     techUsed: Math.max(0, Number(opts.techUsed) || 0),
+    hitDiceSpent: Number.isFinite(Number(opts.hitDiceSpent)) ? Math.max(0, Math.trunc(Number(opts.hitDiceSpent))) : 0,
     concentration: String(opts.concentration || ""),
     notes: String(opts.notes || ""),
     portrait: normalizePortraitConfig(opts.portrait)
@@ -939,6 +1039,8 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     allEff,
     defEff,
     effectAcBonus,
+    bestAcFormulaVal,
+    bestAcFormulaLabel,
     baseAc,
     effectiveAcSource,
     acDelta,
@@ -960,7 +1062,31 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     progression: coreProgression,
     traitBudget: coreTraitBudget
   } = core;
-  const mergedTraitsForEff = Array.isArray(effSynSb?.traits) ? effSynSb.traits : [];
+  const baseMergedTraits = Array.isArray(effSynSb?.traits) ? effSynSb.traits : [];
+  const liveGrantOverlay = applyLiveCompanionGrantTraits(companion, profile, session, baseMergedTraits, sb.senses);
+  const mergedTraitsForEff = liveGrantOverlay.traits;
+  const liveEffSynSb = liveGrantOverlay.grant
+    ? { ...effSynSb, traits: mergedTraitsForEff }
+    : effSynSb;
+  const liveEffSynProfile = liveGrantOverlay.grant
+    ? { ...effSynProfile, statblock: liveEffSynSb }
+    : effSynProfile;
+  const liveAllEff = liveGrantOverlay.grant && typeof collectCharacterEffects === "function"
+    ? collectCharacterEffects(liveEffSynProfile, effSynSession)
+    : allEff;
+  const liveDefEff = liveGrantOverlay.grant && typeof resolveDefenseEffects === "function"
+    ? resolveDefenseEffects(liveEffSynProfile, effSynSession)
+    : defEff;
+  const liveEffectSenses = (() => {
+    const base = Array.isArray(effectSenses) ? effectSenses.map(s => ({ ...s })) : [];
+    const tele = liveGrantOverlay.effectiveTelepathyRange;
+    if (tele > 0) {
+      const idx = base.findIndex(s => s && String(s.kind || "").toLowerCase() === "telepathy");
+      if (idx >= 0) base[idx].range = Math.max(Number(base[idx].range) || 0, tele);
+      else base.push({ kind: "telepathy", range: tele });
+    }
+    return base;
+  })();
 
   let effectInitBonus = 0;
   const effectSaveBonus = {};
@@ -977,13 +1103,15 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   let effectDamageRanged = 0;
   const structuredPoolMap = new Map();
 
-  const initEff = resolveInitiativeEffects(effSynProfile, effSynSession);
+  const initEff = resolveInitiativeEffects(liveEffSynProfile, effSynSession);
   if (Number.isFinite(Number(initEff?.bonus))) effectInitBonus += Number(initEff.bonus);
+  if (initEff?.proficiency) effectInitBonus += effectivePb;
+  else if (initEff?.halfProficiency) effectInitBonus += Math.floor(effectivePb / 2);
   for (const ab of COMPANION_ABILITIES) {
-    const svEff = resolveSaveEffects(effSynProfile, effSynSession, ab);
+    const svEff = resolveSaveEffects(liveEffSynProfile, effSynSession, ab);
     effectSaveBonus[ab] = Number(svEff?.bonus) || 0;
   }
-  const cmbEff = resolveCombatEffects(effSynProfile, effSynSession);
+  const cmbEff = resolveCombatEffects(liveEffSynProfile, effSynSession);
   for (const am of (cmbEff?.attackDamageMods || [])) {
     if (!am) continue;
     const sc = String(am.scope || "all").toLowerCase();
@@ -993,7 +1121,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     else if (sc === "melee") { effectAttackMelee += atkB; effectDamageMelee += dmgB; }
     else if (sc === "ranged") { effectAttackRanged += atkB; effectDamageRanged += dmgB; }
   }
-  for (const ef of (Array.isArray(allEff) ? allEff : [])) {
+  for (const ef of (Array.isArray(liveAllEff) ? liveAllEff : [])) {
     if (!ef || !ef.type) continue;
     if (ef.type === "saveMod" && ef.mode === "halfProficiency" && !ef.condition) {
       hasHalfProfNonProfSaves = true;
@@ -1015,10 +1143,10 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
       }
     }
   }
-  const rEff = resolveResourceEffects(effSynProfile, effSynSession);
+  const rEff = resolveResourceEffects(liveEffSynProfile, effSynSession);
   for (const p of (rEff?.pools || [])) {
     if (!p || !p.id) continue;
-    const evalMax = evaluateResourceMax(p.max, effSynProfile, effectiveScoresMap, null, p.min);
+    const evalMax = evaluateResourceMax(p.max, liveEffSynProfile, effectiveScoresMap, null, p.min);
     if (Number.isFinite(evalMax) && evalMax > 0) structuredPoolMap.set(p.id, { ...p, max: evalMax });
   }
 
@@ -1206,7 +1334,17 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   const techRemaining = Math.max(0, techMax - techUsed);
   const concentration = canAct ? String(companion.concentration || "") : "";
 
-  const rawNote = String(companion.grantScalingNote || "").trim();
+  const rawSbAc = Number(sb.ac?.value) || 10;
+  const unadjBaseAc = acMode === "pcIntelligence"
+    ? effectiveScoresMap.Intelligence
+    : (acMode === "unarmored" ? (10 + Math.floor(((Number(effectiveScoresMap.Dexterity) || 10) - 10) / 2)) : rawSbAc);
+  const acFormulaSuperseded = Boolean(
+    acMode !== "pcIntelligence" &&
+    Number(bestAcFormulaVal) > unadjBaseAc &&
+    String(bestAcFormulaLabel || "").trim()
+  );
+
+  const rawNote = String(liveGrantOverlay?.grant?.rawScalingNote || companion.grantScalingNote || "").trim();
   const interpolatedScalingNote = (rawNote && isPc)
     ? interpolateRuleTokens(rawNote, profile, session)
     : rawNote;
@@ -1227,8 +1365,11 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     baseScores,
     effectiveScores: effectiveScoresMap,
     effectAbilityBonus,
-    defEff,
+    defEff: liveDefEff,
     baseAc,
+    bestAcFormulaVal: Number(bestAcFormulaVal) || 0,
+    bestAcFormulaLabel: String(bestAcFormulaLabel || ""),
+    acFormulaSuperseded,
     acDelta,
     effectAcBonus,
     manualAc,
@@ -1247,9 +1388,9 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     effectiveSpeedText,
     effectiveSize,
     handCapacity: typeof actorHandCapacity === "function"
-      ? actorHandCapacity(effSynProfile, effSynSession)
-      : (typeof resolveHandCapacity === "function" ? resolveHandCapacity(effSynProfile, effSynSession).capacity : 2),
-    effectSenses,
+      ? actorHandCapacity(liveEffSynProfile, effSynSession)
+      : (typeof resolveHandCapacity === "function" ? resolveHandCapacity(liveEffSynProfile, effSynSession).capacity : 2),
+    effectSenses: liveEffectSenses,
     traitBudget,
     selectedTraits: selectedTraitList,
     ignorePrerequisites: isPrerequisitesDisabled(profile, session),
@@ -1282,6 +1423,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     techUsed,
     techRemaining,
     concentration,
+    telepathyRange: liveGrantOverlay?.effectiveTelepathyRange || (Number(companion.telepathyRange) > 0 ? Number(companion.telepathyRange) : 0),
     interpolatedScalingNote
   };
 }
@@ -2486,7 +2628,13 @@ function _compAttachFromStatblock(sb, opts = {}) {
     bondRadius: opts.bondRadius || 0,
     telepathyRange: opts.telepathyRange || 0,
     hpPerPcLevel: opts.hpPerPcLevel || 0,
-    pcLevel
+    ...(opts.scaleAcWithPb !== undefined ? { scaleAcWithPb: opts.scaleAcWithPb } : {}),
+    ...(Array.isArray(opts.selectedTraits) ? { selectedTraits: opts.selectedTraits } : {}),
+    ...(opts.selectedTraitSnapshots && typeof opts.selectedTraitSnapshots === "object" ? { selectedTraitSnapshots: opts.selectedTraitSnapshots } : {}),
+    ...(opts.traitChoices && typeof opts.traitChoices === "object" ? { traitChoices: opts.traitChoices } : {}),
+    pcLevel,
+    ownerProfile: app.character.profile,
+    ownerSession: app.character.session
   });
   _activeCompanionId = rec.id;
   update("Attached companion: " + rec.name, s => {
@@ -2612,7 +2760,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
 
   const shortRest = () => {
     const run = () => {
-      mutate(comp.name + " took a short rest", c => {
+      mutate(comp.name + " took a Short Rest", c => {
         const owner = resolveOwner();
         if (typeof shortRestCompanion === "function") shortRestCompanion(c, owner.profile);
       });
@@ -2626,7 +2774,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
 
   const longRest = () => {
     const run = () => {
-      mutate(comp.name + " took a long rest", c => {
+      mutate(comp.name + " took a Long Rest", c => {
         const owner = resolveOwner();
         if (typeof longRestCompanion === "function") longRestCompanion(c, owner.profile, owner.session);
         else endConcentration(c, "", { reason: "rest" });
@@ -3229,7 +3377,15 @@ function _renderCompanionModal(renderOpts = {}) {
       readOnly: true,
       navKey: "statblock:" + normalizeName(comp.name),
       artwork: typeof resolveCompanionArtwork === "function" ? resolveCompanionArtwork(comp) : null,
-      afterRender: body => renderStatblockTraitsList(body, sb, syn.profile, syn.session)
+      afterRender: body => {
+        const infoSb = syn.profile?.statblock || sb;
+        renderStatblockTraitsList(
+          body,
+          typeof withResolvedRangeTierTraits === "function" ? withResolvedRangeTierTraits(infoSb, syn.profile, syn.session) : infoSb,
+          syn.profile,
+          syn.session
+        );
+      }
     });
   });
   appendText(nameLine, "span", _compKindDisplayLabel(comp.kind)).className = "compKindBadge";
@@ -3263,10 +3419,11 @@ function _renderCompanionModal(renderOpts = {}) {
       onSave: updatedSb => {
         update("Updated companion: " + updatedSb.name, s => {
           updateCompanionInSession(s, comp.id, c => {
+            const oldMax = _compCurrentMaxHp(c, app.character.profile, s) || 1;
             c.statblock = updatedSb;
             c.name = updatedSb.name || c.name;
-            const nextLive = computeCompanionLiveStats(c, app.character.profile, s);
-            if (nextLive && c.hp > nextLive.effectiveMaxHp) c.hp = nextLive.effectiveMaxHp;
+            const newMax = _compCurrentMaxHp(c, app.character.profile, s) || 1;
+            syncCompanionHpForMaxHpChange(c, oldMax, newMax);
           });
         });
         openCompanionsModal(_compOriginTrigger, { companionId: comp.id, preserveOrigin: true });
@@ -3427,9 +3584,10 @@ function _renderCompanionModal(renderOpts = {}) {
   syncPbBtn.addEventListener("click", () => {
     update(`Toggled Proficiency Bonus scaling for ${comp.name}`, s => {
       updateCompanionInSession(s, comp.id, c => {
+        const oldMax = _compCurrentMaxHp(c, app.character.profile, s) || 1;
         c.scaleWithPc = !c.scaleWithPc;
-        const nextL = computeCompanionLiveStats(c, app.character.profile, s);
-        if (nextL && c.hp > nextL.effectiveMaxHp) c.hp = nextL.effectiveMaxHp;
+        const newMax = _compCurrentMaxHp(c, app.character.profile, s) || 1;
+        syncCompanionHpForMaxHpChange(c, oldMax, newMax);
       });
     });
     _renderCompanionModal();
@@ -3495,15 +3653,20 @@ function _renderCompanionModal(renderOpts = {}) {
   });
 
   if (isHitDieMode) {
-    const curDie = Math.max(4, Math.min(12, Math.floor(Number(comp.hitDieSize) || 6)));
+    const baseDie = Math.max(4, Math.min(12, Math.floor(Number(comp.hitDieSize) || 6)));
+    const effDie = Math.max(4, Math.min(12, Math.floor(Number(live.hitDieSize) || baseDie)));
+    const isHitDieStepped = effDie !== baseDie;
     for (const dSize of [4, 6, 8, 10, 12]) {
       const dBtn = appendText(hpChips, "button", `d${dSize}`);
       dBtn.type = "button";
       dBtn.id = `compHitDieBtn_${dSize}`;
-      dBtn.className = "pickerChip compDieChip" + (curDie === dSize ? " is-selected" : "");
-      dBtn.setAttribute("aria-pressed", String(curDie === dSize));
+      const isEffSel = effDie === dSize;
+      dBtn.className = "pickerChip compDieChip" + (isEffSel ? " is-selected" : "");
+      dBtn.setAttribute("aria-pressed", String(isEffSel));
+      dBtn.dataset.baseDie = String(baseDie);
+      dBtn.dataset.effectiveDie = String(effDie);
       dBtn.addEventListener("click", () => {
-        if (curDie === dSize) return;
+        if (isEffSel || baseDie === dSize) return;
         update(`Set ${comp.name} Hit Die to d${dSize}`, s => {
           updateCompanionInSession(s, comp.id, c => {
             const oldMax = _compCurrentMaxHp(c, app.character.profile, s) || 1;
@@ -3515,9 +3678,14 @@ function _renderCompanionModal(renderOpts = {}) {
         _renderCompanionModal();
       });
     }
-    const hdBadge = appendText(hpChips, "span", `Hit Dice ${live.hitDiceNotation}`);
+    const hdLabel = isHitDieStepped
+      ? `Hit Dice ${live.hitDiceNotation} (base d${baseDie})`
+      : `Hit Dice ${live.hitDiceNotation}`;
+    const hdBadge = appendText(hpChips, "span", hdLabel);
     hdBadge.className = "compKindBadge compHitDieBadge";
     hdBadge.id = "compHitDieBadge";
+    hdBadge.dataset.baseDie = String(baseDie);
+    hdBadge.dataset.effectiveDie = String(effDie);
   } else {
     const hpScaleWrap = appendText(hpChips, "label", "");
     hpScaleWrap.className = "compHpScaleField";
@@ -3553,6 +3721,8 @@ function _renderCompanionModal(renderOpts = {}) {
   acChips.setAttribute("role", "group");
   acChips.setAttribute("aria-label", "Companion armor class mode");
   const curAcMode = (live.acMode === "pcIntelligence" || live.acMode === "unarmored") ? live.acMode : "statblock";
+  const activeAcSource = String(live.acSource || "").trim();
+  const acFormulaSuperseded = Boolean(live.acFormulaSuperseded && activeAcSource);
   for (const acOpt of [
     { key: "statblock", label: "Statblock AC" },
     { key: "unarmored", label: "Unarmored (10 + Dexterity)" },
@@ -3562,15 +3732,41 @@ function _renderCompanionModal(renderOpts = {}) {
     aBtn.type = "button";
     aBtn.id = "compAcModeBtn_" + acOpt.key;
     aBtn.dataset.acMode = acOpt.key;
-    const isAcSel = curAcMode === acOpt.key;
-    aBtn.className = "pickerChip" + (isAcSel ? " is-selected" : "");
-    aBtn.setAttribute("aria-pressed", String(isAcSel));
+    const isBaseMode = curAcMode === acOpt.key;
+    const isAcActive = !acFormulaSuperseded && isBaseMode;
+    aBtn.className = "pickerChip" + (isAcActive ? " is-selected" : "");
+    aBtn.setAttribute("aria-pressed", String(isAcActive));
     aBtn.addEventListener("click", () => {
-      if (isAcSel) return;
+      if (isBaseMode) return;
       update(`Set ${comp.name} AC mode to ${acOpt.label}`, s => {
         updateCompanionInSession(s, comp.id, c => { c.acMode = acOpt.key; });
       });
       _renderCompanionModal();
+    });
+  }
+  if (acFormulaSuperseded) {
+    const fBtn = appendText(acChips, "button", activeAcSource);
+    fBtn.type = "button";
+    fBtn.id = "compAcModeBtn_formula";
+    fBtn.dataset.acMode = "formula";
+    fBtn.dataset.acSource = activeAcSource;
+    fBtn.className = "pickerChip is-selected";
+    fBtn.setAttribute("aria-pressed", "true");
+    fBtn.addEventListener("click", ev => {
+      const matchedTrait = resolveCompanionSelectedTraits(comp).find(t => _compNormName(t?.name) === _compNormName(activeAcSource));
+      if (matchedTrait) {
+        openRuleElement({ kind: "companionTrait", name: matchedTrait.name }, { trigger: ev.currentTarget, profile, session });
+        return;
+      }
+      showMathPopover(
+        ev.currentTarget,
+        `${activeAcSource} (Active Armor Class)`,
+        [
+          ["Formula AC", String(live.bestAcFormulaVal)],
+          ["Effective AC", String(live.effectiveAc)]
+        ],
+        "Active Armor Class formula supersedes the selected base AC mode. Select Creator's Intelligence or remove the granting trait or armor to change."
+      );
     });
   }
 
@@ -3706,8 +3902,7 @@ function _renderCompanionModal(renderOpts = {}) {
         } else if (ef.type === "weaponRule" && ef.kind === "enhancedStrikes") {
           pushTag("Enhanced Strikes");
         } else if (ef.type === "rerollRule") {
-          const sc = String(ef.scope || "attack").toLowerCase();
-          pushTag(sc === "skill" ? "Skill Reroll" : (sc === "save" ? "Save Reroll" : "Attack Reroll"));
+          pushTag(formatCompanionRerollTagLabel(ef));
         } else if (ef.type === "zeroHpStopper") {
           pushTag("0 HP → 1 HP");
         } else if (ef.type === "defense" && ef.damageType) {
@@ -3800,7 +3995,20 @@ function _renderCompanionModal(renderOpts = {}) {
       if (item.text) {
         const cleanTxt = String(item.text).replace(/\*+/g, "").trim();
         const interpTxt = interpolateRuleTokens(cleanTxt, profile, session);
-        appendText(card, "p", interpTxt).className = "compTraitText";
+        const hasRangeTiers = Array.isArray(item.effects) && item.effects.some(e => Array.isArray(e?.rangeTiers) && e.rangeTiers.length > 0);
+        if (hasRangeTiers && typeof resolveLevelScalingRangeTier !== "function" && typeof loadLazyScript === "function" && !window._sw5eCompRangeTierSheetLoading) {
+          window._sw5eCompRangeTierSheetLoading = true;
+          loadLazyScript("application/statblock-sheet.js").then(() => {
+            window._sw5eCompRangeTierSheetLoading = false;
+            const m = document.getElementById("companionModal");
+            if (m && m.open) _renderCompanionModal();
+          }).catch(() => { window._sw5eCompRangeTierSheetLoading = false; });
+        }
+        const tierInfo = typeof resolveLevelScalingRangeTier === "function"
+          ? resolveLevelScalingRangeTier(item, { isCompanion: true, level: live.pcLevel }, comp)
+          : null;
+        const displayTxt = tierInfo?.distance ? `Current: ${tierInfo.distance} · ${interpTxt}` : interpTxt;
+        appendText(card, "p", displayTxt).className = "compTraitText";
       }
     }
   }
@@ -4389,6 +4597,27 @@ function openCompanionTraitPickerModal(compId, trigger = null, opts = {}) {
     if (!dlg.open) dlg.showModal();
     getElementById("compTraitPickerTitle")?.focus();
   });
+}
+
+function formatCompanionRerollTagLabel(ef) {
+  if (!ef || typeof ef !== "object") return "Reroll";
+  const custom = typeof ef.pillLabel === "string" ? ef.pillLabel.trim() : "";
+  if (custom) return custom;
+  const sc = String(ef.scope || "").trim().toLowerCase();
+  if (sc === "skill") return "Skill Reroll";
+  if (sc === "save") return "Save Reroll";
+  if (sc === "tool") return "Tool Reroll";
+  if (sc === "damage") return "Damage Reroll";
+  if (sc === "power") {
+    return String(ef.trigger || "").trim().toLowerCase() === "onheal"
+      ? "Healing Reroll"
+      : "Power Reroll";
+  }
+  if (sc === "check") return "Check Reroll";
+  if (sc === "initiative") return "Initiative Reroll";
+  if (sc === "d20") return "d20 Reroll";
+  if (sc === "attack") return "Attack Reroll";
+  return "Reroll";
 }
 
 function _openCompanionTraitPicker(compId, trigger = null, opts = {}) {

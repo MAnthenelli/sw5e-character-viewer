@@ -926,121 +926,29 @@ function _applyFeedbackNonModalPos(f, x, y) {
   f.style.setProperty("--feedback-nonmodal-right", "auto");
  }
 }
+let _fbClearancePending = false;
 function _syncFeedbackNonModalClearance(f) {
  if (!f || f.hidden || typeof window === "undefined" || typeof document === "undefined" || !document.body) {
   _clearFeedbackNonModalClearance(f);
   return 0;
  }
- const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
- if (vw <= 0 || vh <= 0) return 0;
- const cs = typeof getComputedStyle === "function" ? getComputedStyle(f) : null;
- if (cs && cs.display === "none") {
-  _clearFeedbackNonModalClearance(f);
-  return 0;
+ if (typeof _syncFeedbackNonModalClearanceImpl === "function") {
+  return _syncFeedbackNonModalClearanceImpl(f, _applyFeedbackNonModalPos, _clearFeedbackNonModalClearance);
  }
- const fbRect = typeof f.getBoundingClientRect === "function" ? f.getBoundingClientRect() : null;
- if (!fbRect || fbRect.width <= 0 || fbRect.height <= 0) {
-  _clearFeedbackNonModalClearance(f);
-  return 0;
- }
- const alreadyTopDock = Boolean(document.body.dataset && document.body.dataset.feedbackTopDock === "true");
- const bottomClear = Math.ceil(fbRect.height) + 28;
  if (document.body.dataset) document.body.dataset.feedbackNonmodal = "true";
  if (document.body.style && typeof document.body.style.setProperty === "function") {
-  document.body.style.setProperty("--feedback-nonmodal-bottom-clearance", bottomClear + "px");
+  document.body.style.setProperty("--feedback-nonmodal-bottom-clearance", "84px");
  }
- let topChromeBottom = 0;
- for (const nav of document.querySelectorAll('#sheetJumpNav, #stickyState[data-sticky-revealed="true"]')) {
-  const r = nav.getBoundingClientRect();
-  if (r.height > 0 && r.top >= -2 && r.top <= topChromeBottom + 8 && r.bottom > 0 && r.bottom < vh * 0.4) {
-   topChromeBottom = Math.max(topChromeBottom, r.bottom);
-  }
- }
- const safeTop = Math.max(8, Math.ceil(topChromeBottom) + 6);
- const safeBottom = vh - 10;
- const isDesktop = vw >= 900;
- const prefOpen = Boolean(document.body.classList && document.body.classList.contains("has-pref-drawer-open"));
- const rightEdge = isDesktop ? (prefOpen ? vw - Math.min(440, Math.floor(vw * 0.38)) - 16 : vw - 16) : Math.floor((vw + fbRect.width) / 2);
- const defaultX = Math.max(8, Math.round(rightEdge - fbRect.width));
- const defaultY = Math.max(8, Math.round(vh - 14 - fbRect.height));
- const obstacles = [];
- const sel = 'button, input, select, textarea, a[href], [role="button"], .mobileNav, #stickyState[data-sticky-revealed="true"], #sheetMenuPanel:not([hidden]), .mathPopover:not([hidden]), #gmDefeatedTray:not([hidden])';
- for (const el of document.querySelectorAll(sel)) {
-  if (f.contains(el)) continue;
-  const closedDlg = typeof el.closest === "function" ? el.closest("dialog:not([open])") : null;
-  if (closedDlg) continue;
-  const r = el.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
-  if (typeof getComputedStyle === "function" && getComputedStyle(el).visibility === "hidden") continue;
-  obstacles.push({ top: r.top - 2, bottom: r.bottom + 2, left: r.left - 2, right: r.right + 2 });
- }
- const overlapArea = (x, y) => {
-  const r = x + fbRect.width, b = y + fbRect.height;
-  let total = 0;
-  for (const o of obstacles) {
-   const dx = Math.min(r, o.right) - Math.max(x, o.left);
-   const dy = Math.min(b, o.bottom) - Math.max(y, o.top);
-   if (dx > 0 && dy > 0) total += dx * dy;
-  }
-  return total;
- };
- const clearTopDock = () => {
-  if (document.body.dataset) delete document.body.dataset.feedbackTopDock;
-  if (document.body.style && typeof document.body.style.removeProperty === "function") {
-   document.body.style.removeProperty("--feedback-nonmodal-top-clearance");
-  }
- };
- if (overlapArea(defaultX, defaultY) === 0 && (!alreadyTopDock || (window.scrollY || 0) > 8)) {
-  clearTopDock();
-  if (f.dataset) delete f.dataset.feedbackPlacement;
-  if (f.style && typeof f.style.removeProperty === "function") {
-   f.style.removeProperty("--feedback-nonmodal-top");
-   f.style.removeProperty("--feedback-nonmodal-bottom");
-   f.style.removeProperty("--feedback-nonmodal-left");
-   f.style.removeProperty("--feedback-nonmodal-right");
-  }
-  return 0;
- }
- if (alreadyTopDock && (window.scrollY || 0) <= 8 && overlapArea(defaultX, safeTop) === 0) {
-  _applyFeedbackNonModalPos(f, defaultX, safeTop);
-  return safeTop;
- }
- const xSet = new Set([defaultX]);
- if (isDesktop) { xSet.add(16); }
- else if (fbRect.width < vw - 40) { xSet.add(8); xSet.add(Math.max(8, Math.round(vw - fbRect.width - 8))); }
- const xList = [...xSet].filter(x => x >= 4 && x + fbRect.width <= vw - 4);
- const ySet = new Set([defaultY, safeTop]);
- for (const o of obstacles) {
-  ySet.add(Math.floor(o.top - 4 - fbRect.height));
-  ySet.add(Math.ceil(o.bottom + 4));
- }
- const yList = [...ySet].filter(y => y >= safeTop && y + fbRect.height <= safeBottom).sort((a, b) => Math.abs(a - defaultY) - Math.abs(b - defaultY));
- let best = { x: defaultX, y: defaultY, area: Infinity };
- for (const y of yList) {
-  for (const x of xList) {
-   const area = overlapArea(x, y);
-   if (area === 0) {
-    if (!alreadyTopDock || y >= safeTop + fbRect.height + 16 || (window.scrollY || 0) > 8) {
-     clearTopDock();
-     _applyFeedbackNonModalPos(f, x, y);
-     return y;
-    }
+ if (!_fbClearancePending && typeof ensurePlaySurfaceLoaded === "function") {
+  _fbClearancePending = true;
+  ensurePlaySurfaceLoaded().then(() => {
+   _fbClearancePending = false;
+   if (!f.hidden && typeof _syncFeedbackNonModalClearanceImpl === "function") {
+    _syncFeedbackNonModalClearance(f);
    }
-   if (area < best.area) best = { x, y, area };
-  }
+  }).catch(() => { _fbClearancePending = false; });
  }
- if ((window.scrollY || 0) <= 8) {
-  const topClear = Math.ceil(topChromeBottom) + Math.ceil(fbRect.height) + 14;
-  if (document.body.dataset) document.body.dataset.feedbackTopDock = "true";
-  if (document.body.style && typeof document.body.style.setProperty === "function") {
-   document.body.style.setProperty("--feedback-nonmodal-top-clearance", topClear + "px");
-  }
-  _applyFeedbackNonModalPos(f, defaultX, safeTop);
-  return safeTop;
- }
- clearTopDock();
- _applyFeedbackNonModalPos(f, best.x, best.y);
- return best.y;
+ return 0;
 }
 function _demoteFeedbackTopLayer(f, keepNonModal) {
  if (_fbRafId && typeof cancelAnimationFrame === "function") {
@@ -2305,58 +2213,18 @@ function _restoreShowcasePriorAppearance() {
  }
  applyThemeAttributes();
 }
-let _gmDemoReturnContext = null;
 function launchGmDemoEncounter(demoId = "petranaki-arena", opts = {}) {
- const seq = ++_showcaseDemoLaunchSeq;
- const launchedFrom = String(opts && opts.launchedFrom ? opts.launchedFrom : "gm-empty");
- const reentrySnapshot = _showcaseReentryState.active
-  ? {
-     active: true,
-     returnMode: _showcaseReentryState.returnMode === "gm" ? "gm" : "player",
-     origCharacter: _showcaseReentryState.origCharacter || null,
-     triggerEl: _showcaseReentryState.triggerEl || null
-    }
-  : null;
- const returnMode = reentrySnapshot
-  ? reentrySnapshot.returnMode
-  : ((launchedFrom === "showcase" || _appMode === "player") ? "player" : "gm");
- _gmDemoReturnContext = { returnMode, reentrySnapshot, triggerEl: (opts && opts.triggerEl) || null };
- _captureShowcasePriorAppearanceOnce();
- if (isShowcaseDemoMounted()) {
-  exitShowcaseDemo();
-  _syncShowcaseDemoBar();
+ if (typeof launchGmDemoEncounterImpl === "function") {
+  return launchGmDemoEncounterImpl(demoId, opts);
  }
- return ensureGmWorkspaceLoaded()
-  .then(() => typeof ensureGmDemoEncounterModuleLoaded === "function" ? ensureGmDemoEncounterModuleLoaded() : Promise.resolve())
-  .then(() => {
-   if (seq !== _showcaseDemoLaunchSeq) return { ok: false, reason: "Superseded" };
-   if (typeof buildGmDemoEncounter !== "function" || typeof enterGmDemoEncounter !== "function") {
-    return { ok: false, reason: "GM Demo Encounter module unavailable" };
-   }
-   const encounter = buildGmDemoEncounter(demoId);
-   if (!encounter) return { ok: false, reason: "Unknown demo encounter" };
-   const descriptor = typeof getGmDemoEncounterDescriptor === "function"
-    ? getGmDemoEncounterDescriptor(demoId)
-    : (typeof resolveShowcaseEncounterSpec === "function" ? resolveShowcaseEncounterSpec(demoId) : null);
-   enterGmDemoEncounter(encounter, { demoId, launchedFrom });
-   _applyGmDemoThemePairing(descriptor && descriptor.themePairing ? descriptor.themePairing : null);
-   if (_appMode !== "gm") {
-    return Promise.resolve(setAppMode("gm")).then(() => ({ ok: true, encounterId: encounter.id, demoId }));
-   }
-   if (typeof mountGmWorkspace === "function") mountGmWorkspace(getElementById("gmWorkspace"));
-   else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-   applyThemeAttributes();
-   _syncTopFeedbackUndoAndAudit(app.character);
-   return { ok: true, encounterId: encounter.id, demoId };
-  })
-  .catch(() => {
-   if (seq === _showcaseDemoLaunchSeq) {
-    _gmDemoReturnContext = null;
-    notice = "Unable to load GM demo encounter offline.";
-    render();
-   }
-   return { ok: false, reason: "Load failed" };
-  });
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() =>
+   typeof launchGmDemoEncounterImpl === "function"
+    ? launchGmDemoEncounterImpl(demoId, opts)
+    : { ok: false, reason: "Play surface unavailable" }
+  );
+ }
+ return Promise.resolve({ ok: false, reason: "Play surface unavailable" });
 }
 function resetActiveGmDemoEncounter() {
  if (typeof isGmDemoActive !== "function" || !isGmDemoActive()) return { ok: false, reason: "Not in GM demo" };
@@ -2378,62 +2246,17 @@ function resetActiveGmDemoEncounter() {
  return { ok: true, encounterId: fresh.id, demoId };
 }
 function exitActiveGmDemoEncounter(opts = {}) {
- const returnToShowcase = Boolean(opts && opts.returnToShowcase);
- const retCtx = _gmDemoReturnContext;
- _gmDemoReturnContext = null;
- _closeShowcaseDialogs();
- if (app.mountedActorTarget && app.mountedActorTarget.isDemoEphemeral) {
-  restorePlayerSheetAfterGmBridge({ ephemeral: true, mountedActorTarget: app.mountedActorTarget });
+ if (typeof exitActiveGmDemoEncounterImpl === "function") {
+  return exitActiveGmDemoEncounterImpl(opts);
  }
- clearGmReturnBreadcrumb();
- const exited = typeof exitGmDemoEncounter === "function" ? exitGmDemoEncounter() : { exited: false };
- _restoreShowcasePriorAppearance();
- const gmHost = getElementById("gmWorkspace");
- if (returnToShowcase) {
-  if (retCtx && retCtx.reentrySnapshot) {
-   _showcaseReentryState.active = true;
-   _showcaseReentryState.returnMode = retCtx.reentrySnapshot.returnMode;
-   _showcaseReentryState.origCharacter = retCtx.reentrySnapshot.origCharacter;
-   _showcaseReentryState.triggerEl = retCtx.reentrySnapshot.triggerEl;
-  } else if (retCtx && retCtx.returnMode === "gm") {
-   _showcaseReentryState.active = true;
-   _showcaseReentryState.returnMode = "gm";
-   _showcaseReentryState.origCharacter = app.character || null;
-   _showcaseReentryState.triggerEl = retCtx.triggerEl || null;
-  }
-  _appMode = "player";
-  _syncModeSwitcherButtons();
-  if (gmHost) gmHost.hidden = true;
-  _emptyShowcaseState.returningExpanded = true;
-  renderEmptyShowcaseGalleryView();
-  render();
-  const encTab = getElementById("emptyShowcaseTabEncounters");
-  if (_emptyShowcaseState.galleryTabs && typeof _emptyShowcaseState.galleryTabs.activate === "function" && encTab) {
-   _emptyShowcaseState.galleryTabs.activate("emptyShowcaseTabEncounters");
-  }
-  if (encTab && typeof encTab.focus === "function") {
-   try { encTab.focus({ preventScroll: true }); } catch {}
-  }
-  return Object.assign({ ok: true, returnedToShowcase: true }, exited);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() =>
+   typeof exitActiveGmDemoEncounterImpl === "function"
+    ? exitActiveGmDemoEncounterImpl(opts)
+    : { ok: false, returnedToShowcase: false }
+  );
  }
- _showcaseReentryState.active = false;
- _showcaseReentryState.returnMode = "player";
- _showcaseReentryState.origCharacter = null;
- _showcaseReentryState.triggerEl = null;
- _syncShowcaseReentryBar();
- const targetMode = retCtx ? retCtx.returnMode : _appMode;
- _appMode = targetMode;
- _syncModeSwitcherButtons();
- if (targetMode === "gm") {
-  if (gmHost) gmHost.hidden = false;
-  if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-  applyThemeAttributes();
-  _syncTopFeedbackUndoAndAudit(app.character);
- } else {
-  if (gmHost) gmHost.hidden = true;
-  render();
- }
- return Object.assign({ ok: true, returnedToShowcase: false }, exited);
+ return { ok: false, returnedToShowcase: false };
 }
 function _closeShowcaseDialogs() {
  if (typeof document === "undefined") return;
@@ -2594,60 +2417,17 @@ function _exitShowcaseReentryAndRestore(opts = {}) {
  return true;
 }
 function openShowcaseDemosFromMenu(triggerEl = null) {
- closeAllTopBarMenus();
- const trig = triggerEl || getElementById("sheetMenuBtn");
- const gallery = getElementById("emptyShowcaseGallery");
- // Case B2: Currently inside a GM Demo Encounter -> exit GM demo back to the gallery.
- if (typeof isGmDemoActive === "function" && isGmDemoActive()) {
-  exitActiveGmDemoEncounter({ returnToShowcase: true });
-  return;
+ if (typeof openShowcaseDemosFromMenuImpl === "function") {
+  return openShowcaseDemosFromMenuImpl(triggerEl);
  }
- // Case B: Currently inside a showcase demo -> exit demo back to the gallery (preserving any re-entry origin).
- if (isShowcaseDemoMounted()) {
-  _emptyShowcaseState.returningExpanded = true;
-  _exitShowcaseDemoAndRestore({ render: false, clearReentry: false });
-  if (gallery) gallery.hidden = false;
-  renderEmptyShowcaseGalleryView();
-  render();
-  const focusTarget = getElementById("emptyShowcaseTabHeroes") || gallery;
-  if (focusTarget) {
-   try { focusTarget.focus({ preventScroll: false }); } catch {}
-  }
-  return;
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => {
+   if (typeof openShowcaseDemosFromMenuImpl === "function") {
+    return openShowcaseDemosFromMenuImpl(triggerEl);
+   }
+  });
  }
- // Case C: Active real sheet or GM mode -> open gallery in-memory with zero storage writes.
- if (app.character || _appMode === "gm") {
-  if (!_showcaseReentryState.active) {
-   _showcaseReentryState.active = true;
-   _showcaseReentryState.returnMode = _appMode;
-   _showcaseReentryState.origCharacter = app.character || null;
-   _showcaseReentryState.triggerEl = trig;
-  }
-  if (_appMode === "gm") _appMode = "player";
-  _emptyShowcaseState.returningExpanded = true;
-  if (gallery) gallery.hidden = false;
-  renderEmptyShowcaseGalleryView();
-  render();
-  const focusTarget = getElementById("showcaseReentryReturnBtn") || getElementById("emptyShowcaseTabHeroes") || gallery;
-  if (focusTarget) {
-   try { focusTarget.focus({ preventScroll: false }); } catch {}
-  }
-  return;
- }
- // Case A: Already on empty state -> ensure gallery is expanded and scrolled into view.
- _emptyShowcaseState.returningExpanded = true;
- if (gallery) gallery.hidden = false;
- const toggleBtn = getElementById("emptyShowcaseToggleBtn");
- if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "true");
- renderEmptyShowcaseGalleryView();
- render();
- if (gallery && typeof gallery.scrollIntoView === "function") {
-  try { gallery.scrollIntoView({ behavior: "auto", block: "nearest" }); } catch {}
- }
- const focusTarget = getElementById("emptyShowcaseTabHeroes") || gallery;
- if (focusTarget) {
-  try { focusTarget.focus({ preventScroll: true }); } catch {}
- }
+ return undefined;
 }
 function _buildShowcaseCompanionOwner() {
  return {
@@ -3026,11 +2806,8 @@ function renderEmptySheetPreview() {
     openCastChooser(filterKey, triggerEl, "", { actorAdapter: castAdapter });
    },
    onAfterRender(handle) {
-    if (handle && handle.slots && handle.slots.formTitle) {
-     const approach = inst.session.approach || inst.profile.className || "";
-     handle.slots.formTitle.textContent = approach
-      ? (inst.profile.name + " · " + approach)
-      : inst.profile.name;
+    if (handle?.slots?.formTitle) {
+     handle.slots.formTitle.textContent = [inst.profile.name, formatCharacterIdentityHeading(inst.profile, inst.session)].filter(Boolean).join(" · ");
     }
     _bindShowcasePortraitFallback(handle, inst);
    }
@@ -3421,8 +3198,6 @@ function _renderInner(scope = null) {
  getElementById("emptySheet").hidden = _isGmMode || (!_reentryOpen && Boolean(character));
  _syncSheetJumpNav(_reentryOpen ? null : character, _isGmMode);
  _renderTopBrand(_reentryOpen ? null : character);
- const _mcList = character ? characterClasses(character.profile, character.session) : [];
- const _clsDisp = character ? formatClassSummary(character.profile, character.session) : (character?.profile.className || "");
  getElementById("characterSubtitle").textContent = character
   ? (character.profile.isStatblock && character.profile.statblock
    ? (() => {
@@ -3436,9 +3211,7 @@ function _renderInner(scope = null) {
       sb.source
      ].filter(Boolean).join(" · ");
     })()
-   : (_mcList.length > 1
-    ? ([[character.profile.level ? "Level " + character.profile.level : "", character.profile.species || ""].filter(Boolean).join(" "), _clsDisp].filter(Boolean).join(" · "))
-    : ([character.profile.level ? "Level " + character.profile.level : "", character.profile.species || "", character.profile.className || ""].filter(Boolean).join(" "))))
+   : formatCharacterIdentityHeading(character.profile, character.session))
   : "";
  _syncFeedbackToast(notice);
  const hasChar = Boolean(app.character) && !_reentryOpen;
@@ -3812,87 +3585,17 @@ function openAndFocusBinderTab(tabKey = null, opts = {}) {
  };
 }
 function jumpToSheetRuleElement(target = null, opts = {}) {
- if (!target || typeof app === "undefined" || !app?.character || app.character.profile?.isStatblock) {
-  return { jumped: false, surface: "", tabKey: "", highlighted: false };
+ if (typeof jumpToSheetRuleElementImpl === "function") {
+  return jumpToSheetRuleElementImpl(target, opts);
  }
- if (typeof document !== "undefined" && document.body?.dataset?.appMode === "gm") {
-  return { jumped: false, surface: "", tabKey: "", highlighted: false };
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() =>
+   typeof jumpToSheetRuleElementImpl === "function"
+    ? jumpToSheetRuleElementImpl(target, opts)
+    : { jumped: false, surface: "", tabKey: "", highlighted: false }
+  );
  }
- const emptySheetEl = getElementById("emptySheet");
- if (emptySheetEl && !emptySheetEl.hidden) {
-  return { jumped: false, surface: "", tabKey: "", highlighted: false };
- }
- const compDlg = getElementById("companionModal");
- if (compDlg && compDlg.open) {
-  return { jumped: false, surface: "", tabKey: "", highlighted: false };
- }
- const surface = String(target.surface || "binder").trim();
- const name = String(target.name || "").trim();
- const tabKey = String(target.tabKey || "").trim();
- const itemId = String(target.itemId || "").trim();
- const scrollBehavior = opts.scrollBehavior || (prefersReducedMotionActive() ? "auto" : "smooth");
- const focusAndHighlight = (row) => {
-  if (!row) return false;
-  if (typeof row.scrollIntoView === "function" && opts.scroll !== false) {
-   row.scrollIntoView({ behavior: scrollBehavior, block: "center" });
-  }
-  _applyJumpRowHighlight(row, Number(opts.highlightDurationMs) || 1800);
-  const focusEl = row.querySelector?.(".rowTrigger, button") || row;
-  if (focusEl && typeof focusEl.focus === "function") {
-   try { focusEl.focus({ preventScroll: true }); } catch { /* ignore */ }
-  }
-  return true;
- };
- if (surface === "actions") {
-  const actionsTab = getElementById("actionsTab");
-  const actionsPane = getElementById("actionsPane");
-  if (actionsTab && actionsPane && actionsPane.hidden) {
-   actionsTab.click();
-  }
-  const actionRow = _findRowByRuleName(actionsPane, name);
-  if (actionRow) {
-   return { jumped: true, surface: "actions", tabKey: "", highlighted: focusAndHighlight(actionRow) };
-  }
-  if (!tabKey) {
-   const econ = getElementById("action-economy") || actionsPane;
-   if (econ && typeof econ.scrollIntoView === "function" && opts.scroll !== false) {
-    econ.scrollIntoView({ behavior: scrollBehavior, block: "start" });
-   }
-   return { jumped: Boolean(econ), surface: "actions", tabKey: "", highlighted: false };
-  }
- }
- if (surface === "status") {
-  const statusHost = getElementById("activeStatus");
-  const statusRow = _findRowByRuleName(statusHost, name);
-  if (statusRow) {
-   return { jumped: true, surface: "status", tabKey: "", highlighted: focusAndHighlight(statusRow) };
-  }
-  const defenseHost = getElementById("defense");
-  if (defenseHost && name) {
-   const want = _normalizeJumpMatchTitle(name);
-   const pill = [...defenseHost.querySelectorAll("button")].find(btn => _normalizeJumpMatchTitle(btn.textContent).includes(want));
-   if (pill) {
-    return { jumped: true, surface: "status", tabKey: "", highlighted: focusAndHighlight(pill) };
-   }
-  }
-  const dash = getElementById("dashboard");
-  if (dash && typeof dash.scrollIntoView === "function" && opts.scroll !== false) {
-   dash.scrollIntoView({ behavior: scrollBehavior, block: "start" });
-  }
-  return { jumped: Boolean(dash), surface: "status", tabKey: "", highlighted: false };
- }
- const binderRes = openAndFocusBinderTab(tabKey || "class", {
-  highlightName: name,
-  highlightItemId: itemId,
-  focusTarget: true,
-  scrollBehavior
- });
- return {
-  jumped: Boolean(binderRes.opened),
-  surface: "binder",
-  tabKey: binderRes.tabKey || tabKey,
-  highlighted: Boolean(binderRes.highlighted)
- };
+ return { jumped: false, surface: "", tabKey: "", highlighted: false };
 }
 function setBinderOpen(open, opts = {}) {
  const details = getElementById("binderDetails");

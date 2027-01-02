@@ -840,8 +840,9 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   });
   confirm.textContent = spec.verb + " " + item.name;
   if (options?.fromUseAnObject) {
-    const uoSlot = options.turnSlot || (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action"));
-    const uoLabel = uoSlot === "bonus" ? "Bonus Action" : (uoSlot === "reaction" ? "Reaction" : "Action");
+    const rawUoSlot = options.turnSlot !== undefined ? options.turnSlot : (spec.combat ?? null);
+    const uoSlot = rawUoSlot === "bonus" ? "bonus" : (rawUoSlot === "reaction" ? "reaction" : (rawUoSlot === "action" ? "action" : "free"));
+    const uoLabel = uoSlot === "bonus" ? "Bonus Action" : (uoSlot === "reaction" ? "Reaction" : (uoSlot === "action" ? "Action" : (spec.explosive?.armingNote || "Out of combat")));
     const uoCue = appendText(body, "p", "Use an Object · " + uoLabel);
     uoCue.className = "muted";
     uoCue.dataset.consumableUseObjectCue = uoSlot;
@@ -1311,6 +1312,14 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     }
   }
 
+  let syncUI = null;
+  let syncingDieChange = false;
+  const handleDieFieldChange = () => {
+    if (syncingDieChange || !syncUI) return;
+    syncingDieChange = true;
+    try { syncUI({ skipPreview: true }); } finally { syncingDieChange = false; }
+  };
+
   // Raw Hit Die roll input (blank by default, automatic CON mod + min 1 HP + live preview)
   let dieFieldWrap = null;
   let dieField = null;
@@ -1327,7 +1336,8 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       minFloor: 1,
       unit: "HP",
       label: "Hit Die roll (" + hitDiceCount + "d" + hitDieSides + ")",
-      impactPreview: (raw, total) => targetVal === "self" ? (total ? ("HP " + session.hp + " → " + Math.min(cMaxHP, session.hp + total) + " / " + cMaxHP) : ("Current HP " + session.hp + "/" + cMaxHP)) : "Applied to selected target"
+      impactPreview: (raw, total) => targetVal === "self" ? (total ? ("HP " + session.hp + " → " + Math.min(cMaxHP, session.hp + total) + " / " + cMaxHP) : ("Current HP " + session.hp + "/" + cMaxHP)) : "Applied to selected target",
+      onChange: handleDieFieldChange
     });
     allyHint = appendText(body, "p", "The target rolls " + (hitDiceCount === 1 ? "1 of their Hit Dice" : hitDiceCount + " of their Hit Dice") +
       " + their Constitution modifier (minimum 1 HP).");
@@ -1353,7 +1363,8 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       minFloor: 1,
       unit: "HP",
       label: "Tend wounds roll (1d6)",
-      impactPreview: (raw, total) => targetVal === "self" ? (total ? ("HP " + session.hp + " → " + Math.min(cMaxHP, session.hp + total) + " / " + cMaxHP) : ("Current HP " + session.hp + "/" + cMaxHP)) : "Applied to selected target"
+      impactPreview: (raw, total) => targetVal === "self" ? (total ? ("HP " + session.hp + " → " + Math.min(cMaxHP, session.hp + total) + " / " + cMaxHP) : ("Current HP " + session.hp + "/" + cMaxHP)) : "Applied to selected target",
+      onChange: handleDieFieldChange
     });
     tendAllyHint = appendText(body, "p", "The target regains 1d6 + 4 + their maximum number of Hit Dice HP (once per Short or Long Rest per target).");
     tendAllyHint.className = "muted";
@@ -1382,61 +1393,68 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     syncDeductChip();
   });
 
-  const syncUI = () => {
-    const isSelf = targetVal === "self";
-    const isEncCombatant = targetVal.startsWith("combatant:");
-    const selectedTargetOpt = targetOptions.find(o => o.value === targetVal) || null;
-    const targetIsDroid = isSelf ? droidSelf : Boolean(selectedTargetOpt?.isDroid);
-    const applyDirectHealing = isSelf || isEncCombatant;
-    if (spec.creatureRestriction === "living" && targetIsDroid && applyDirectHealing) {
-      warningBox.textContent = "SW5e rule: " + item.name + " only works on beasts or humanoids (not droids or constructs). Switch target to Another creature or use a Repair kit.";
-      warningBox.hidden = false;
-    } else if (spec.creatureRestriction === "droid" && !targetIsDroid && applyDirectHealing) {
-      warningBox.textContent = "SW5e rule: " + item.name + " only works on droids or constructs. Switch target to Another creature or use a Medpac.";
-      warningBox.hidden = false;
-    } else {
-      warningBox.hidden = true;
-    }
-
-    if (dieFieldWrap && dieField) {
-      if (typeof dieField.syncPreview === "function") dieField.syncPreview();
-      dieFieldWrap.hidden = !applyDirectHealing;
-      dieField.input.required = applyDirectHealing;
-      if (allyHint) allyHint.hidden = applyDirectHealing;
-      if (applyDirectHealing) {
-        const total = dieField.getTotal();
-        confirm.disabled = !Number.isFinite(total);
-        confirm.textContent = Number.isFinite(total)
-          ? spec.verb + " " + item.name + " (+" + total + " HP)"
-          : spec.verb + " " + item.name;
+  syncUI = (opts) => {
+    const skipPreview = Boolean(opts && opts.skipPreview);
+    const prevSyncing = syncingDieChange;
+    syncingDieChange = true;
+    try {
+      const isSelf = targetVal === "self";
+      const isEncCombatant = targetVal.startsWith("combatant:");
+      const selectedTargetOpt = targetOptions.find(o => o.value === targetVal) || null;
+      const targetIsDroid = isSelf ? droidSelf : Boolean(selectedTargetOpt?.isDroid);
+      const applyDirectHealing = isSelf || isEncCombatant;
+      if (spec.creatureRestriction === "living" && targetIsDroid && applyDirectHealing) {
+        warningBox.textContent = "SW5e rule: " + item.name + " only works on beasts or humanoids (not droids or constructs). Switch target to Another creature or use a Repair kit.";
+        warningBox.hidden = false;
+      } else if (spec.creatureRestriction === "droid" && !targetIsDroid && applyDirectHealing) {
+        warningBox.textContent = "SW5e rule: " + item.name + " only works on droids or constructs. Switch target to Another creature or use a Medpac.";
+        warningBox.hidden = false;
       } else {
-        confirm.disabled = false;
-        confirm.textContent = spec.verb + " " + item.name;
+        warningBox.hidden = true;
       }
-    }
 
-    if (tendFieldWrap && tendDieField) {
-      if (typeof tendDieField.syncPreview === "function") tendDieField.syncPreview();
-      const showSelfTend = traumakitMode === "tend" && applyDirectHealing;
-      const showAllyTend = traumakitMode === "tend" && !applyDirectHealing;
-      tendFieldWrap.hidden = !showSelfTend;
-      tendDieField.input.required = showSelfTend;
-      if (tendAllyHint) tendAllyHint.hidden = !showAllyTend;
-      if (showSelfTend) {
-        const total = tendDieField.getTotal();
-        confirm.disabled = !Number.isFinite(total);
-        confirm.textContent = Number.isFinite(total)
-          ? spec.verb + " " + item.name + " (+" + total + " HP)"
-          : spec.verb + " " + item.name;
-      } else {
-        confirm.disabled = false;
-        confirm.textContent = spec.verb + " " + item.name;
+      if (dieFieldWrap && dieField) {
+        if (!skipPreview && typeof dieField.syncPreview === "function") dieField.syncPreview();
+        dieFieldWrap.hidden = !applyDirectHealing;
+        dieField.input.required = applyDirectHealing;
+        if (allyHint) allyHint.hidden = applyDirectHealing;
+        if (applyDirectHealing) {
+          const total = dieField.getTotal();
+          confirm.disabled = !Number.isFinite(total);
+          confirm.textContent = Number.isFinite(total)
+            ? spec.verb + " " + item.name + " (+" + total + " HP)"
+            : spec.verb + " " + item.name;
+        } else {
+          confirm.disabled = false;
+          confirm.textContent = spec.verb + " " + item.name;
+        }
       }
+
+      if (tendFieldWrap && tendDieField) {
+        if (!skipPreview && typeof tendDieField.syncPreview === "function") tendDieField.syncPreview();
+        const showSelfTend = traumakitMode === "tend" && applyDirectHealing;
+        const showAllyTend = traumakitMode === "tend" && !applyDirectHealing;
+        tendFieldWrap.hidden = !showSelfTend;
+        tendDieField.input.required = showSelfTend;
+        if (tendAllyHint) tendAllyHint.hidden = !showAllyTend;
+        if (showSelfTend) {
+          const total = tendDieField.getTotal();
+          confirm.disabled = !Number.isFinite(total);
+          confirm.textContent = Number.isFinite(total)
+            ? spec.verb + " " + item.name + " (+" + total + " HP)"
+            : spec.verb + " " + item.name;
+        } else {
+          confirm.disabled = false;
+          confirm.textContent = spec.verb + " " + item.name;
+        }
+      }
+      if (!dieFieldWrap && !tendFieldWrap) {
+        confirm.disabled = false;
+      }
+      syncConsumableTurnGateUI();
+    } finally {
+      syncingDieChange = prevSyncing;
     }
-    if (!dieFieldWrap && !tendFieldWrap) {
-      confirm.disabled = false;
-    }
-    syncConsumableTurnGateUI();
   };
 
   for (const opt of targetOptions) {
@@ -1452,15 +1470,6 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       if (targetVal === "self" && dieField) dieField.input.focus();
       if (targetVal === "self" && traumakitMode === "tend" && tendDieField) tendDieField.input.focus();
     });
-  }
-
-  if (dieField) {
-    dieField.input.addEventListener("input", syncUI);
-    dieField.rollBtn.addEventListener("click", syncUI);
-  }
-  if (tendDieField) {
-    tendDieField.input.addEventListener("input", syncUI);
-    tendDieField.rollBtn.addEventListener("click", syncUI);
   }
 
   // Verbatim rules excerpt
@@ -1783,7 +1792,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       ...(surfaceCtx ? { surfaceCtx } : {}),
       ...(hostAdapter ? { hostAdapter } : {}),
       ...(options?.fromUseAnObject ? { fromUseAnObject: true } : {}),
-      ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {}),
+      ...(options?.turnSlot !== undefined ? { turnSlot: options.turnSlot } : {}),
       ...(options?.bypassState ? { bypassState: true } : {})
     };
     if (isImmediateSaveFlow() && saveData) {
@@ -2047,8 +2056,9 @@ function renderOiUseAnObjectSection(body, ctx = {}) {
     seenUseObj.add(dedupKey);
     const qty = Math.max(1, Number(entry.quantity ?? entry.qty ?? 1));
     if (spec) {
-      const zone = spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action");
-      const costLabel = zone === "bonus" ? "Bonus Action" : (zone === "reaction" ? "Reaction" : "Action");
+      if (spec.specializedAmmo || spec.standardAmmo) continue;
+      const zone = spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : (spec.combat === "action" ? "action" : "free"));
+      const costLabel = zone === "bonus" ? "Bonus Action" : (zone === "reaction" ? "Reaction" : (zone === "action" ? "Action" : (spec.explosive?.armingNote || "Out of combat")));
       const usesInfo = typeof consumableUsesRemaining === "function" ? consumableUsesRemaining(entry, spec) : null;
       const summary = [
         usesInfo && usesInfo.max > 1 ? (usesInfo.current + "/" + usesInfo.max + " " + usesInfo.label) : "",

@@ -376,16 +376,16 @@
           <button type="button" id="closeRest" class="dialogClose" aria-label="Close rest dialog"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div class="dialogBody restBody">
-          <label class="row" id="restProvisionsField" hidden><input type="checkbox" id="restProvisions"> Had food and drink</label>
-          <label class="row" id="restForceRecoveryField" hidden><input type="checkbox" id="restForceRecovery"><span id="restForceRecoveryLabel">Use Force Recovery</span></label>
-          <div class="row wrap restOptionRow" id="restTimelessVesselField" hidden><label class="row"><input type="checkbox" id="restTimelessVessel"><span id="restTimelessVesselLabel">Use Timeless Vessel</span></label><div id="restTimelessVesselTarget" class="directChips restChoiceChips" role="group" aria-label="Timeless Vessel condition to reduce" data-value="exhaustion" hidden><button type="button" class="restChoiceBtn" data-value="exhaustion" aria-pressed="true">Remove 1 Exhaustion</button><button type="button" class="restChoiceBtn" data-value="slowed" aria-pressed="false">Remove 1 Slowed</button></div></div>
-          <label class="row" id="restVigorousVirilityField" hidden><input type="checkbox" id="restVigorousVirility"><span id="restVigorousVirilityLabel">Use Vigorous Virility (spend 1 Hit Die to remove 1 Exhaustion · once per Long Rest)</span></label>
+          <label class="row" id="restProvisionsField" hidden><input type="checkbox" id="restProvisions"><span id="restProvisionsLabel"></span></label>
+          <label class="row" id="restForceRecoveryField" hidden><input type="checkbox" id="restForceRecovery"><span id="restForceRecoveryLabel"></span></label>
+          <div class="row wrap restOptionRow" id="restTimelessVesselField" hidden><label class="row"><input type="checkbox" id="restTimelessVessel"><span id="restTimelessVesselLabel"></span></label><div id="restTimelessVesselTarget" class="directChips restChoiceChips" role="group" aria-label="Timeless Vessel condition to reduce" data-value="exhaustion" hidden><button type="button" class="restChoiceBtn" data-value="exhaustion" aria-pressed="true"></button><button type="button" class="restChoiceBtn" data-value="slowed" aria-pressed="false"></button></div></div>
+          <label class="row" id="restVigorousVirilityField" hidden><input type="checkbox" id="restVigorousVirility"><span id="restVigorousVirilityLabel"></span></label>
           <div id="restOnlyPools" class="restOnlyPools" hidden aria-label="Rest resources"></div>
           <ul id="restSummary" class="restSummary" aria-label="Recovery preview"></ul>
-          <p id="restNoRecovery" class="muted" hidden>HP and tracked resources are already full.</p>
+          <p id="restNoRecovery" class="muted" hidden></p>
           <section id="shortRestHealing" class="dieRollBox" aria-labelledby="hitDiceTitle" hidden>
             <div class="top wrap">
-              <h3 id="hitDiceTitle">Hit Dice</h3>
+              <h3 id="hitDiceTitle"></h3>
               <span id="restDiceRemaining" class="muted"></span>
             </div>
             <div id="hitDiePoolSelector" class="directChips" role="group" aria-label="Choose Hit Die size" hidden></div>
@@ -399,13 +399,14 @@
             <small id="restHitDiePrompt" class="muted"></small>
             <div id="hitDiceControls" class="dieInputRow">
               <input type="number" id="restHitDieInput" min="1" max="12" value="" placeholder="—" aria-label="Physical Hit Die roll">
-              <button type="button" id="addRestHitDieBtn">Add</button>
+              <button type="button" id="addRestHitDieBtn"></button>
               <button type="button" id="rollHitDie" class="dieRollBtn"></button>
             </div>
             <div id="hitDieChips" class="dieKeypad" role="group" aria-label="Physical Hit Die roll"></div>
             <ol id="restHitDieRolls" class="restRolls" hidden></ol>
-            <button type="button" id="removeRestHitDie" hidden>Remove last die</button>
+            <button type="button" id="removeRestHitDie" hidden></button>
           </section>
+          <section id="restCompanionHealing" class="dieRollBox" hidden></section>
         </div>
         <footer class="row wrap dialogFooter restFooter">
           <button type="button" id="cancelRest">Cancel</button>

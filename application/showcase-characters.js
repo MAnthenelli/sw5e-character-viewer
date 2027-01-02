@@ -53,16 +53,15 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
       experiencePoints: 6500,
       hitDie: 8,
       hpDice: 28,
-      asiPicksCount: 1,
-      // 27-point buy: STR 10, DEX 14 (+2 Human +2 L4 = 18), CON 13 (+1 Human = 14),
-      // INT 12 (+1 Human = 13, +1 Ace Pilot = 14 effective), WIS 12, CHA 13
+      asiPicksCount: 0,
+      // L4 Quick-Fingered (+1 DEX -> 18 eff), Smuggler Silver-Tongued (+1 CHA -> 16 eff)
       scores: Object.freeze({
-        Strength: 10,
-        Dexterity: 18,
-        Constitution: 14,
+        Strength: 8,
+        Dexterity: 17,
+        Constitution: 13,
         Intelligence: 13,
-        Wisdom: 12,
-        Charisma: 13
+        Wisdom: 10,
+        Charisma: 15
       }),
       savingThrows: Object.freeze(["Dexterity", "Intelligence"]),
       training: Object.freeze({
@@ -83,10 +82,16 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
       ]),
       feats: Object.freeze([
         Object.freeze({
-          instanceId: "showcase-han-feat-1",
-          name: "Ace Pilot",
+          instanceId: "showcase-han-feat-bg",
+          name: "Silver-Tongued",
           source: "Smuggler",
-          abilityChoice: "Intelligence"
+          abilityChoice: "Charisma"
+        }),
+        Object.freeze({
+          instanceId: "showcase-han-feat-l4",
+          name: "Quick-Fingered",
+          source: "Operative (Level 4)",
+          abilityChoice: "Dexterity"
         })
       ]),
       classOptions: Object.freeze(["Freedom's Exploit", "Guerrilla's Exploit"]),
@@ -120,6 +125,13 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
           quantity: 1
         }),
         Object.freeze({
+          id: "showcase-han-fusion-cutter",
+          name: "Fusion cutter",
+          category: "Utility",
+          equipped: false,
+          quantity: 1
+        }),
+        Object.freeze({
           id: "showcase-han-comlink",
           name: "Comlink",
           category: "Adventuring Gear",
@@ -133,10 +145,12 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
           equipped: false,
           quantity: 1
         })
-      ])
+      ]),
+      credits: 150
     }),
     sessionSeed: Object.freeze({
-      hp: 38,
+      hp: 33,
+      credits: 150,
       approach: "Maverick Practice",
       approaches: Object.freeze({ Operative: "Maverick Practice" }),
       speciesTraitChoices: Object.freeze({
@@ -196,21 +210,20 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
           hitPoints: Object.freeze([7, 7, 7, 7])
         })
       ]),
-      background: "Smuggler",
+      background: "Spacer",
       alignment: "Light",
       size: "Medium",
       experiencePoints: 6500,
       hitDie: 12,
       hpDice: 40,
-      asiPicksCount: 1,
-      // 27-point buy: STR 14 (+2 Wookiee +2 L4 = 18), DEX 14, CON 15 (+1 Wookiee = 16),
-      // INT 9 (+1 Ace Pilot = 10 effective), WIS 11, CHA 8
+      asiPicksCount: 0,
+      // L4 Durable (+1 CON -> 16, +2 HP/lvl). Effective: 17/14/16/11/10/8
       scores: Object.freeze({
-        Strength: 18,
+        Strength: 17,
         Dexterity: 14,
-        Constitution: 16,
-        Intelligence: 9,
-        Wisdom: 11,
+        Constitution: 15,
+        Intelligence: 10,
+        Wisdom: 10,
         Charisma: 8
       }),
       savingThrows: Object.freeze(["Strength", "Constitution"]),
@@ -219,54 +232,82 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
         "Perception": 1,
         "Intimidation": 1,
         "Piloting": 1,
-        "Deception": 1
+        "Technology": 2
       }),
-      languages: Object.freeze(["Shyriiwook", "Galactic Basic"]),
-      toolProficiencies: Object.freeze(["Security kit", "Dejarik set"]),
+      languages: Object.freeze([
+        "Shyriiwook",
+        "Galactic Basic",
+        "Binary"
+      ]),
+      toolProficiencies: Object.freeze(["Mechanic's kit"]),
       feats: Object.freeze([
         Object.freeze({
           instanceId: "showcase-chewie-feat-1",
-          name: "Ace Pilot",
-          source: "Smuggler",
+          name: "Techie",
+          source: "Spacer",
           abilityChoice: "Intelligence"
+        }),
+        Object.freeze({
+          instanceId: "showcase-chewie-feat-l4",
+          name: "Durable",
+          source: "Berserker (Level 4)"
         })
       ]),
-      classOptions: Object.freeze(["Predator's Instinct", "Katarn's Instinct"]),
+      classOptions: Object.freeze([
+        "Predator's Instinct",
+        "Katarn's Instinct"
+      ]),
       forcePowers: Object.freeze([]),
       equipment: Object.freeze([
         Object.freeze({
           id: "showcase-chewie-bowcaster",
           name: "Bowcaster",
           category: "Weapon",
-          equipped: true,
-          quantity: 1
+          quantity: 1,
+          equipped: true
         }),
         Object.freeze({
           id: "showcase-chewie-blade",
           name: "Vibroblade",
           category: "Weapon",
-          equipped: false,
-          quantity: 1
+          quantity: 1,
+          equipped: false
         }),
         Object.freeze({
           id: "showcase-chewie-bandolier",
           name: "Bandolier",
           category: "Adventuring Gear",
-          equipped: true,
-          quantity: 1
+          quantity: 1,
+          equipped: true
+        }),
+        Object.freeze({
+          id: "showcase-chewie-tinker",
+          name: "Tinker's implements",
+          category: "Tool",
+          quantity: 1,
+          equipped: false
+        }),
+        Object.freeze({
+          id: "showcase-chewie-comlink",
+          name: "Comlink",
+          category: "Adventuring Gear",
+          quantity: 1,
+          equipped: false
         })
-      ])
+      ]),
+      credits: 100
     }),
     sessionSeed: Object.freeze({
-      hp: 55,
+      hp: 65,
+      credits: 100,
       approach: "Ballistic Approach",
       approaches: Object.freeze({ Berserker: "Ballistic Approach" }),
       backgroundChoices: Object.freeze({
-        "tool:gaming": Object.freeze(["Dejarik set"]),
-        "tool:kit": Object.freeze(["Security kit"])
+        "tool:0": Object.freeze(["Mechanic's kit"]),
+        "lang:0": Object.freeze(["Binary"])
       }),
       skillSourceChoices: Object.freeze({
-        background: Object.freeze(["Piloting", "Deception"]),
+        background: Object.freeze(["Piloting", "Technology"]),
         class: Object.freeze(["Athletics", "Perception"])
       })
     })
@@ -1649,10 +1690,17 @@ function _buildShowcaseCompanionFromSeed(compSeed, ownerProfile, ownerSession) {
   });
 }
 
-function createShowcaseCharacter(actorId = "han") {
+function createShowcaseCharacter(actorId = "han", level = 5) {
   const spec = SW5E_SHOWCASE_CHARACTER_SPECS[actorId] || SW5E_SHOWCASE_CHARACTER_SPECS.han;
-  const profile = JSON.parse(JSON.stringify(spec.profile));
-  const seed = JSON.parse(JSON.stringify(spec.sessionSeed));
+  const reqLevel = Number(level);
+  const tierEntry = (spec.levels && Number.isFinite(reqLevel) && spec.levels[reqLevel])
+    ? spec.levels[reqLevel]
+    : (spec.levels && spec.levels[5] ? spec.levels[5] : null);
+  const profileSrc = tierEntry ? tierEntry.profile : spec.profile;
+  const seedSrc = tierEntry ? tierEntry.sessionSeed : spec.sessionSeed;
+  const profile = JSON.parse(JSON.stringify(profileSrc));
+  const seed = JSON.parse(JSON.stringify(seedSrc));
+  const resolvedLevel = Number(profile.level) || 5;
   const portraitUrl = typeof resolveEmptyPreviewPortraitUrl === "function"
     ? resolveEmptyPreviewPortraitUrl(spec)
     : resolveShowcasePortraitUrl(spec);
@@ -1682,6 +1730,7 @@ function createShowcaseCharacter(actorId = "han") {
   const normalized = normalizeLoadedCharacter({ profile, session: rawSession });
   return {
     id: spec.id,
+    level: resolvedLevel,
     spec,
     profile: normalized.profile,
     session: normalized.session

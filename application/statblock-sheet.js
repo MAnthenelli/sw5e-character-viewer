@@ -145,6 +145,51 @@ function _sbFormatConditionRuleTag(cr, profile, session) {
   return cr.note ? _sbInterp(cr.note, profile, session) : condStr;
 }
 
+function resolveLevelScalingRangeTier(item, profile = null, session = null) {
+  const effs = Array.isArray(item?.effects) ? item.effects : [];
+  const ef = effs.find(e => Array.isArray(e?.rangeTiers) && e.rangeTiers.length > 0);
+  if (!ef) return null;
+  const tiers = ef.rangeTiers;
+  const isScaledCompanion = Boolean(
+    profile?.isCompanion &&
+    (session && typeof session === "object" && "scaleWithPc" in session ? session.scaleWithPc !== false : true)
+  );
+  const rawLvl = profile?.isCompanion ? (isScaledCompanion ? Number(profile.level) : 1) : Number(profile?.level);
+  const lvl = Math.max(1, Math.min(20, Math.floor(rawLvl || 1)));
+  let best = tiers[0];
+  for (const pair of tiers) {
+    if (Array.isArray(pair) && pair.length >= 2 && lvl >= Number(pair[0])) {
+      best = pair;
+    }
+  }
+  const value = Number(best?.[1]);
+  if (!Number.isFinite(value)) return null;
+  const prefix = typeof ef.rangePrefix === "string" ? ef.rangePrefix : "";
+  const unit = typeof ef.rangeUnit === "string" && ef.rangeUnit.trim() ? ef.rangeUnit.trim() : "ft.";
+  const label = typeof ef.rangeLabel === "string" ? ef.rangeLabel.trim() : "";
+  const distance = `${prefix}${value} ${unit}`;
+  const readout = label ? `${distance} ${label}` : distance;
+  const resolvedSummary = typeof ef.resolvedSummary === "string" && ef.resolvedSummary.trim()
+    ? ef.resolvedSummary.trim().replaceAll("{rangeTier}", distance)
+    : readout;
+  return { minLevel: Number(best[0]) || 1, value, prefix, unit, label, distance, readout, resolvedSummary };
+}
+
+function withResolvedRangeTierTraits(sb, profile = null, session = null) {
+  if (!sb || !Array.isArray(sb.traits) || !sb.traits.length) return sb;
+  let changed = false;
+  const traits = sb.traits.map(tr => {
+    const rt = resolveLevelScalingRangeTier(tr, profile, session);
+    if (!rt?.resolvedSummary) return tr;
+    changed = true;
+    const effs = Array.isArray(tr.effects)
+      ? tr.effects.map(e => (e && e.type === "contextualNote" && Array.isArray(e.rangeTiers) ? { ...e, text: rt.resolvedSummary } : e))
+      : tr.effects;
+    return { ...tr, effects: effs };
+  });
+  return changed ? { ...sb, traits } : sb;
+}
+
 function _sbFormatAttackSummary(item, profile = null, session = null) {
   const parts = [];
   const meta = _sbEntryEffectsMeta(item, profile, session);
@@ -181,8 +226,13 @@ function _sbFormatAttackSummary(item, profile = null, session = null) {
     parts.push(_sbInterp(meta.actionGrant.summary, profile, session));
   }
   if (!parts.length) {
-    const tSum = formatStatblockTraitSummary(item, profile, session);
-    if (tSum) parts.push(tSum);
+    const rangeTier = resolveLevelScalingRangeTier(item, profile, session);
+    if (rangeTier?.resolvedSummary) {
+      parts.push(_sbInterp(rangeTier.resolvedSummary, profile, session));
+    } else {
+      const tSum = formatStatblockTraitSummary(item, profile, session);
+      if (tSum) parts.push(tSum);
+    }
   }
   if (!parts.length && item.text) {
     const clean = String(item.text).replace(/\*+/g, "").trim();
@@ -382,7 +432,7 @@ function showStatblockInfo(profile, session, trigger = null) {
     navKey: "statblock:" + normalizeName(sb.name),
     artwork: sbArt,
     afterRender: typeof renderStatblockTraitsList === "function"
-      ? body => renderStatblockTraitsList(body, sb, profile, session)
+      ? body => renderStatblockTraitsList(body, withResolvedRangeTierTraits(sb, profile, session), profile, session)
       : null
   });
 }
@@ -452,7 +502,7 @@ function _sbRemoveActiveEffect(next, spec, profile = null) {
 }
 
 function _sbRenderActionRow(parent, opts) {
-  const { title, summary, item, categoryLabel, controlBuilder, rowClass = "", profile = null, session = null } = opts;
+  const { title, summary, item, categoryLabel, controlBuilder, rowClass = "", profile = null, session = null, actionId = "", details = null, onSummaryClick: onSummaryClickOverride = null, mode = null } = opts;
   const hasAttackMath = Boolean(
     item?.attack &&
     (Number.isFinite(Number(item.attack.toHit)) || (Array.isArray(item.attack.hits) && item.attack.hits.length)) &&
@@ -477,7 +527,11 @@ function _sbRenderActionRow(parent, opts) {
 
   const entry = appendText(parent, "div", "");
   entry.className = "swAction" + (rowClass ? " " + rowClass : "");
-  if (item && typeof item === "object") {
+  if (actionId) {
+    entry.dataset.actionId = actionId;
+    if (actionId === "opportunity-attack") entry.dataset.actionKey = "opportunity attack";
+  }
+  if (item && typeof item === "object" && actionId !== "opportunity-attack") {
     const _rowMeta = _sbEntryEffectsMeta(item, profile, session);
     const _ag = _rowMeta?.actionGrant || null;
     const _cns = Array.isArray(_rowMeta?.activeEffs)
@@ -515,11 +569,14 @@ function _sbRenderActionRow(parent, opts) {
     const _gKey = String(_ag?.id || item.id || (typeof normalizeName === "function" ? normalizeName(item.name || title) : "")).trim();
     if (_gKey) entry.dataset.grantKey = _gKey;
   }
+  const finalOnSummaryClick = typeof onSummaryClickOverride === "function" ? onSummaryClickOverride : onSummaryClick;
+  const finalDetails = typeof details === "function" ? details : (ev => openFullRules(ev.currentTarget));
   const { actions: right } = createRuleElementRow(entry, {
     name: title,
     summary: summary || "",
-    details: ev => openFullRules(ev.currentTarget),
-    onSummaryClick,
+    details: finalDetails,
+    onSummaryClick: finalOnSummaryClick,
+    mode,
     summaryTitle: "View attack & damage formula",
     rowClass: "swActionRow",
     actionsClass: "rowActions swActionRight",
@@ -1011,6 +1068,140 @@ function resolveStatblockSurfacedBonusActions(profile, session) {
   return out;
 }
 
+function _sbIsValidWeaponAttack(a) {
+  return Boolean(
+    a && !a.isMultiattack && a.attack &&
+    (Number.isFinite(Number(a.attack.toHit)) || (Array.isArray(a.attack.hits) && a.attack.hits.length))
+  );
+}
+
+function _sbIsMeleeWeaponAttack(a) {
+  if (!_sbIsValidWeaponAttack(a)) return false;
+  const k = String(a.attack.kind || "").trim().toLowerCase();
+  if (k.includes("power")) return false;
+  return Boolean(
+    a.attack.isMelee === true ||
+    k === "melee" ||
+    k === "meleeweapon" ||
+    k === "meleeorrangedweapon" ||
+    k === "meleeattack" ||
+    k.includes("melee")
+  );
+}
+
+function _sbIsRangedWeaponAttack(a) {
+  if (!_sbIsValidWeaponAttack(a)) return false;
+  const k = String(a.attack.kind || "").trim().toLowerCase();
+  if (k.includes("power")) return false;
+  return Boolean(
+    a.attack.isRanged === true ||
+    a.attack.ranged === true ||
+    k === "ranged" ||
+    k === "rangedweapon" ||
+    k === "meleeorrangedweapon" ||
+    k.includes("ranged")
+  );
+}
+
+function _sbBuildUnarmedOaFallback(profile, session) {
+  const scores = (typeof effectiveScores === "function" && profile?.abilities && session)
+    ? effectiveScores(profile, session)
+    : (profile?.statblock?.scores || {});
+  const strScore = Number(scores?.Strength ?? profile?.statblock?.scores?.Strength);
+  const strMod = Number.isFinite(strScore) ? Math.floor((strScore - 10) / 2) : 0;
+  const pbRaw = Number(profile?.proficiency ?? profile?.statblock?.proficiencyBonus ?? 2);
+  const pb = Number.isFinite(pbRaw) ? Math.max(0, pbRaw) : 2;
+  const toHit = strMod + pb;
+  const dmgVal = Math.max(1, 1 + strMod);
+  return {
+    name: "Unarmed strike",
+    isMultiattack: false,
+    cadence: "unlimited",
+    text: `Melee Weapon Attack: ${_sbSigned(toHit)} to hit, reach 5 ft., one target. Hit: ${dmgVal} kinetic damage.`,
+    attack: {
+      kind: "melee",
+      unarmed: true,
+      ability: "Strength",
+      toHit,
+      reach: "5 ft.",
+      target: "one target",
+      hits: [{ average: dmgVal, formula: String(dmgVal), damageType: "kinetic" }]
+    }
+  };
+}
+
+function resolveStatblockOpportunityAttackCandidates(profile, session) {
+  const sb = profile?.statblock;
+  if (!sb) return { blocked: false, reason: "", disNote: "", candidates: [] };
+  const sess = (session && typeof session === "object") ? session : {};
+  const c = typeof conditionState === "function" ? conditionState(sess, profile) : {};
+  const canDoReact = typeof canReact === "function"
+    ? canReact(sess, profile)
+    : (typeof canAct === "function" ? canAct(sess, profile) : true);
+  if (!canDoReact) {
+    return {
+      blocked: true,
+      reason: c?.shocked ? "Unavailable while Shocked" : "Unavailable while Incapacitated",
+      disNote: "",
+      candidates: []
+    };
+  }
+  const ctAll = (typeof resolveDefenseEffects === "function"
+    ? resolveDefenseEffects(profile, sess)?.combatTraits
+    : null) || [];
+  const rangedOa = ctAll.filter(ct => ct?.kind === "allowRangedOpportunityAttack");
+  const ignDis = ctAll.filter(ct => ct?.kind === "ignoreDisengageOpportunityAttack");
+  const disNote = ignDis.length
+    ? (ignDis.some(ct => !ct.conditional) ? " · Ignores Disengage" : " · Ignores Disengage (conditional)")
+    : "";
+
+  const candidates = [];
+  const seen = new Set();
+  const pushCandidate = (item, meta = "", extraDisadvantageSource = "") => {
+    const label = String(item?.name || "Unarmed strike").trim() || "Unarmed strike";
+    const key = normalizeName(label);
+    if (key && seen.has(key)) return;
+    if (key) seen.add(key);
+    candidates.push({ label, item, meta, extraDisadvantageSource });
+  };
+
+  const actions = Array.isArray(sb.actions) ? sb.actions : [];
+  const meleeItems = actions.filter(_sbIsMeleeWeaponAttack);
+  for (const act of meleeItems) {
+    pushCandidate(act);
+  }
+  if (!meleeItems.length) {
+    pushCandidate(_sbBuildUnarmedOaFallback(profile, sess));
+  }
+
+  if (rangedOa.length) {
+    const meleeSet = new Set(meleeItems);
+    for (const act of actions) {
+      if (meleeSet.has(act) || !_sbIsRangedWeaponAttack(act)) continue;
+      const wgAct = normalizeName(act.attack?.weaponGroup || act.weaponGroup || "");
+      const isBlaster = Boolean(act.attack?.isBlaster || wgAct === "blaster");
+      const hits = rangedOa.filter(ct => {
+        const wg = normalizeName(ct.weaponGroup || "");
+        if (!wg) return true;
+        if (wg === "blaster") return isBlaster || !wgAct;
+        return wgAct === wg;
+      });
+      if (!hits.length) continue;
+      const tags = [...new Set(hits.map(ct => [
+        String(ct.range || "").replace(/<=/g, "≤").replace(/>=/g, "≥"),
+        ct.requiresMarkedTarget ? "marked target" : "",
+        ct.disadvantage ? "disadvantage" : ""
+      ].filter(Boolean).join(", ")).filter(Boolean))];
+      const rangedDisSrc = hits.every(ct => ct.disadvantage)
+        ? (hits.map(ct => ct.sourceName || (typeof ct.source === "string" ? ct.source : ct.source?.name) || "").find(Boolean) || "Ranged opportunity attack")
+        : "";
+      pushCandidate(act, tags.join(" / "), rangedDisSrc);
+    }
+  }
+
+  return { blocked: false, reason: "", disNote, candidates };
+}
+
 function renderStatblockActions(profile, session) {
   const _sbSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   const sb = profile?.statblock;
@@ -1354,6 +1545,94 @@ function renderStatblockActions(profile, session) {
     }
   }
 
+  // Synthesized Opportunity Attack reaction rows (Pass M8p.70b)
+  if (reactionCol && !renderedEntryNames.has("opportunity attack")) {
+    const oaPlan = resolveStatblockOpportunityAttackCandidates(profile, session);
+    const opportunityDetails = () => showInfo(
+      "Opportunity Attack",
+      [["Timing", "1 Reaction"], ["System", "SW5e Player's Handbook Chapter 9"]],
+      "You can make an opportunity attack when a hostile creature that you can see moves out of your reach. To make the opportunity attack, you use your reaction to make one melee attack against the provoking creature. The attack occurs right before the creature leaves your reach.\n\nYou can avoid provoking an opportunity attack by taking the **Disengage** action. You also don’t provoke an opportunity attack when you teleport or when someone or something moves you without using your movement, action, or reaction."
+    );
+    const _sbCanMutateOa = !_sbSurf || _sbSurf.hostAdapter?.allowMutation !== false;
+    if (oaPlan.blocked) {
+      _sbRenderActionRow(reactionCol, {
+        title: "Opportunity attack",
+        summary: oaPlan.reason,
+        item: { name: "Opportunity attack", text: oaPlan.reason },
+        categoryLabel: "Reaction",
+        actionId: "opportunity-attack",
+        details: opportunityDetails,
+        profile,
+        session,
+        controlBuilder: null
+      });
+    } else {
+      oaPlan.candidates.forEach(cand => {
+        const atkStats = typeof buildStatblockWeaponAttackStats === "function"
+          ? buildStatblockWeaponAttackStats(cand.item, profile, session)
+          : null;
+        const hitDisp = (atkStats && typeof _weaponToHitDisplay === "function")
+          ? _weaponToHitDisplay(atkStats)
+          : _sbSigned(cand.item?.attack?.toHit ?? 0);
+        const dmgDisp = (atkStats && typeof damageNotation === "function")
+          ? damageNotation(atkStats)
+          : _sbFormatAttackSummary(cand.item, profile, session);
+        const summaryParts = [cand.label, `${hitDisp} to hit`, dmgDisp];
+        if (cand.meta) summaryParts.push(cand.meta);
+        const summary = summaryParts.join(" · ") + oaPlan.disNote;
+        const synItem = {
+          id: "sb:" + normalizeName(cand.label),
+          name: cand.label,
+          isStatblockAttack: true,
+          statblockAction: cand.item,
+          unarmed: Boolean(atkStats?.unarmed || cand.item?.attack?.unarmed),
+          source: cand.item?.source || null
+        };
+        const onSummaryClick = (atkStats && typeof showWeaponMathPopover === "function")
+          ? ev => showWeaponMathPopover(ev.currentTarget, cand.label, atkStats, profile, session, synItem, { phase: "reaction" })
+          : null;
+        const baseMode = (atkStats && typeof attackMode === "function")
+          ? attackMode(session, atkStats, "reaction", profile)
+          : null;
+        const oaMode = cand.extraDisadvantageSource
+          ? { ...(baseMode || {}), disadvantage: [baseMode?.disadvantage, cand.extraDisadvantageSource].filter(Boolean).join(", ") }
+          : baseMode;
+        _sbRenderActionRow(reactionCol, {
+          title: "Opportunity attack",
+          summary,
+          item: cand.item,
+          categoryLabel: "Reaction",
+          actionId: "opportunity-attack",
+          details: opportunityDetails,
+          onSummaryClick,
+          mode: oaMode,
+          profile,
+          session,
+          controlBuilder: right => {
+            const canLaunch = _sbCanMutateOa && typeof openStatblockWeaponAttack === "function";
+            const atkBtn = appendText(right, "button", "Attack");
+            atkBtn.type = "button";
+            atkBtn.className = "swActionUseBtn";
+            atkBtn.dataset.sbAttackBtn = cand.label;
+            atkBtn.disabled = !canLaunch;
+            if (!_sbCanMutateOa) {
+              _sbAppendDisabledReasonPill(right, atkBtn, "Read-only preview");
+            }
+            if (canLaunch) {
+              atkBtn.addEventListener("click", ev => {
+                openStatblockWeaponAttack(ev.currentTarget, cand.item, profile, session, {
+                  phase: "reaction",
+                  isOpportunityAttack: true,
+                  ...(cand.extraDisadvantageSource ? { extraDisadvantageSource: cand.extraDisadvantageSource } : {})
+                });
+              });
+            }
+          }
+        });
+      });
+    }
+  }
+
   if (!reactionCol.childElementCount) {
     appendText(reactionCol, "p", "No reactions listed.").className = "muted";
   }
@@ -1478,10 +1757,7 @@ function renderStatblockActions(profile, session) {
       renderedEntryNames.add(gaNorm);
       clearEmptyPlaceholder(bonusCol);
 
-      const _isValidSbAttack = a => Boolean(
-        a && !a.isMultiattack && a.attack &&
-        (Number.isFinite(Number(a.attack.toHit)) || (Array.isArray(a.attack.hits) && a.attack.hits.length))
-      );
+      const _isValidSbAttack = _sbIsValidWeaponAttack;
       let delegatedWeaponCandidates = [];
       if (ga.delegateTo === "actionName" && ga.delegateActionName) {
         const hit = (sb.actions || []).find(a => a && normalizeName(a.name) === normalizeName(ga.delegateActionName)) || null;
@@ -1490,9 +1766,8 @@ function renderStatblockActions(profile, session) {
         const scope = String(ga.delegateWeaponScope || "any").trim().toLowerCase();
         delegatedWeaponCandidates = (sb.actions || []).filter(a => {
           if (!_isValidSbAttack(a)) return false;
-          const kind = String(a.attack.kind || "").trim();
-          if (scope === "melee") return kind === "meleeWeapon" || kind === "meleeOrRangedWeapon" || a.attack.isMelee === true;
-          if (scope === "ranged") return kind === "rangedWeapon" || kind === "meleeOrRangedWeapon" || a.attack.isRanged === true;
+          if (scope === "melee") return _sbIsMeleeWeaponAttack(a);
+          if (scope === "ranged") return _sbIsRangedWeaponAttack(a);
           return true;
         });
       }

@@ -1412,7 +1412,11 @@ const SW5E_POWERS = [
       "anchor": "instant"
     },
     "resolutionKind": "targeted",
-    "targetScope": "allies"
+    "targetScope": "allies",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ]
   },
   {
     "name": "Guidance",
@@ -5150,7 +5154,11 @@ const SW5E_POWERS = [
       "anchor": "instant"
     },
     "resolutionKind": "targeted",
-    "targetScope": "selfOrAllies"
+    "targetScope": "selfOrAllies",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ]
   },
   {
     "name": "Heighten Senses",
@@ -15980,6 +15988,10 @@ const SW5E_POWERS = [
     },
     "resolutionKind": "targeted",
     "targetScope": "selfAndAllies",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "aoe": {
       "shape": "sphere",
       "size": 30,
@@ -21037,7 +21049,7 @@ const SW5E_POWERS = [
         "Ignited"
       ],
       "notes": [
-        "Debuff: Ignited ({techMod} fire damage at start of turn; +1d4/2d4/3d4 at L5/11/17)"
+        "Debuff: Ignited ({ignitedDmg} fire damage at start of target's turn until extinguished)."
       ],
       "castScaling": {
         "ignitedDmg": {
@@ -21074,7 +21086,7 @@ const SW5E_POWERS = [
           "value": 1,
           "unit": "round"
         },
-        "note": "Target hit by ranged weapon attack becomes Ignited ({techMod} fire damage; +1d4/2d4/3d4 at L5/11/17).",
+        "note": "Target hit by ranged weapon attack becomes Ignited ({ignitedDmg} fire damage at start of its turn until extinguished).",
         "castScaling": {
           "ignitedDmg": {
             "mode": "cantrip_tiers",
@@ -21185,7 +21197,7 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "damage",
         "formula": "{intMod}",
-        "note": "Ignited target takes {techMod} fire damage (+1d4/2d4/3d4 at L5/11/17) at the start of its turn until extinguished.",
+        "note": "Ignited target takes {ignitedDmg} fire damage at the start of its turn until extinguished.",
         "castScaling": {
           "ignitedDmg": {
             "mode": "cantrip_tiers",
@@ -21225,7 +21237,30 @@ const SW5E_POWERS = [
           "value": 1,
           "unit": "round"
         },
-        "note": "Target becomes Ignited (takes {techMod} fire damage at start of its turn; +1d4/2d4/3d4 at L5/11/17 until extinguished)."
+        "note": "Target becomes Ignited (takes {ignitedDmg} fire damage at start of its turn until extinguished).",
+        "castScaling": {
+          "ignitedDmg": {
+            "mode": "cantrip_tiers",
+            "tiers": [
+              [
+                1,
+                "{techMod}"
+              ],
+              [
+                5,
+                "1d4{techModTerm}"
+              ],
+              [
+                11,
+                "2d4{techModTerm}"
+              ],
+              [
+                17,
+                "3d4{techModTerm}"
+              ]
+            ]
+          }
+        }
       }
     ]
   },
@@ -25621,6 +25656,10 @@ const SW5E_POWERS = [
       ]
     },
     "source": "Player's Handbook",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "durationSpec": {
       "anchor": "timed",
       "value": 1,
@@ -28127,7 +28166,11 @@ const SW5E_POWERS = [
       "anchor": "instant"
     },
     "resolutionKind": "targeted",
-    "targetScope": "selfOrAllies"
+    "targetScope": "selfOrAllies",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ]
   },
   {
     "name": "Oil Slick",
@@ -32794,7 +32837,7 @@ const SW5E_POWERS = [
         "perTurn": false
       },
       "notes": [
-        "3 illusory duplicates redirect incoming attacks (d20: 6+ / 8+ / 11+; duplicate AC = 10 + Dexterity modifier; action to dismiss)"
+        "3 illusory duplicates redirect incoming attacks (d20: 6+ / 8+ / 11+; duplicate AC = {dexAC}; action to dismiss)"
       ]
     },
     "activeEffects": [
@@ -32808,7 +32851,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Mirror Image (1 minute): redirect attacks on d20 6+ (3 duplicates), 8+ (2), 11+ (1); duplicate AC = 10 + Dexterity ({dexModSigned}) (destroyed only by a hit; ignores other damage/effects; action to dismiss; blind/blindsight/truesight unaffected)"
+        "note": "Mirror Image (1 minute): redirect attacks on d20 6+ (3 duplicates), 8+ (2), 11+ (1); duplicate AC = {dexAC} (destroyed only by a hit; ignores other damage/effects; action to dismiss; blind/blindsight/truesight unaffected)"
       },
       {
         "type": "contextualNote",
@@ -32816,7 +32859,7 @@ const SW5E_POWERS = [
         "title": "Mirror Image",
         "pillLabel": "Mirror Image: 6+/8+/11+ redirect",
         "pillTone": "bonus",
-        "text": "Redirect incoming attacks to a duplicate on d20 6+ (3 duplicates), 8+ (2), or 11+ (1). Duplicate AC = 10 + Dexterity ({dexModSigned}) (destroyed only by a hit; ignores all other damage/effects; ends at 0 duplicates or as an action; blind/blindsight/truesight unaffected)."
+        "text": "Redirect incoming attacks to a duplicate on d20 6+ (3 duplicates), 8+ (2), or 11+ (1). Duplicate AC = {dexAC} (destroyed only by a hit; ignores all other damage/effects; ends at 0 duplicates or as an action; blind/blindsight/truesight unaffected)."
       }
     ],
     "combat": {
@@ -33937,7 +33980,11 @@ const SW5E_POWERS = [
       "anchor": "instant"
     },
     "resolutionKind": "targeted",
-    "targetScope": "selfAndAllies"
+    "targetScope": "selfAndAllies",
+    "targetCreatureTypes": [
+      "droid",
+      "construct"
+    ]
   },
   {
     "name": "Wire Tow",
@@ -35314,7 +35361,11 @@ const SW5E_POWERS = [
       "anchor": "instant"
     },
     "resolutionKind": "targeted",
-    "targetScope": "selfAndAllies"
+    "targetScope": "selfAndAllies",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ]
   },
   {
     "name": "Mutate/Augment",
@@ -37814,6 +37865,10 @@ const SW5E_POWERS = [
     },
     "resolutionKind": "targeted",
     "targetScope": "selfAndAllies",
+    "targetCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "aoe": {
       "shape": "sphere",
       "size": 30,

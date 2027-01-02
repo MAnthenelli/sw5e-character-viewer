@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (Pass 9.2a2c4) — v2932 (2027-01-02)
+
+- application/viewer.js: added _fbClearancePending single-flight guard, baseline data-feedback-nonmodal/84px clearance, and ensurePlaySurfaceLoaded().then() re-sync when play-surface.js is not yet loaded.
+- tests/invariants/ui-pattern-parity.cjs: locked ensurePlaySurfaceLoaded() and dataset.feedbackNonmodal in _syncFeedbackNonModalClearance().
+- Bumped SW5E_APP_VERSION and sw.js cacheName to v2932; synced docs/pass-history.md and docs/pass-schedule.md.
+
 ## Audit Hotfix (v2833 -> v2834) — v2834 (2026-12-31)
 
 - GM parity: threaded live target HP targetHpBelowMax gating in buildGmGuidedResolutionModel() / _gmGuidedResolvePcWeaponSpec() (gm-engine.js) and opt.defaultIncluded auto-seeding in _gmDetBuildGuidedModel() (gm-detail.js).

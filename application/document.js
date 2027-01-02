@@ -558,15 +558,15 @@ function renderFormattedRuleText(parent, rawText, opts = null) {
   return target;
 }
 
+function _archHeaderPrefix(line, archName) {
+  if (!archName) return "";
+  const first = String(line || "").replace(/[*_]/g, "").trim().toLowerCase();
+  const full = archName.toLowerCase(), base = full.replace(/\s*\(companion\)$/, "");
+  return first.startsWith(full + ":") ? full : (base && base !== full && first.startsWith(base + ":") ? base : "");
+}
 function stripRedundantArchetypeHeader(text, archName) {
-  const lines = String(text || "").replaceAll("\r", "").trim().split("\n");
-  if (lines.length > 1 && archName) {
-    const firstClean = lines[0].replace(/[*_]/g, "").trim().toLowerCase();
-    if (firstClean.startsWith(archName.toLowerCase() + ":")) {
-      return lines.slice(1).join("\n").trim();
-    }
-  }
-  return String(text || "").trim();
+  const clean = String(text || "").replaceAll("\r", "").trim(), lines = clean.split("\n");
+  return lines.length > 1 && _archHeaderPrefix(lines[0], archName) ? lines.slice(1).join("\n").trim() : clean;
 }
 
 function isNowrapTableColumn(headerText, sampleCell) {
@@ -783,17 +783,6 @@ function registerInfoOriginDialogLabel(dialogId, label) {
   return true;
 }
 
-function normalizeInfoReturnOrigin(returnTo) {
-  if (!returnTo || typeof returnTo !== "object") return null;
-  const label = String(returnTo.label || "").trim();
-  const reopen = typeof returnTo.reopen === "function" ? returnTo.reopen : null;
-  if (!label || !reopen) return null;
-  return {
-    label,
-    reopen,
-    originDialogId: String(returnTo.originDialogId || "").trim()
-  };
-}
 
 function resolveInfoOriginLabel(dialogEl) {
   if (!dialogEl) return "";
@@ -813,37 +802,6 @@ function resolveInfoOriginLabel(dialogEl) {
   return "Previous Modal";
 }
 
-function detectOpenOriginModal(infoDialog, triggerEl) {
-  if (typeof document === "undefined") return null;
-  let originDlg = null;
-  if (triggerEl && typeof triggerEl.closest === "function") {
-    const candidate = triggerEl.closest("dialog[open]");
-    if (candidate && candidate !== infoDialog) originDlg = candidate;
-  }
-  if (!originDlg && typeof document.querySelectorAll === "function") {
-    const openDialogs = [...document.querySelectorAll("dialog[open]")].filter(d => d !== infoDialog);
-    if (openDialogs.length) originDlg = openDialogs[openDialogs.length - 1];
-  }
-  if (!originDlg) return null;
-  const label = resolveInfoOriginLabel(originDlg);
-  if (!label) return null;
-  const savedTrigger = triggerEl && originDlg.contains?.(triggerEl) ? triggerEl : null;
-  return {
-    label,
-    originDialogId: String(originDlg.id || "").trim(),
-    reopen: () => {
-      if (!originDlg.open && typeof originDlg.showModal === "function") {
-        try { originDlg.showModal(); } catch {}
-      }
-      if (savedTrigger && savedTrigger.isConnected && typeof savedTrigger.focus === "function") {
-        savedTrigger.focus({ preventScroll: true });
-      } else if (typeof originDlg.querySelector === "function") {
-        const fallback = originDlg.querySelector("input:not([disabled]):not([hidden]), button:not([disabled]):not([hidden])");
-        if (fallback && typeof fallback.focus === "function") fallback.focus({ preventScroll: true });
-      }
-    }
-  };
-}
 
 function getInfoReturnOrigin() {
   return _infoReturnOrigin ? { ..._infoReturnOrigin } : null;
@@ -1380,52 +1338,17 @@ function createArtworkFigure(art, opts = {}) {
 }
 
 function mountSpeciesArtworkAsync(host, speciesName, heritageParent = "", opts = {}) {
-  if (!host || (!speciesName && !heritageParent)) {
-    if (host) {
-      host.replaceChildren();
-      host.hidden = true;
-    }
-    return;
+  if (typeof mountSpeciesArtworkAsyncImpl === "function") {
+    return mountSpeciesArtworkAsyncImpl(host, speciesName, heritageParent, opts);
   }
-  const token = (Number(host._artToken) || 0) + 1;
-  host._artToken = token;
-  const renderNow = (requireConnected = false) => {
-    if (host._artToken !== token) return;
-    if (requireConnected && !host.isConnected) return;
-    host.replaceChildren();
-    const art = resolveSpeciesArtworkInfo(speciesName, heritageParent);
-    if (!art) {
-      host.hidden = true;
-      if (typeof opts.onEmpty === "function") opts.onEmpty();
-      return;
-    }
-    const fig = createArtworkFigure(art, {
-      ...opts,
-      kind: "species",
-      entityName: art.name,
-      onAllFailed: (f) => {
-        host.hidden = true;
-        if (typeof opts.onAllFailed === "function") opts.onAllFailed(f);
-      }
-    });
-    if (!fig) {
-      host.hidden = true;
-      if (typeof opts.onEmpty === "function") opts.onEmpty();
-      return;
-    }
-    host.hidden = false;
-    host.append(fig);
-    if (typeof opts.onMounted === "function") opts.onMounted(fig);
-  };
-  if (typeof resolveSpeciesArtwork === "function") {
-    renderNow(false);
-    return;
-  }
-  host.hidden = true;
-  if (typeof loadSpeciesFlavorCatalog === "function") {
-    loadSpeciesFlavorCatalog().then(() => renderNow(true)).catch(() => {});
-  } else if (typeof loadLazyScript === "function") {
-    loadLazyScript("catalogs/species-flavor.js").then(() => renderNow(true)).catch(() => {});
+  if (typeof ensurePlaySurfaceLoaded === "function") {
+    ensurePlaySurfaceLoaded()
+      .then(() => {
+        if (typeof mountSpeciesArtworkAsyncImpl === "function") {
+          mountSpeciesArtworkAsyncImpl(host, speciesName, heritageParent, opts);
+        }
+      })
+      .catch(() => {});
   }
 }
 
@@ -1446,107 +1369,7 @@ function _deriveArtworkLabelFromUrl(url) {
     .join(" ");
 }
 
-function filterArtworkIndex(entries, opts = {}) {
-  const list = Array.isArray(entries) ? entries : [];
-  if (!list.length) return [];
-  const category = typeof opts.category === "string" ? opts.category.trim().toLowerCase() : "all";
-  const activeTags = [];
-  if (Array.isArray(opts.tags)) {
-    for (const t of opts.tags) {
-      const n = String(t || "").trim().toLowerCase();
-      if (n && !activeTags.includes(n)) activeTags.push(n);
-    }
-  } else if (opts.tags instanceof Set) {
-    for (const t of opts.tags) {
-      const n = String(t || "").trim().toLowerCase();
-      if (n && !activeTags.includes(n)) activeTags.push(n);
-    }
-  } else if (typeof opts.tag === "string" && opts.tag.trim()) {
-    activeTags.push(opts.tag.trim().toLowerCase());
-  }
 
-  const rawQuery = typeof opts.query === "string" ? opts.query.trim().toLowerCase() : "";
-  const queryTokens = rawQuery
-    ? rawQuery
-        .split(/\s+/)
-        .map(tok => tok.replace(/[^a-z0-9'-]+/g, "").trim())
-        .filter(Boolean)
-    : [];
-
-  const scored = [];
-  for (let i = 0; i < list.length; i++) {
-    const entry = list[i];
-    if (!entry || typeof entry !== "object") continue;
-    if (category && category !== "all" && entry.category !== category) continue;
-    const entryTags = Array.isArray(entry.tags) ? entry.tags : [];
-    if (activeTags.length) {
-      let allTagsPresent = true;
-      for (const reqTag of activeTags) {
-        if (!entryTags.includes(reqTag)) {
-          allTagsPresent = false;
-          break;
-        }
-      }
-      if (!allTagsPresent) continue;
-    }
-
-    if (!queryTokens.length) {
-      scored.push({ entry, score: 0, idx: i });
-      continue;
-    }
-
-    const labelLow = String(entry.label || "").toLowerCase();
-    const labelFlat = labelLow.replace(/['’]/g, "");
-    const subLow = String(entry.subtitle || "").toLowerCase();
-    const catLow = String(entry.category || "").toLowerCase();
-    const idLow = String(entry.id || "").toLowerCase();
-
-    let totalScore = 0;
-    let matchedAll = true;
-    for (const tok of queryTokens) {
-      const tokFlat = tok.replace(/['’]/g, "");
-      let tokScore = 0;
-      if (labelLow === tok || labelFlat === tokFlat) {
-        tokScore = 100;
-      } else if (labelLow.startsWith(tok) || labelFlat.startsWith(tokFlat)) {
-        tokScore = 80;
-      } else if (entryTags.includes(tok) || (tokFlat && entryTags.includes(tokFlat))) {
-        tokScore = 70;
-      } else if (labelLow.includes(tok) || (tokFlat && labelFlat.includes(tokFlat))) {
-        tokScore = 50;
-      } else if (entryTags.some(t => t.startsWith(tok) || (tokFlat && t.startsWith(tokFlat)))) {
-        tokScore = 40;
-      } else if (subLow.includes(tok) || catLow.includes(tok) || idLow.includes(tok) || entryTags.some(t => t.includes(tok) || (tokFlat && t.includes(tokFlat)))) {
-        tokScore = 20;
-      }
-      if (!tokScore) {
-        matchedAll = false;
-        break;
-      }
-      totalScore += tokScore;
-    }
-    if (matchedAll) {
-      scored.push({ entry, score: totalScore, idx: i });
-    }
-  }
-
-  if (queryTokens.length) {
-    scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
-  }
-  return scored.map(s => s.entry);
-}
-
-function ensureArtworkIndexCatalog() {
-  if (typeof SW5E_ARTWORK_INDEX !== "undefined" && Array.isArray(SW5E_ARTWORK_INDEX)) {
-    return Promise.resolve(SW5E_ARTWORK_INDEX);
-  }
-  if (typeof loadLazyScript === "function") {
-    return loadLazyScript("catalogs/artwork-index.js").then(() =>
-      (typeof SW5E_ARTWORK_INDEX !== "undefined" && Array.isArray(SW5E_ARTWORK_INDEX)) ? SW5E_ARTWORK_INDEX : []
-    );
-  }
-  return Promise.resolve([]);
-}
 
 function _portraitDefaultsFallback(raw) {
   return normalizePortraitConfig(raw);
@@ -1560,154 +1383,7 @@ function portraitUrlFingerprint(url) {
   return s;
 }
 
-function compressPortraitImageSource(imgSource, opts = {}) {
-  if (!imgSource || typeof document === "undefined") {
-    throw new Error("Image compression requires a browser canvas.");
-  }
-  const origW = Number(imgSource.naturalWidth || imgSource.width) || 0;
-  const origH = Number(imgSource.naturalHeight || imgSource.height) || 0;
-  if (origW <= 0 || origH <= 0) {
-    throw new Error("This file could not be decoded as a valid image.");
-  }
-  const lim = (typeof SW5E_PORTRAIT_LIMITS !== "undefined" && SW5E_PORTRAIT_LIMITS) || {
-    maxDimension: 384, minDimension: 160, maxDataUrlChars: 160000,
-    webpQuality: 0.82, jpegQuality: 0.84, minQuality: 0.45
-  };
-  const maxDim = Math.max(64, Number(opts.maxDimension) || lim.maxDimension);
-  const minDim = Math.max(64, Math.min(maxDim, Number(opts.minDimension) || lim.minDimension));
-  const maxChars = Math.max(4096, Number(opts.maxDataUrlChars) || lim.maxDataUrlChars);
-  const minQ = Math.max(0.2, Math.min(0.95, Number(opts.minQuality) || lim.minQuality));
-  const preferredMime = opts.mimeType || "image/webp";
 
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext && canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D context is unavailable.");
-
-  const surfaceFill = (() => {
-    try {
-      const val = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
-      return val || "rgb(25, 35, 44)";
-    } catch {
-      return "rgb(25, 35, 44)";
-    }
-  })();
-
-  const maxOrig = Math.max(origW, origH);
-  const dimCandidates = [];
-  const startDim = Math.min(maxOrig, maxDim);
-  for (const d of [startDim, 288, 224, minDim]) {
-    const clamped = Math.min(maxOrig, Math.max(minDim, Math.round(d)));
-    if (clamped <= startDim && !dimCandidates.includes(clamped)) dimCandidates.push(clamped);
-  }
-  if (!dimCandidates.length) dimCandidates.push(startDim);
-
-  const encodeAt = (w, h, mime, quality) => {
-    canvas.width = w;
-    canvas.height = h;
-    ctx.clearRect(0, 0, w, h);
-    if (mime === "image/jpeg") {
-      ctx.fillStyle = surfaceFill;
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(imgSource, 0, 0, w, h);
-    const out = canvas.toDataURL(mime, quality);
-    if (typeof out === "string" && out.startsWith("data:" + mime + ";base64,")) {
-      return { dataUrl: out, mimeType: mime };
-    }
-    return null;
-  };
-
-  let activeMime = preferredMime;
-  const probe = encodeAt(Math.max(1, Math.min(16, origW)), Math.max(1, Math.min(16, origH)), activeMime, 0.8);
-  if (!probe) activeMime = "image/jpeg";
-
-  const startQ = activeMime === "image/webp" ? (Number(opts.webpQuality) || lim.webpQuality) : (Number(opts.jpegQuality) || lim.jpegQuality);
-  const qSteps = [startQ, 0.72, 0.62, 0.52, minQ]
-    .map(q => Math.round(Math.max(minQ, Math.min(0.95, q)) * 100) / 100)
-    .filter((q, i, arr) => arr.indexOf(q) === i);
-
-  for (const targetMax of dimCandidates) {
-    const scale = maxOrig > targetMax ? (targetMax / maxOrig) : 1;
-    const w = Math.max(1, Math.round(origW * scale));
-    const h = Math.max(1, Math.round(origH * scale));
-    for (const q of qSteps) {
-      const encoded = encodeAt(w, h, activeMime, q) || encodeAt(w, h, "image/jpeg", q);
-      if (!encoded) continue;
-      if (encoded.dataUrl.length <= maxChars) {
-        const bytes = estimatePortraitDataUrlBytes(encoded.dataUrl);
-        return {
-          dataUrl: encoded.dataUrl,
-          mimeType: encoded.mimeType,
-          width: w,
-          height: h,
-          originalWidth: origW,
-          originalHeight: origH,
-          chars: encoded.dataUrl.length,
-          bytes
-        };
-      }
-    }
-  }
-  throw new Error("Image is still too large after compression. Try a smaller or simpler image.");
-}
-
-function compressCustomPortraitFile(file, opts = {}) {
-  return new Promise((resolve, reject) => {
-    if (!file || typeof file !== "object") {
-      reject(new Error("Choose an image file to upload."));
-      return;
-    }
-    const lim = (typeof SW5E_PORTRAIT_LIMITS !== "undefined" && SW5E_PORTRAIT_LIMITS) || {
-      maxInputFileBytes: 15 * 1024 * 1024
-    };
-    const maxBytes = Number(opts.maxInputFileBytes) || lim.maxInputFileBytes;
-    if (Number.isFinite(Number(file.size)) && Number(file.size) > maxBytes) {
-      reject(new Error("Choose an image file under 15 MB."));
-      return;
-    }
-    const mime = String(file.type || "").trim().toLowerCase();
-    const fname = String(file.name || "").trim().toLowerCase();
-    if (mime) {
-      if (!mime.startsWith("image/") || mime.includes("svg")) {
-        reject(new Error("Please choose a raster image file (PNG, JPEG, WebP, or GIF)."));
-        return;
-      }
-    } else if (fname && /\.[a-z0-9]+$/i.test(fname) && !/\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(fname)) {
-      reject(new Error("Please choose a raster image file (PNG, JPEG, WebP, or GIF)."));
-      return;
-    }
-    if (typeof FileReader === "undefined" || typeof Image === "undefined") {
-      reject(new Error("Offline image upload is unavailable in this environment."));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read the selected image file."));
-    reader.onload = () => {
-      const rawUrl = typeof reader.result === "string" ? reader.result : "";
-      if (!rawUrl.startsWith("data:image/")) {
-        reject(new Error("Please choose a raster image file (PNG, JPEG, WebP, or GIF)."));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        try {
-          resolve(compressPortraitImageSource(img, opts));
-        } catch (err) {
-          reject(err);
-        }
-      };
-      img.onerror = () => reject(new Error("This file could not be decoded as a valid image."));
-      img.src = rawUrl;
-    };
-    try {
-      reader.readAsDataURL(file);
-    } catch {
-      reject(new Error("Could not read the selected image file."));
-    }
-  });
-}
 
 function resolveCharacterPortrait(profile, session = null, opts = {}) {
   if (!profile || typeof profile !== "object") return null;
@@ -2002,34 +1678,7 @@ function computePortraitPanBounds(boxW, boxH, naturalW, naturalH, zoom) {
   };
 }
 
-function computePortraitDragFocal(origX, origY, dxPx, dyPx, bounds) {
-  const baseX = Number.isFinite(Number(origX)) ? Math.min(100, Math.max(0, Number(origX))) : 50;
-  const baseY = Number.isFinite(Number(origY)) ? Math.min(100, Math.max(0, Number(origY))) : 20;
-  const dx = Number.isFinite(Number(dxPx)) ? Number(dxPx) : 0;
-  const dy = Number.isFinite(Number(dyPx)) ? Number(dyPx) : 0;
-  const b = bounds || computePortraitPanBounds(184, 184, 0, 0, 1);
-  const dxPct = b.canPanX && b.travelX > 0 ? (dx / b.travelX) * 100 : 0;
-  const dyPct = b.canPanY && b.travelY > 0 ? (dy / b.travelY) * 100 : 0;
-  return {
-    focalX: Math.round(Math.min(100, Math.max(0, baseX - dxPct))),
-    focalY: Math.round(Math.min(100, Math.max(0, baseY - dyPct)))
-  };
-}
 
-function normalizePortraitWheelZoomDelta(ev) {
-  if (!ev) return 0;
-  const rawY = Number(ev.deltaY);
-  if (!Number.isFinite(rawY) || rawY === 0) return 0;
-  const mode = Number(ev.deltaMode) || 0;
-  const pxY = mode === 1 ? rawY * 16 : (mode === 2 ? rawY * 240 : rawY);
-  if (!Number.isFinite(pxY) || pxY === 0) return 0;
-  if (ev.ctrlKey) {
-    const dz = -pxY * 0.01;
-    return Math.max(-0.25, Math.min(0.25, dz));
-  }
-  const dz = -pxY * 0.001;
-  return Math.max(-0.2, Math.min(0.2, dz));
-}
 
 function _isSvgPortraitUrl(url) {
   const u = String(url || "").trim().toLowerCase();
@@ -2449,26 +2098,6 @@ function getCurrentInfoModalFeedbackContext() {
   };
 }
 
-function canJumpToOwnedInventoryItem(itemId) {
-  const idStr = String(itemId || "").trim();
-  if (!idStr) return false;
-  if (typeof app === "undefined" || !app?.character?.session || app.character.profile?.isStatblock || app.mountedActorTarget) return false;
-  const equipped = app.character.session.equipped;
-  if (!Array.isArray(equipped) || !equipped.some(e => e && String(e.id || "") === idStr)) return false;
-  if (typeof document === "undefined" || typeof getElementById !== "function") return false;
-  if (document.body?.dataset?.appMode === "gm") return false;
-  const emptySheet = getElementById("emptySheet");
-  if (emptySheet && !emptySheet.hidden) return false;
-  const binder = getElementById("binderDetails");
-  if (!binder || !binder.isConnected || (typeof binder.closest === "function" && binder.closest("[hidden]"))) return false;
-  const invTab = getElementById("inventoryTab");
-  if (invTab && invTab.hidden) return false;
-  for (const blockId of ["companionModal", "itemCatalog", "globalSearchModal"]) {
-    const dlg = getElementById(blockId);
-    if (dlg && dlg.open) return false;
-  }
-  return true;
-}
 
 function _renderInfoEntry(entry) {
   if (typeof _renderInfoEntryImpl === "function") return _renderInfoEntryImpl(entry);
@@ -3305,7 +2934,7 @@ function createDieRollField(body, {
       kb.setAttribute("aria-label", "Record roll of " + v);
       kb.addEventListener("click", () => {
         input.value = String(v);
-        syncPreview();
+        input.dispatchEvent(new Event("input", { bubbles: true }));
       });
       keyBtns.push(kb);
     }
@@ -3328,6 +2957,8 @@ function createDieRollField(body, {
     }
   };
 
+  const modText = modifier === 0 ? "" : (modifier > 0 ? "+ " + modifier : "− " + Math.abs(modifier)) + (modifierLabel ? " (" + modifierLabel + ")" : "");
+
   const syncPreview = () => {
     const rawStr = input.value.trim();
     if (!rawStr) {
@@ -3336,7 +2967,6 @@ function createDieRollField(body, {
         formulaEl.textContent = formatPreview(null, null);
         totalEl.textContent = "—";
       } else if (modifier !== 0) {
-        const modText = (modifier > 0 ? "+ " + modifier : "− " + Math.abs(modifier)) + (modifierLabel ? " (" + modifierLabel + ")" : "");
         formulaEl.textContent = diceNotation + " " + modText;
         totalEl.textContent = "— " + (unit || "");
       } else if (multiplier !== 1) {
@@ -3357,7 +2987,6 @@ function createDieRollField(body, {
       formulaEl.textContent = formatPreview(raw, total);
       totalEl.textContent = total + (unit ? " " + unit : "");
     } else if (modifier !== 0) {
-      const modText = (modifier > 0 ? "+ " + modifier : "− " + Math.abs(modifier)) + (modifierLabel ? " (" + modifierLabel + ")" : "");
       const floorNote = curMinFloor > 0 && total === curMinFloor && raw * multiplier + modifier < curMinFloor ? " (min " + curMinFloor + ")" : "";
       formulaEl.textContent = "Roll " + raw + " " + modText + floorNote;
       totalEl.textContent = "+" + total + (unit ? " " + unit : "");
@@ -4469,12 +4098,6 @@ function createRuleLink(label, source, opts = {}) {
   return btn;
 }
 
-function createSourcebookLink(label, sourcebookId, opts = {}) {
-  const id = String(sourcebookId || "").trim();
-  const display = String(label || id).trim();
-  if (!display || !id) return document.createTextNode(display);
-  return createRuleLink(display, { kind: "sourcebook", id, name: display }, opts);
-}
 
 function openSourcebookSectionById(sourcebookIdOrTitle, opts = {}) {
   if (typeof openSourcebookSectionByIdImpl === "function") {

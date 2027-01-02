@@ -80,6 +80,15 @@ function _compCollectStructuredPoolRecharge(comp) {
           restRestore: resolveResourcePoolRestRestore(ef),
           rechargeRate: ef.rechargeRate && typeof ef.rechargeRate === "object" ? ef.rechargeRate : null
         });
+      } else if (ef && ef.type === "grantPower" && ef.power && Number(ef.freeCasts) > 0) {
+        const gpId = "gpFree:" + normalizeName(ef.power);
+        map.set(gpId, {
+          name: ef.power + " (Free Cast)",
+          unit: "",
+          recharge: ef.recharge || "long",
+          restRestore: null,
+          rechargeRate: null
+        });
       }
     }
   };
@@ -91,6 +100,29 @@ function _compCollectStructuredPoolRecharge(comp) {
     scan(tr?.effects);
   }
   return map;
+}
+
+function _compHasShortRestTechPool(comp) {
+  const sb = comp?.statblock || {};
+  const casting = Array.isArray(sb.casting) ? sb.casting : [];
+  for (const blk of casting) {
+    if (!blk || blk.innate) continue;
+    if (String(blk.kind || "").toLowerCase() !== "tech") continue;
+    if (!(Number(blk.points) > 0)) continue;
+    const rch = String(blk.recharge || blk.resetOn || "short").toLowerCase();
+    if (rch !== "long") return true;
+  }
+  const hasTechPoolMod = effs => (Array.isArray(effs) ? effs : []).some(ef =>
+    ef && ef.type === "pointPoolMod" &&
+    String(ef.pool || "").toLowerCase() === "tech" &&
+    Number(ef.maxBonus) > 0 &&
+    String(ef.recharge || "short").toLowerCase() !== "long"
+  );
+  if (hasTechPoolMod(sb.effects)) return true;
+  for (const list of [sb.traits, sb.actions, sb.bonusActions, sb.reactions]) {
+    if ((Array.isArray(list) ? list : []).some(it => hasTechPoolMod(it?.effects))) return true;
+  }
+  return resolveCompanionSelectedTraits(comp).some(tr => hasTechPoolMod(tr?.effects));
 }
 
 function _formatCompanionPartialPoolDeltas(compBefore, compAfter) {
@@ -107,6 +139,47 @@ function _formatCompanionPartialPoolDeltas(compBefore, compAfter) {
     }
   }
   return deltas;
+}
+
+function _companionHitDicePool(comp, profile = null, session = null) {
+  if (!comp || typeof comp !== "object") {
+    return { max: 0, dieSize: 0, conMod: 0, spent: 0, remaining: 0, effectiveMaxHp: 1 };
+  }
+  const core = computeCompanionCoreStats(comp, profile, session);
+  const hpInfo = core?.hpInfo || computeCompanionMaxHp(comp, profile);
+  let effectiveMaxHp = Number(core?.effectiveMaxHp);
+  if (!Number.isFinite(effectiveMaxHp) || effectiveMaxHp < 1) {
+    effectiveMaxHp = Number(hpInfo?.maxHp);
+  }
+  if (!Number.isFinite(effectiveMaxHp) || effectiveMaxHp < 1) {
+    effectiveMaxHp = Math.max(1, Math.trunc(Number(comp.statblock?.hp?.average) || 1));
+  } else {
+    effectiveMaxHp = Math.max(1, Math.trunc(effectiveMaxHp));
+  }
+  let max = 0;
+  let dieSize = 0;
+  let conMod = 0;
+  if (hpInfo?.mode === "hitDie") {
+    max = Math.max(1, Math.trunc(Number(hpInfo.level) || 1));
+    dieSize = Math.max(4, Math.min(12, Math.trunc(Number(hpInfo.hitDieSize) || 6)));
+    conMod = Number(hpInfo.conMod) || 0;
+  } else {
+    const rawFormula = String(comp.statblock?.hp?.formula || "").trim();
+    if (rawFormula) {
+      try {
+        const parsed = parseDiceFormula(rawFormula, { allowSuffix: true });
+        if (parsed && parsed.count > 0 && parsed.die > 0) {
+          max = Math.max(1, Math.trunc(parsed.count));
+          dieSize = Math.max(4, Math.min(12, Math.trunc(parsed.die)));
+        }
+      } catch {}
+    }
+    const effCon = Number(core?.effectiveScores?.Constitution ?? comp.statblock?.scores?.Constitution);
+    conMod = Number.isFinite(effCon) ? Math.floor((effCon - 10) / 2) : 0;
+  }
+  const rawSpent = Number.isFinite(Number(comp.hitDiceSpent)) ? Math.max(0, Math.trunc(Number(comp.hitDiceSpent))) : 0;
+  const spent = max > 0 ? Math.min(max, rawSpent) : 0;
+  return { max, dieSize, conMod, spent, remaining: Math.max(0, max - spent), effectiveMaxHp };
 }
 
 function longRestCompanion(comp, profile = null, session = null) {
@@ -159,6 +232,13 @@ function longRestCompanion(comp, profile = null, session = null) {
   }
   clearTempMaxPoolReductionsForRest(comp, "long");
   delete comp.restToolSpecialUsed;
+  const hdPool = _companionHitDicePool(comp, profile, session);
+  if (hdPool.max > 0) {
+    const recover = Math.max(1, Math.floor(hdPool.max / 2));
+    comp.hitDiceSpent = Math.max(0, hdPool.spent - recover);
+  } else {
+    comp.hitDiceSpent = 0;
+  }
   comp.forceUsed = 0;
   comp.techUsed = 0;
   endConcentration(comp, "", { reason: "rest" });
@@ -182,23 +262,29 @@ function shortRestCompanion(comp, profile = null) {
       comp.statblockState.limitedSpent = comp.limitedSpent;
     }
   }
-  comp.techUsed = 0;
+  if (_compHasShortRestTechPool(comp)) {
+    comp.techUsed = 0;
+  }
   if (comp.limitedSpent && typeof comp.limitedSpent === "object") {
     const sb = comp.statblock || {};
     const rawActs = Array.isArray(sb.actions) ? sb.actions : [];
     const orderedActs = [...rawActs.filter(a => a?.isMultiattack), ...rawActs.filter(a => !a?.isMultiattack)];
+    const allTraits = [
+      ...(Array.isArray(sb.traits) ? sb.traits : []),
+      ...resolveCompanionSelectedTraits(comp)
+    ];
     const groups = [
       ["act", orderedActs],
       ["bonus", sb.bonusActions || []],
       ["react", sb.reactions || []],
-      ["trait", sb.traits || []]
+      ["trait", allTraits]
     ];
     for (const [pref, arr] of groups) {
       arr.forEach((item, idx) => {
-        const ag = Array.isArray(item?.effects) ? item.effects.find(e => e && e.type === "actionGrant") : null;
-        const effCadence = item?.cadence || ag?.cadence || "";
-        if (effCadence === "oncePerShortRest") {
-          const slug = String(item.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+        const isShortRestLimited = item?.cadence === "oncePerShortRest" ||
+          (Array.isArray(item?.effects) && item.effects.some(e => e && e.type === "actionGrant" && e.cadence === "oncePerShortRest"));
+        if (isShortRestLimited) {
+          const slug = String(item?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
           delete comp.limitedSpent[`${pref}:${slug || idx}:${idx}`];
         }
       });
@@ -464,7 +550,7 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   return next;
 }
 
-function shortRestOutcome(session, profile, rolls, useForceRecovery = false, useTimelessVessel = false, useVigorousVirility = false, restChoices = null) {
+function shortRestOutcome(session, profile, rolls, useForceRecovery = false, useTimelessVessel = false, useVigorousVirility = false, restChoices = null, companionHitDice = null) {
   const next = structuredClone(session);
   next.playerCombat = null;
   next.reactionUsed = false;
@@ -475,7 +561,24 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
   next.castingRiderLedger = typeof resetCastingRiderLedgerPure === "function" ? resetCastingRiderLedgerPure(next).ledger : { powers: {}, creatures: {} };
   if (next.spent?.relentlessRage) next.spent.relentlessRage = 0;
   if (!profile?.isStatblock && Array.isArray(next.companions) && next.companions.length) {
-    for (const comp of next.companions) shortRestCompanion(comp, profile);
+    for (const comp of next.companions) {
+      shortRestCompanion(comp, profile);
+      const spend = companionHitDice && comp?.id ? companionHitDice[comp.id] : null;
+      if (spend && typeof spend === "object") {
+        const pool = _companionHitDicePool(comp, profile, next);
+        const diceToSpend = pool.remaining > 0
+          ? Math.min(pool.remaining, Math.max(0, Math.trunc(Number(spend.dice) || 0)))
+          : 0;
+        const healTotal = Math.max(0, Math.trunc(Number(spend.healing) || 0));
+        if (diceToSpend > 0) {
+          comp.hitDiceSpent = Math.min(pool.max, pool.spent + diceToSpend);
+          if (healTotal > 0) {
+            const curHp = Math.max(0, Math.trunc(Number(comp.hp) || 0));
+            comp.hp = Math.min(pool.effectiveMaxHp, curHp + healTotal);
+          }
+        }
+      }
+    }
   }
   if (Array.isArray(next.deployables) && next.deployables.length) {
     if (typeof applyRestToDeployables === "function") next.deployables = applyRestToDeployables(next.deployables, "short").next;
@@ -591,7 +694,7 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
         label: "Hit Dice",
         tag: "Long Rest",
         countText: beforeTxt !== afterTxt ? (beforeTxt + " → " + afterTxt) : beforeTxt,
-        note: beforeTxt !== afterTxt ? "Recovering on long rest" : "Full",
+        note: beforeTxt !== afterTxt ? "Recovering on Long Rest" : "Full",
         interactive: false
       });
     }
@@ -607,18 +710,18 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
     if (nxt.value > res.value) {
       const delta = nxt.value - res.value;
       if (nxt.value < res.max || res.restRestore || res.unit) {
-        note = "+" + delta + unitSuffix + (isLong ? " on long rest" : " on short rest");
+        note = "+" + delta + unitSuffix + (isLong ? " on Long Rest" : " on Short Rest");
       } else {
-        note = isLong ? "Restores on long rest" : "Restores on short rest";
+        note = isLong ? "Restores on Long Rest" : "Restores on Short Rest";
       }
     } else if (nxt.value < res.value) {
       note = "Using on this rest";
     } else if (res.value <= 0) {
       note = res.resetOn === "short"
-        ? "Spent · resets on short rest"
+        ? "Spent · resets on Short Rest"
         : res.resetOn === "timed"
           ? (res.note || "Spent · timed recharge")
-          : "Spent · resets on long rest";
+          : "Spent · resets on Long Rest";
     } else if (!isLong && res.id === "forceRecovery" && !(session.forceUsed > 0)) {
       note = "Ready · Force Points full";
     } else if (!isLong && res.id === "feat_vigorous_virility_exhaustion" && !(session.exhaustion > 0)) {
@@ -675,6 +778,62 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
   }
 }
 
+/**
+ * Builds deduplicated Long Rest Maintenance Mode summary lines for attached
+ * droid companions. Excludes turrets/constructs even when they share
+ * biologyRule.kind === "droid" for non-maintenance traits.
+ * @param {any} session
+ * @param {any} profile
+ * @returns {string[]}
+ */
+function _resolveDroidCompanionMaintenanceNotes(session, profile) {
+  const comps = Array.isArray(session?.companions) ? session.companions : [];
+  if (!comps.length) return [];
+  const out = [];
+  const fallbackText = "Spend 3 hours performing routine maintenance during a Long Rest (disadvantage on Wisdom (Perception) checks).";
+  for (const comp of comps) {
+    if (!comp || typeof comp !== "object") continue;
+    const compKind = String(comp.kind || "").trim().toLowerCase();
+    const creatureType = String(comp.statblock?.creatureType || comp.statblock?.type || "").trim().toLowerCase();
+    const traits = [
+      ...(Array.isArray(comp.statblock?.traits) ? comp.statblock.traits : []),
+      ...resolveCompanionSelectedTraits(comp)
+    ];
+    const hasDroidBiology = traits.some(tr =>
+      Array.isArray(tr?.effects) && tr.effects.some(ef => ef?.type === "biologyRule" && ef.kind === "droid")
+    );
+    const isExplicitDroid = compKind === "droid" || compKind === "tracker_droid" || creatureType === "droid";
+    const isNonDroidConstruct = compKind === "turret" || creatureType === "construct";
+    if (!isExplicitDroid && !(hasDroidBiology && !isNonDroidConstruct)) continue;
+
+    const compName = String(comp.name || comp.statblock?.name || "Droid companion").trim();
+    const seen = new Set();
+    let emittedMaintenance = false;
+    for (const tr of traits) {
+      for (const ef of (Array.isArray(tr?.effects) ? tr.effects : [])) {
+        if (!ef || ef.type !== "contextualNote") continue;
+        if (ef.surface !== "rests") continue;
+        if (ef.restKind && ef.restKind !== "long") continue;
+        const title = String(ef.title || tr.name || "Maintenance Mode").trim();
+        const rawText = String(ef.text || "").trim();
+        if (!rawText) continue;
+        const txt = interpolateRuleTokens(rawText, profile, session);
+        const key = `${normalizeName(title)}|${normalizeName(txt)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(`${compName}: ${title} — ${txt}`);
+        if (normalizeName(title).includes("maintenance") || normalizeName(txt).includes("maintenance")) {
+          emittedMaintenance = true;
+        }
+      }
+    }
+    if (!emittedMaintenance) {
+      out.push(`${compName}: Maintenance Mode — ${fallbackText}`);
+    }
+  }
+  return out;
+}
+
 function restSummary() {
   const {profile, session} = app.character;
   const long = rest.kind === "long";
@@ -728,7 +887,7 @@ function restSummary() {
     const activeConcs = activeConcentrations(session);
     if (activeConcs.length) summary("End Concentration (" + activeConcs.join(", ") + ")");
     if (session.exhaustion !== next.exhaustion) summary("Exhaustion " + session.exhaustion + " → " + next.exhaustion);
-    if (session.effects.length !== next.effects.length) summary("Clear effects marked to end on a long rest");
+    if (session.effects.length !== next.effects.length) summary("Clear effects marked to end on a Long Rest");
     if ((session.consumableEffects || []).length) summary("Clear active consumable effects");
     if (!profile?.isStatblock && Array.isArray(session.companions) && session.companions.length) {
       const compLines = [];
@@ -736,13 +895,19 @@ function restSummary() {
         const nc = next.companions?.[i];
         if (!c || !nc) return;
         const spentChanged = JSON.stringify(c.spent || {}) !== JSON.stringify(nc.spent || {});
-        const changed = c.hp !== nc.hp || (c.temp || 0) > 0 || c.reactionUsed ||
+        const hdBeforeC = _companionHitDicePool(c, profile, session);
+        const hdAfterC = _companionHitDicePool(nc, profile, next);
+        const hdChanged = hdBeforeC.spent !== hdAfterC.spent;
+        const changed = c.hp !== nc.hp || (c.temp || 0) > 0 || c.reactionUsed || hdChanged ||
           Object.keys(c.rechargeSpent || {}).length > 0 || Object.keys(c.limitedSpent || {}).length > 0 ||
           spentChanged ||
           (c.effects || []).length !== (nc.effects || []).length ||
           (Number(c.forceUsed) || 0) > 0 || (Number(c.techUsed) || 0) > 0 || Boolean(c.concentration);
         if (!changed) return;
         const partialDeltas = _formatCompanionPartialPoolDeltas(c, nc);
+        if (hdChanged) {
+          partialDeltas.push("Hit Dice " + hdBeforeC.remaining + " → " + hdAfterC.remaining);
+        }
         const nm = c.name || "Companion";
         compLines.push(partialDeltas.length ? (nm + " (" + partialDeltas.join(", ") + ")") : nm);
       });
@@ -752,7 +917,12 @@ function restSummary() {
     }
     if (conditionState(next).weakened && session.hp < hitPointMaximum(profile, next)) summary("Weakened halves HP recovered");
     _renderRestOnlyPools(profile, session, next, true);
-    getElementById("restNoRecovery").hidden = list.childElementCount > 1 || session.hp !== next.hp;
+    const noRecEl = getElementById("restNoRecovery");
+    if (noRecEl) {
+      const hideNoRec = list.childElementCount > 1 || session.hp !== next.hp;
+      noRecEl.hidden = hideNoRec;
+      noRecEl.textContent = hideNoRec ? "" : "HP and tracked resources are already full.";
+    }
   } else {
     let srOtherStartIdx = 0;
     const frBox = getElementById("restForceRecovery");
@@ -792,7 +962,7 @@ function restSummary() {
     if (useVV) {
       summary((rest.exhRestSource || "Short Rest Recovery") + " · Spend 1 Hit Die to remove 1 level of Exhaustion (once per Long Rest)");
     }
-    const preview = shortRestOutcome(session, profile, rest.rolls, useFR, useTV, useVV);
+    const preview = shortRestOutcome(session, profile, rest.rolls, useFR, useTV, useVV, null, rest.companionHitDice);
     const srNextResById = new Map(characterResources(profile, preview).map(r => [r.id, r]));
     for (const res of characterResources(profile, session)) {
       if (res.isHitDiePool || res.id === "tempForce" || res.id === "tempTech") continue;
@@ -816,14 +986,22 @@ function restSummary() {
       session.companions.forEach((c, i) => {
         const nc = preview.companions?.[i];
         if (!c || !nc) return;
-        const changed = Boolean(c.reactionUsed) ||
+        const hdBeforeC = _companionHitDicePool(c, profile, session);
+        const hdAfterC = _companionHitDicePool(nc, profile, preview);
+        const diceSpent = Math.max(0, hdAfterC.spent - hdBeforeC.spent);
+        const healedHp = Math.max(0, (Number(nc.hp) || 0) - (Number(c.hp) || 0));
+        const changed = Boolean(c.reactionUsed) || diceSpent > 0 || healedHp > 0 ||
           Object.keys(c.rechargeSpent || {}).length !== Object.keys(nc.rechargeSpent || {}).length ||
-          Object.keys(c.limitedSpent || {}).length !== Object.keys(nc.limitedSpent || {}).length ||
+          JSON.stringify(c.limitedSpent || {}) !== JSON.stringify(nc.limitedSpent || {}) ||
           JSON.stringify(c.spent || {}) !== JSON.stringify(nc.spent || {}) ||
           (c.effects || []).length !== (nc.effects || []).length ||
           (Number(c.techUsed) || 0) !== (Number(nc.techUsed) || 0);
         if (!changed) return;
         const partialDeltas = _formatCompanionPartialPoolDeltas(c, nc);
+        if (diceSpent > 0) {
+          const dieWord = diceSpent === 1 ? "Hit Die" : "Hit Dice";
+          partialDeltas.push((healedHp > 0 ? ("+" + healedHp + " HP, ") : "") + diceSpent + " " + dieWord);
+        }
         const nm = c.name || "Companion";
         compLines.push(partialDeltas.length ? (nm + ": " + partialDeltas.join(", ")) : nm);
       });
@@ -914,9 +1092,18 @@ function restSummary() {
       appendText(rolls, "li", r.key + " " + r.roll + " " + signed(constitution) + " CON → +" + gained + " HP");
     }
     rolls.hidden = !normRolls.length;
-    getElementById("removeRestHitDie").hidden = !normRolls.length;
+    const rmBtn = getElementById("removeRestHitDie");
+    if (rmBtn) {
+      rmBtn.hidden = !normRolls.length;
+      rmBtn.textContent = normRolls.length ? "Remove last die" : "";
+    }
+    _renderRestCompanionHealing(profile, session, preview);
     _renderRestOnlyPools(profile, session, preview, false);
-    getElementById("restNoRecovery").hidden = true;
+    const noRecEl = getElementById("restNoRecovery");
+    if (noRecEl) {
+      noRecEl.hidden = true;
+      noRecEl.textContent = "";
+    }
   }
   const restTriggerSpecs = resolveRestTriggerChoices(profile, session, rest.kind);
   const restTriggerNames = new Set();
@@ -946,7 +1133,201 @@ function restSummary() {
     const sameTitle = cn.title && cn.source && (normalizeName(cn.title) === normalizeName(cn.source) || normalizeName(cn.title).startsWith(normalizeName(cn.source) + " ("));
     summary(sameTitle ? `${cn.title}: ${txt}` : `${cn.title}: ${txt} (${cn.source})`);
   }
+  if (long && !profile?.isStatblock) {
+    for (const line of _resolveDroidCompanionMaintenanceNotes(session, profile)) {
+      summary(line);
+    }
+  }
   return healing;
+}
+
+function _clearRestCompanionHealing() {
+  const host = getElementById("restCompanionHealing");
+  if (!host) return;
+  host.replaceChildren();
+  host.hidden = true;
+  host.removeAttribute("aria-labelledby");
+  delete host.dataset.compSig;
+}
+
+function _renderRestCompanionHealing(profile, session, preview) {
+  const host = getElementById("restCompanionHealing");
+  if (!host) return;
+  if (!rest || rest.kind === "long" || profile?.isStatblock || !Array.isArray(session?.companions) || !session.companions.length) {
+    _clearRestCompanionHealing();
+    return;
+  }
+  const eligible = [];
+  session.companions.forEach((comp, idx) => {
+    if (!comp || typeof comp !== "object") return;
+    const pool = _companionHitDicePool(comp, profile, session);
+    if (pool.max <= 0) return;
+    const prevComp = preview?.companions?.[idx] || comp;
+    const afterPool = _companionHitDicePool(prevComp, profile, preview || session);
+    eligible.push({ comp, prevComp, pool, afterPool });
+  });
+  if (!eligible.length) {
+    _clearRestCompanionHealing();
+    return;
+  }
+  if (!rest.companionHitDice || typeof rest.companionHitDice !== "object") {
+    rest.companionHitDice = {};
+  }
+  const sig = eligible.map(item => item.comp.id + ":" + item.pool.max + ":" + item.pool.dieSize).join("|");
+  if (host.dataset.compSig !== sig) {
+    host.replaceChildren();
+    host.dataset.compSig = sig;
+    const head = document.createElement("div");
+    head.className = "top wrap";
+    const h3 = appendText(head, "h3", "Companion Hit Dice");
+    h3.id = "restCompanionTitle";
+    host.setAttribute("aria-labelledby", "restCompanionTitle");
+    host.append(head);
+
+    for (const item of eligible) {
+      const { comp, pool } = item;
+      const cid = comp.id;
+      const nm = comp.name || "Companion";
+      if (!rest.companionHitDice[cid]) rest.companionHitDice[cid] = { dice: 0, healing: 0 };
+
+      const card = document.createElement("div");
+      card.className = "dieRollBox";
+      card.dataset.compRestCard = cid;
+
+      const rowHead = document.createElement("div");
+      rowHead.className = "top wrap";
+      appendText(rowHead, "strong", nm);
+      const remSpan = appendText(rowHead, "span", "");
+      remSpan.className = "muted";
+      remSpan.dataset.compHdRem = cid;
+      card.append(rowHead);
+
+      const banner = document.createElement("div");
+      banner.className = "dieLiveBanner";
+      const left = document.createElement("div");
+      const formulaEl = appendText(left, "div", "");
+      formulaEl.className = "dieLiveFormula";
+      formulaEl.dataset.compHdFormula = cid;
+      const totalEl = appendText(left, "div", "");
+      totalEl.className = "dieLiveTotal";
+      totalEl.setAttribute("role", "status");
+      totalEl.dataset.compHdTotal = cid;
+      banner.append(left);
+      const impactEl = appendText(banner, "div", "");
+      impactEl.className = "dieLiveImpact";
+      impactEl.dataset.compHdImpact = cid;
+      card.append(banner);
+
+      const promptEl = appendText(card, "small", "Roll 1d" + pool.dieSize + " at the table and enter total healing");
+      promptEl.className = "muted";
+      promptEl.dataset.compHdPrompt = cid;
+
+      const ctrlRow = document.createElement("div");
+      ctrlRow.className = "dieInputRow";
+
+      const stepper = document.createElement("div");
+      stepper.className = "moveStepper";
+      stepper.setAttribute("role", "group");
+      stepper.setAttribute("aria-label", "Hit Dice to spend for " + nm);
+
+      const decBtn = appendText(stepper, "button", "−");
+      decBtn.type = "button";
+      decBtn.className = "moveStepperBtn";
+      decBtn.dataset.compHdDec = cid;
+      decBtn.setAttribute("aria-label", "Spend fewer Hit Dice for " + nm);
+
+      const countSpan = appendText(stepper, "span", "0");
+      countSpan.className = "moveStepperVal";
+      countSpan.dataset.compHdCount = cid;
+
+      const incBtn = appendText(stepper, "button", "+");
+      incBtn.type = "button";
+      incBtn.className = "moveStepperBtn";
+      incBtn.dataset.compHdInc = cid;
+      incBtn.setAttribute("aria-label", "Spend one more Hit Die for " + nm);
+
+      decBtn.addEventListener("click", () => {
+        const entry = rest.companionHitDice[cid] || { dice: 0, healing: 0 };
+        entry.dice = Math.max(0, (Number(entry.dice) || 0) - 1);
+        if (entry.dice === 0) {
+          entry.healing = 0;
+          healInput.value = "";
+        }
+        rest.companionHitDice[cid] = entry;
+        restSummary();
+      });
+      incBtn.addEventListener("click", () => {
+        const curPool = _companionHitDicePool(comp, app.character?.profile || profile, app.character?.session || session);
+        const entry = rest.companionHitDice[cid] || { dice: 0, healing: 0 };
+        entry.dice = Math.min(curPool.remaining, (Number(entry.dice) || 0) + 1);
+        rest.companionHitDice[cid] = entry;
+        restSummary();
+      });
+
+      const healInput = document.createElement("input");
+      healInput.type = "number";
+      healInput.min = "0";
+      healInput.step = "1";
+      healInput.inputMode = "numeric";
+      healInput.placeholder = "—";
+      healInput.dataset.compHdHeal = cid;
+      healInput.setAttribute("aria-label", "Table-rolled healing total for " + nm);
+      healInput.addEventListener("input", () => {
+        const curPool = _companionHitDicePool(comp, app.character?.profile || profile, app.character?.session || session);
+        const entry = rest.companionHitDice[cid] || { dice: 0, healing: 0 };
+        const raw = healInput.value.trim();
+        const val = raw === "" ? 0 : Math.max(0, Math.trunc(Number(raw) || 0));
+        entry.healing = val;
+        if (val > 0 && (Number(entry.dice) || 0) === 0 && curPool.remaining > 0) {
+          entry.dice = 1;
+        }
+        rest.companionHitDice[cid] = entry;
+        restSummary();
+      });
+
+      ctrlRow.append(stepper, healInput);
+      card.append(ctrlRow);
+      host.append(card);
+    }
+  }
+
+  host.hidden = false;
+  const cards = Array.from(host.children).filter(el => el.dataset?.compRestCard);
+  for (const item of eligible) {
+    const { comp, prevComp, pool, afterPool } = item;
+    const cid = comp.id;
+    const card = cards.find(el => el.dataset.compRestCard === cid);
+    if (!card) continue;
+    const entry = rest.companionHitDice[cid] || { dice: 0, healing: 0 };
+    const diceSpent = Math.min(pool.remaining, Math.max(0, Math.trunc(Number(entry.dice) || 0)));
+    const curHp = Math.max(0, Math.trunc(Number(comp.hp) || 0));
+    const nextHp = Math.max(0, Math.trunc(Number(prevComp.hp) || 0));
+    const healedNow = Math.max(0, nextHp - curHp);
+    const countForFormula = diceSpent > 1 ? diceSpent : 1;
+    const conTotal = pool.conMod * countForFormula;
+    const conText = pool.conMod
+      ? (conTotal > 0 ? " + " + conTotal : " − " + Math.abs(conTotal)) + " (Constitution)"
+      : "";
+
+    const remEl = card.querySelector("[data-comp-hd-rem]");
+    if (remEl) remEl.textContent = afterPool.remaining + "/" + pool.max + " d" + pool.dieSize + " available";
+    const formulaEl = card.querySelector("[data-comp-hd-formula]");
+    if (formulaEl) formulaEl.textContent = countForFormula + "d" + pool.dieSize + conText;
+    const promptEl = card.querySelector("[data-comp-hd-prompt]");
+    if (promptEl) promptEl.textContent = "Roll " + countForFormula + "d" + pool.dieSize + " at the table and enter total healing";
+    const totalEl = card.querySelector("[data-comp-hd-total]");
+    if (totalEl) totalEl.textContent = diceSpent > 0 ? ("+" + healedNow + " HP") : "— HP";
+    const impactEl = card.querySelector("[data-comp-hd-impact]");
+    if (impactEl) impactEl.textContent = "HP " + curHp + " → " + nextHp + " / " + pool.effectiveMaxHp;
+    const countEl = card.querySelector("[data-comp-hd-count]");
+    if (countEl) countEl.textContent = diceSpent + (diceSpent === 1 ? " die" : " dice");
+    const decEl = card.querySelector("[data-comp-hd-dec]");
+    if (decEl) decEl.disabled = diceSpent <= 0;
+    const incEl = card.querySelector("[data-comp-hd-inc]");
+    if (incEl) incEl.disabled = diceSpent >= pool.remaining;
+    const healEl = card.querySelector("[data-comp-hd-heal]");
+    if (healEl) healEl.disabled = pool.remaining <= 0;
+  }
 }
 
 let _restDialogTrigger = null;
@@ -973,6 +1354,7 @@ function openRest(kind, triggerEl = null) {
   rest = {
     kind,
     rolls: [],
+    companionHitDice: {},
     selectedDieKey: firstAvail?.key || ("d" + (profile.hitDie || 8)),
     canForceRecovery,
     forceRecovery: canForceRecovery,
@@ -982,12 +1364,15 @@ function openRest(kind, triggerEl = null) {
     vigorousVirility: false,
     exhRestSource: exhRestEffOpen?.source?.name || ""
   };
-  const title = kind === "long" ? "Long rest" : "Short rest";
+  const title = kind === "long" ? "Long Rest" : "Short Rest";
   getElementById("restTitle").textContent = title;
-  getElementById("takeRest").textContent = "Take " + title.toLowerCase();
-  getElementById("shortRestHealing").hidden = kind === "long";
-  getElementById("restProvisionsField").hidden = kind !== "long" ||
-    !(session.exhaustion || session.rage?.exhaustionDue);
+  getElementById("takeRest").textContent = "Take " + title;
+  const isLong = kind === "long";
+  getElementById("shortRestHealing").hidden = isLong;
+  const showProvisions = isLong && Boolean(session.exhaustion || session.rage?.exhaustionDue);
+  getElementById("restProvisionsField").hidden = !showProvisions;
+  const provLabel = getElementById("restProvisionsLabel");
+  if (provLabel) provLabel.textContent = showProvisions ? "Had food and drink" : "";
   getElementById("restProvisions").checked = true;
   const frField = getElementById("restForceRecoveryField");
   const frInput = getElementById("restForceRecovery");
@@ -996,7 +1381,11 @@ function openRest(kind, triggerEl = null) {
     frInput.checked = canForceRecovery;
     const gain = canForceRecovery ? Math.min(session.forceUsed || 0, forceRecoveryAmount(profile, session)) : 0;
     const frLabel = getElementById("restForceRecoveryLabel");
-    if (frLabel) frLabel.textContent = "Use Force Recovery (+" + gain + " Force Points · once per Long Rest)";
+    if (frLabel) {
+      frLabel.textContent = canForceRecovery
+        ? ("Use Force Recovery (+" + gain + " Force Points · once per Long Rest)")
+        : "";
+    }
   }
   const tvField = getElementById("restTimelessVesselField");
   const tvInput = getElementById("restTimelessVessel");
@@ -1004,22 +1393,28 @@ function openRest(kind, triggerEl = null) {
   if (tvField && tvInput) {
     const hasExh = (session.exhaustion || 0) > 0;
     const hasBothTV = hasExh && hasSlowed;
+    const showTvSel = Boolean(canTimelessVessel && hasBothTV);
     tvField.hidden = !canTimelessVessel;
     tvInput.checked = false;
     tvInput.disabled = false;
     if (tvSel) {
-      tvSel.hidden = !(canTimelessVessel && hasBothTV);
+      tvSel.hidden = !showTvSel;
       const initTv = hasExh ? "exhaustion" : "slowed";
       tvSel.dataset.value = initTv;
       for (const btn of tvSel.querySelectorAll("button[data-value]")) {
         btn.setAttribute("aria-pressed", String(btn.dataset.value === initTv));
+        btn.textContent = showTvSel
+          ? (btn.dataset.value === "exhaustion" ? "Remove 1 Exhaustion" : "Remove 1 Slowed")
+          : "";
       }
     }
     const tvLabel = getElementById("restTimelessVesselLabel");
     if (tvLabel) {
-      tvLabel.textContent = hasBothTV
-        ? "Use Timeless Vessel (spend 1 Hit Die)"
-        : ("Use Timeless Vessel (spend 1 Hit Die to remove 1 " + (hasExh ? "Exhaustion" : "Slowed") + ")");
+      tvLabel.textContent = canTimelessVessel
+        ? (hasBothTV
+          ? "Use Timeless Vessel (spend 1 Hit Die)"
+          : ("Use Timeless Vessel (spend 1 Hit Die to remove 1 " + (hasExh ? "Exhaustion" : "Slowed") + ")"))
+        : "";
     }
   }
   const vvField = getElementById("restVigorousVirilityField");
@@ -1028,10 +1423,37 @@ function openRest(kind, triggerEl = null) {
     vvField.hidden = !canVigorousVirility;
     vvInput.checked = false;
     const vvLabel = getElementById("restVigorousVirilityLabel");
-    if (vvLabel) vvLabel.textContent = "Use " + (rest.exhRestSource || "Short Rest Recovery") + " (spend 1 Hit Die to remove 1 Exhaustion · once per Long Rest)";
+    if (vvLabel) {
+      vvLabel.textContent = canVigorousVirility
+        ? ("Use " + (rest.exhRestSource || "Short Rest Recovery") + " (spend 1 Hit Die to remove 1 Exhaustion · once per Long Rest)")
+        : "";
+    }
   }
   const hdChips = getElementById("hitDieChips");
   if (hdChips) delete hdChips.dataset.dieSides;
+  const hdInputEl = getElementById("restHitDieInput");
+  if (hdInputEl) hdInputEl.value = "";
+  const hdTitle = getElementById("hitDiceTitle");
+  if (hdTitle) hdTitle.textContent = isLong ? "" : "Hit Dice";
+  const addHdBtn = getElementById("addRestHitDieBtn");
+  if (addHdBtn) addHdBtn.textContent = isLong ? "" : "Add";
+  if (isLong) {
+    for (const id of ["restDiceRemaining", "restHitDieFormula", "restHealingPreview", "restHpImpact", "restHitDiePrompt", "rollHitDie"]) {
+      const el = getElementById(id);
+      if (el) el.textContent = "";
+    }
+    const poolSel = getElementById("hitDiePoolSelector");
+    if (poolSel) { poolSel.replaceChildren(); poolSel.hidden = true; }
+    getElementById("restHitDiePoolHint")?.remove();
+    if (hdChips) hdChips.replaceChildren();
+    const rollsEl = getElementById("restHitDieRolls");
+    if (rollsEl) { rollsEl.replaceChildren(); rollsEl.hidden = true; }
+    const rmEl = getElementById("removeRestHitDie");
+    if (rmEl) { rmEl.textContent = ""; rmEl.hidden = true; }
+    _clearRestCompanionHealing();
+  } else {
+    _clearRestCompanionHealing();
+  }
   restSummary();
   getElementById("restDialog").showModal();
   getElementById("restTitle").focus();
@@ -1111,13 +1533,14 @@ function wireRests() {
     restSummary();
     dialog.close();
     if (restKindDone === "long") {
-      transact("Took a long rest", character => {
+      transact("Took a Long Rest", character => {
         character.session = longRestOutcome(character.session, character.profile, getElementById("restProvisions").checked);
         return character;
       });
     } else {
-      transact("Took a short rest", character => {
-        character.session = shortRestOutcome(character.session, character.profile, rest.rolls, Boolean(rest.forceRecovery), rest.timelessVessel || false, Boolean(rest.vigorousVirility));
+      const compSpends = structuredClone(rest.companionHitDice || {});
+      transact("Took a Short Rest", character => {
+        character.session = shortRestOutcome(character.session, character.profile, rest.rolls, Boolean(rest.forceRecovery), rest.timelessVessel || false, Boolean(rest.vigorousVirility), null, compSpends);
         return character;
       });
     }
@@ -1157,8 +1580,8 @@ function _resolveRestSwapState(profile, session, spec) {
       const r = typeof itemRule === "function" ? itemRule(opt) : null;
       const grp = equipmentGroup(r);
       const b = spec.infuseBonus || 1;
-      if (grp === "armor" || grp === "shield") return "Infuse with +" + b + " AC until your next long rest.";
-      return "Infuse with +" + b + " to attack and damage rolls until your next long rest.";
+      if (grp === "armor" || grp === "shield") return "Infuse with +" + b + " AC until your next Long Rest.";
+      return "Infuse with +" + b + " to attack and damage rolls until your next Long Rest.";
     };
     return { current, options, getPreview, isInfuse: true };
   }

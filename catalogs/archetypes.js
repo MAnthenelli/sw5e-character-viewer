@@ -10192,7 +10192,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 2,
         "bondRadius": 10,
         "acMode": "unarmored",
-        "scalingNote": "+2 additional droid traits (swap up to {halfIntMod} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; remote tech casting within 10 ft.",
+        "scalingNote": "+2 additional droid traits (swap up to {halfIntMod} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; remote tech casting within 10 ft.",
         "when": {
           "minLevel": 3,
           "maxLevel": 10
@@ -10225,7 +10225,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 30,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; remote tech casting within 30 ft.",
+        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; remote tech casting within 30 ft.",
         "when": {
           "minLevel": 11,
           "maxLevel": 16
@@ -10269,7 +10269,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 60,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; remote tech casting within 60 ft.",
+        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; remote tech casting within 60 ft.",
         "when": {
           "minLevel": 17
         },
@@ -10328,7 +10328,7 @@ const SW5E_ARCHETYPES = [
         "surface": "rests",
         "restKind": "long",
         "title": "Droid Companion",
-        "text": "Over a long rest, you can install, replace, or remove up to {halfIntMod} droid traits (each trait above {prof} reduces your maximum Tech Points by 1; each Droid Companion Casting use above {prof} also reduces your maximum Tech Points by 1 until you complete a long rest).",
+        "text": "Over a Long Rest, you can install, replace, or remove up to {halfIntMod} droid traits (each trait above {prof} reduces your maximum Tech Points by 1; each Droid Companion Casting use above {prof} also reduces your maximum Tech Points by 1 until you complete a Long Rest).",
         "when": {
           "minLevel": 3
         }
@@ -21446,7 +21446,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 2,
         "bondRadius": 10,
         "acMode": "unarmored",
-        "scalingNote": "+2 additional traits (replace/remove up to {halfIntMod} over a long rest; −2 max Force Points per trait over {prof}); valid target of tracker droid interface; casts your known tech powers within 10 ft without expending tech points.",
+        "scalingNote": "+2 additional traits (replace/remove up to {halfIntMod} over a Long Rest; −2 max Force Points per trait over {prof}); valid target of tracker droid interface; casts your known tech powers within 10 ft without expending tech points.",
         "when": {
           "minLevel": 3,
           "maxLevel": 10
@@ -21482,7 +21482,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 30,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional traits (replace/remove up to {halfIntMod} over a long rest; −2 max Force Points per trait over {prof}); valid target of tracker droid interface; casts your known tech powers within 30 ft without expending tech points.",
+        "scalingNote": "+3 additional traits (replace/remove up to {halfIntMod} over a Long Rest; −2 max Force Points per trait over {prof}); valid target of tracker droid interface; casts your known tech powers within 30 ft without expending tech points.",
         "when": {
           "minLevel": 11,
           "maxLevel": 16
@@ -21518,7 +21518,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 60,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional traits (replace/remove up to {halfIntMod} over a long rest; −2 max Force Points per trait over {prof}); valid target of tracker droid interface; casts your known tech powers within 60 ft without expending tech points.",
+        "scalingNote": "+3 additional traits (replace/remove up to {halfIntMod} over a Long Rest; −2 max Force Points per trait over {prof}); valid target of tracker droid interface; casts your known tech powers within 60 ft without expending tech points.",
         "when": {
           "minLevel": 17
         },
@@ -38217,7 +38217,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 2,
         "bondRadius": 10,
         "acMode": "unarmored",
-        "scalingNote": "+2 additional traits (−1 max Tech Points per trait over {prof}; install/replace/remove up to {halfIntMod} traits per long rest); bonded within 10 feet: reaction to boost a single-target 1st+ level tech power by +1 level at no extra Tech Point cost.",
+        "scalingNote": "+2 additional traits (−1 max Tech Points per trait over {prof}; install/replace/remove up to {halfIntMod} traits per Long Rest); bonded within 10 feet: reaction to boost a single-target 1st+ level tech power by +1 level at no extra Tech Point cost.",
         "when": {
           "minLevel": 3,
           "maxLevel": 10
@@ -38274,7 +38274,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 30,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional traits (−1 max Tech Points per trait over {prof}; install/replace/remove up to {halfIntMod} traits per long rest); bonded within 30 feet: reaction to boost a single-target 1st+ level tech power by +1 level at no extra Tech Point cost.",
+        "scalingNote": "+3 additional traits (−1 max Tech Points per trait over {prof}; install/replace/remove up to {halfIntMod} traits per Long Rest); bonded within 30 feet: reaction to boost a single-target 1st+ level tech power by +1 level at no extra Tech Point cost.",
         "when": {
           "minLevel": 11,
           "maxLevel": 16
@@ -38341,7 +38341,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 60,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional traits (−1 max Tech Points per trait over {prof}; install/replace/remove up to {halfIntMod} traits per long rest); bonded within 60 feet: reaction to boost a single-target 1st+ level tech power by +1 level at no extra Tech Point cost.",
+        "scalingNote": "+3 additional traits (−1 max Tech Points per trait over {prof}; install/replace/remove up to {halfIntMod} traits per Long Rest); bonded within 60 feet: reaction to boost a single-target 1st+ level tech power by +1 level at no extra Tech Point cost.",
         "when": {
           "minLevel": 17
         },
@@ -38407,7 +38407,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "rests",
         "title": "Tracker Droid Companion",
-        "text": "Over a long rest, you can install, replace, or remove up to {halfIntMod} tracker droid traits (each trait above {prof} reduces your maximum Tech Points by 1).",
+        "text": "Over a Long Rest, you can install, replace, or remove up to {halfIntMod} tracker droid traits (each trait above {prof} reduces your maximum Tech Points by 1).",
         "when": {
           "minLevel": 3
         }
@@ -44785,7 +44785,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 2,
         "bondRadius": 10,
         "acMode": "pcIntelligence",
-        "scalingNote": "+2 additional turret traits (swap up to {halfIntModUp} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 10 ft (min range 10 ft) while targeted by tracker droid interface.",
+        "scalingNote": "+2 additional turret traits (swap up to {halfIntModUp} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 10 ft (min range 10 ft) while targeted by tracker droid interface.",
         "when": {
           "minLevel": 3,
           "maxLevel": 6
@@ -44818,7 +44818,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 2,
         "bondRadius": 10,
         "acMode": "pcIntelligence",
-        "scalingNote": "+2 additional turret traits (swap up to {halfIntModUp} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 10 ft (min range 10 ft) while targeted by tracker droid interface. Crisis Management: while you can see your turret, it adds +{halfProf} to non-proficient saving throws.",
+        "scalingNote": "+2 additional turret traits (swap up to {halfIntModUp} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 10 ft (min range 10 ft) while targeted by tracker droid interface. Crisis Management: while you can see your turret, it adds +{halfProf} to non-proficient saving throws.",
         "when": {
           "minLevel": 7,
           "maxLevel": 10
@@ -44861,7 +44861,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 30,
         "acMode": "pcIntelligence",
-        "scalingNote": "+3 additional turret traits (swap up to {halfIntModUp} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 30 ft (min range 30 ft) while targeted by tracker droid interface. Crisis Management: while you can see your turret, it adds +{halfProf} to non-proficient saving throws.",
+        "scalingNote": "+3 additional turret traits (swap up to {halfIntModUp} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 30 ft (min range 30 ft) while targeted by tracker droid interface. Crisis Management: while you can see your turret, it adds +{halfProf} to non-proficient saving throws.",
         "when": {
           "minLevel": 11,
           "maxLevel": 16
@@ -44936,7 +44936,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 60,
         "acMode": "pcIntelligence",
-        "scalingNote": "+3 additional turret traits (swap up to {halfIntModUp} over a long rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 60 ft (min range 60 ft) while targeted by tracker droid interface. Crisis Management: while you can see your turret, it adds +{halfProf} to non-proficient saving throws.",
+        "scalingNote": "+3 additional turret traits (swap up to {halfIntModUp} over a Long Rest; −1 max Tech Points per trait over {prof}); valid target of tracker droid interface; can substitute turret weapon attack for yours; cast 5+ ft tech powers from turret's space within 60 ft (min range 60 ft) while targeted by tracker droid interface. Crisis Management: while you can see your turret, it adds +{halfProf} to non-proficient saving throws.",
         "when": {
           "minLevel": 17
         },
@@ -45056,7 +45056,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "rests",
         "title": "Turret Companion",
-        "text": "Over a long rest, you can install, replace, or remove up to {halfIntModUp} turret traits (each trait above {prof} reduces your maximum Tech Points by 1).",
+        "text": "Over a Long Rest, you can install, replace, or remove up to {halfIntModUp} turret traits (each trait above {prof} reduces your maximum Tech Points by 1).",
         "when": {
           "minLevel": 3
         }
@@ -48170,7 +48170,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 2,
         "bondRadius": 10,
         "acMode": "unarmored",
-        "scalingNote": "+2 additional droid traits (swap up to {halfIntMod} over a long rest; −1 max Tech Points per trait over {prof}); while bonded within 10 ft, use an action to sense droids, constructs, tech focuses, tech powers, and enhanced items within 60 ft.",
+        "scalingNote": "+2 additional droid traits (swap up to {halfIntMod} over a Long Rest; −1 max Tech Points per trait over {prof}); while bonded within 10 ft, use an action to sense droids, constructs, tech focuses, tech powers, and enhanced items within 60 ft.",
         "when": {
           "minLevel": 3,
           "maxLevel": 10
@@ -48203,7 +48203,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 30,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a long rest; −1 max Tech Points per trait over {prof}); while bonded within 30 ft, use an action to sense droids, constructs, tech focuses, tech powers, and enhanced items within 60 ft.",
+        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a Long Rest; −1 max Tech Points per trait over {prof}); while bonded within 30 ft, use an action to sense droids, constructs, tech focuses, tech powers, and enhanced items within 60 ft.",
         "when": {
           "minLevel": 11,
           "maxLevel": 16
@@ -48236,7 +48236,7 @@ const SW5E_ARCHETYPES = [
         "extraTraits": 3,
         "bondRadius": 60,
         "acMode": "unarmored",
-        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a long rest; −1 max Tech Points per trait over {prof}); while bonded within 60 ft, use an action to sense droids, constructs, tech focuses, tech powers, and enhanced items within 60 ft.",
+        "scalingNote": "+3 additional droid traits (swap up to {halfIntMod} over a Long Rest; −1 max Tech Points per trait over {prof}); while bonded within 60 ft, use an action to sense droids, constructs, tech focuses, tech powers, and enhanced items within 60 ft.",
         "when": {
           "minLevel": 17
         },
@@ -48260,7 +48260,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "rests",
         "title": "Tracker Droid Companion",
-        "text": "Over a long rest, you can install, replace, or remove up to {halfIntMod} droid traits (each trait above {prof} reduces your maximum Tech Points by 1).",
+        "text": "Over a Long Rest, you can install, replace, or remove up to {halfIntMod} droid traits (each trait above {prof} reduces your maximum Tech Points by 1).",
         "when": {
           "minLevel": 3
         }

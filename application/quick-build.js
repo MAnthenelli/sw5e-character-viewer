@@ -2442,16 +2442,26 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     }
   }
 
-  // 10. Skill Expertise
+  // 10. Skill & Tool Expertise (preserve valid toolExpertise under shared cap)
   if (spec.skillExpertiseCap > 0) {
     const prof = typeof creatorDraftProficientSkills === "function" ? creatorDraftProficientSkills(draft) : new Set();
-    const validExp = [...new Set(pState.skillExpertise.filter(sk => prof.has(sk)))];
+    const eligTools = new Set(typeof creatorDraftExpertiseEligibleTools === "function" ? creatorDraftExpertiseEligibleTools(draft) : []);
+    const validToolExp = [...new Set((pState.toolExpertise || []).filter(tl => eligTools.has(tl)))].slice(0, spec.skillExpertiseCap);
+    const skillCap = Math.max(0, spec.skillExpertiseCap - validToolExp.length);
+    const validExp = [...new Set((pState.skillExpertise || []).filter(sk => prof.has(sk)))].slice(0, skillCap);
     const orderedProf = _qbSortSkillsByPriority([...prof], priority);
     for (const sk of orderedProf) {
-      if (validExp.length >= spec.skillExpertiseCap) break;
+      if (validExp.length >= skillCap) break;
       if (!validExp.includes(sk)) validExp.push(sk);
     }
-    pState.skillExpertise = validExp.slice(0, spec.skillExpertiseCap);
+    pState.skillExpertise = validExp.slice(0, skillCap);
+    const remCap = Math.max(0, spec.skillExpertiseCap - pState.skillExpertise.length);
+    const finalToolExp = validToolExp.slice(0, remCap);
+    for (const tl of eligTools) {
+      if (finalToolExp.length >= remCap) break;
+      if (!finalToolExp.includes(tl)) finalToolExp.push(tl);
+    }
+    pState.toolExpertise = finalToolExp;
   }
 
   // 11. Post-power signaturePower check (highest-scoring L3 Force power, never index-0)
@@ -3182,6 +3192,7 @@ function _qbSummarizePageFill(beforeDraft, afterDraft, stepNum) {
     const addedNested = Math.max(0, (countNestedMap(aP.classOptionChoices) + countNestedMap(aP.combatOptionChoices)) - (countNestedMap(bP.classOptionChoices) + countNestedMap(bP.combatOptionChoices)));
     if (addedNested > 0) filled.push(addedNested + " nested option choice" + (addedNested === 1 ? "" : "s"));
     diffCount("skillExpertise", "Expertise skill", "Expertise skills");
+    diffCount("toolExpertise", "Expertise tool", "Expertise tools");
     const bCc = beforeDraft.progression?.classChoices || {};
     const aCc = afterDraft.progression?.classChoices || {};
     for (const key of ["forceAffinity", "channelForceChoice", "classChoice", "signaturePower"]) {

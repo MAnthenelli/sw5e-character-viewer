@@ -538,6 +538,7 @@ function createEmptyCreatorDraft() {
       classOptionChoices: {},
       combatOptionChoices: {},
       skillExpertise: [],
+      toolExpertise: [],
       lastNotice: ""
     },
     progression: {
@@ -2899,10 +2900,18 @@ function _pruneCreatorPowersAndOptions(draft) {
   else if (p.classOptions.length > totalOptCap) p.classOptions = p.classOptions.slice(0, totalOptCap);
   if (spec.skillExpertiseCap <= 0) {
     p.skillExpertise = [];
+    p.toolExpertise = [];
   } else {
     const profSkills = creatorDraftProficientSkills(draft);
+    const eligibleTools = new Set(creatorDraftExpertiseEligibleTools(draft));
     p.skillExpertise = p.skillExpertise.filter(sk => profSkills.has(sk));
-    if (p.skillExpertise.length > spec.skillExpertiseCap) p.skillExpertise = p.skillExpertise.slice(0, spec.skillExpertiseCap);
+    p.toolExpertise = p.toolExpertise.filter(tl => eligibleTools.has(tl));
+    if (p.skillExpertise.length > spec.skillExpertiseCap) {
+      p.skillExpertise = p.skillExpertise.slice(0, spec.skillExpertiseCap);
+      p.toolExpertise = [];
+    } else if (p.skillExpertise.length + p.toolExpertise.length > spec.skillExpertiseCap) {
+      p.toolExpertise = p.toolExpertise.slice(0, spec.skillExpertiseCap - p.skillExpertise.length);
+    }
   }
   _pruneCreatorNestedOptionChoices(draft);
 }
@@ -3270,13 +3279,15 @@ function creatorStepValidation(draft, stepNum) {
     }
     if (spec.skillExpertiseCap > 0) {
       const prof = creatorDraftProficientSkills(draft);
-      const validExp = pState.skillExpertise.filter(sk => prof.has(sk));
-      if (validExp.length < spec.skillExpertiseCap) {
-        const rem = spec.skillExpertiseCap - validExp.length;
-        issues.push("Choose " + rem + " more Expertise skill" + (rem === 1 ? "" : "s"));
-      } else if (validExp.length > spec.skillExpertiseCap) {
-        const excess = validExp.length - spec.skillExpertiseCap;
-        issues.push("Remove " + excess + " Expertise skill" + (excess === 1 ? "" : "s"));
+      const eligTools = new Set(creatorDraftExpertiseEligibleTools(draft));
+      const validExpCount = pState.skillExpertise.filter(sk => prof.has(sk)).length
+        + pState.toolExpertise.filter(tl => eligTools.has(tl)).length;
+      if (validExpCount < spec.skillExpertiseCap) {
+        const rem = spec.skillExpertiseCap - validExpCount;
+        issues.push("Choose " + rem + " more Expertise skill" + (rem === 1 ? " or tool" : "s or tools"));
+      } else if (validExpCount > spec.skillExpertiseCap) {
+        const excess = validExpCount - spec.skillExpertiseCap;
+        issues.push("Remove " + excess + " Expertise skill" + (excess === 1 ? " or tool" : "s or tools"));
       }
     }
     const prog = _ensureProgressionDraft(draft);
@@ -3432,6 +3443,7 @@ function _ensurePowersDraft(draft) {
     p.combatOptionChoices = {};
   }
   if (!Array.isArray(p.skillExpertise)) p.skillExpertise = [];
+  if (!Array.isArray(p.toolExpertise)) p.toolExpertise = [];
   if (typeof p.lastNotice !== "string") p.lastNotice = "";
   return p;
 }
@@ -3796,7 +3808,8 @@ function _buildCreatorStep5Preview(draft) {
     profile.training[sk] = Math.max(profile.training[sk] || 0, rank);
   }
   const profTools = creatorDraftProficientTools(draft);
-  profile.customProficiencies = [...new Set([...(profile.customProficiencies || []), ...profTools])];
+  const expToolNames = (pState?.toolExpertise || []).map(t => t + " (Expertise)");
+  profile.customProficiencies = [...new Set([...(profile.customProficiencies || []), ...profTools, ...expToolNames])];
   session.classOptions = [...(pState?.classOptions || [])];
   session.fightingStyles = [...new Set([...(session.fightingStyles || []), ...(pState?.fightingStyles || [])])];
   session.fightingMasteries = [...new Set([...(session.fightingMasteries || []), ...(pState?.fightingMasteries || [])])];
@@ -4497,7 +4510,7 @@ function creatorStep5DynamicLabels(spec) {
       return { title: spec.classOptionSpec.poolName, shortTitle: "Options" };
     }
     if (spec.skillExpertiseCap > 0 && !spec.classOptionSpec) {
-      return { title: "Skill Expertise", shortTitle: "Expertise" };
+      return { title: "Expertise", shortTitle: "Expertise" };
     }
     return { title: "Class Options", shortTitle: "Options" };
   }
@@ -4817,6 +4830,32 @@ function toggleCreatorCombatOption(draft, kind, optionName, opts = null) {
   };
 }
 
+function creatorDraftExpertiseEligibleTools(draft) {
+  const profTools = creatorDraftProficientTools(draft);
+  if (!profTools.length) return [];
+  const base = _buildCreatorBasePreview(draft);
+  if (!base || typeof characterProficiencies !== "function") return profTools;
+  const bgState = _ensureBackgroundDraft(draft);
+  if (bgState?.selectedTools) base.session.backgroundChoices = { ...bgState.selectedTools };
+  const preFeatTools = new Set();
+  for (const [, entry] of creatorStep1And2GrantedTools(draft)) preFeatTools.add(entry.name);
+  for (const e of creatorClassEntries(draft)) {
+    if (!e.isStarting && e.multiclassTool) preFeatTools.add(e.multiclassTool);
+  }
+  for (const rep of Object.values(bgState?.fixedToolReplacements || {})) {
+    if (rep) preFeatTools.add(rep);
+  }
+  if (preFeatTools.size) {
+    base.profile.customProficiencies = [...new Set([...(base.profile.customProficiencies || []), ...preFeatTools])];
+  }
+  const alreadyExp = new Set(
+    (characterProficiencies(base.profile, base.session).tools || [])
+      .filter(t => t && (t.autoExpertise || /\(Expertise\)$/i.test(String(t.name || ""))))
+      .map(t => _crNorm(String(t.name || "").replace(/\s*\(Expertise\)$/i, "")))
+  );
+  return alreadyExp.size ? profTools.filter(t => !alreadyExp.has(_crNorm(t))) : profTools;
+}
+
 function toggleCreatorSkillExpertise(draft, skillName) {
   const pState = _ensurePowersDraft(draft);
   const spec = creatorStep5Spec(draft);
@@ -4828,8 +4867,24 @@ function toggleCreatorSkillExpertise(draft, skillName) {
     pState.skillExpertise.splice(idx, 1);
     return true;
   }
-  if (pState.skillExpertise.length >= spec.skillExpertiseCap) return false;
+  if (pState.skillExpertise.length + pState.toolExpertise.length >= spec.skillExpertiseCap) return false;
   pState.skillExpertise.push(skillName);
+  return true;
+}
+
+function toggleCreatorToolExpertise(draft, toolName) {
+  const pState = _ensurePowersDraft(draft);
+  const spec = creatorStep5Spec(draft);
+  if (!pState || spec.skillExpertiseCap <= 0) return false;
+  const eligTools = creatorDraftExpertiseEligibleTools(draft);
+  if (!eligTools.includes(toolName)) return false;
+  const idx = pState.toolExpertise.indexOf(toolName);
+  if (idx >= 0) {
+    pState.toolExpertise.splice(idx, 1);
+    return true;
+  }
+  if (pState.skillExpertise.length + pState.toolExpertise.length >= spec.skillExpertiseCap) return false;
+  pState.toolExpertise.push(toolName);
   return true;
 }
 
@@ -6104,6 +6159,9 @@ function buildCreatorCharacter(draft) {
     : (pSpec.classOptionSpec?.cap || 0);
   const activeClassOptions = totalOptCap > 0 ? pState.classOptions.slice(0, totalOptCap) : [];
   const activeSkillExpertise = pSpec.skillExpertiseCap > 0 ? pState.skillExpertise.slice(0, pSpec.skillExpertiseCap) : [];
+  const activeToolExpertise = pSpec.skillExpertiseCap > 0
+    ? pState.toolExpertise.slice(0, Math.max(0, pSpec.skillExpertiseCap - activeSkillExpertise.length))
+    : [];
   const draftProfSkills = _crBuildMeta.draftProfSkills;
   // Apply feat-granted skill proficiencies & upgradeToExpertise after non-feat base proficiencies
   const _applyFeatSkillGrants = (fRec, fChoice, fMulti) => {
@@ -6216,6 +6274,12 @@ function buildCreatorCharacter(draft) {
     if (!e.isStarting && e.multiclassTool) pushProf(e.multiclassTool);
   }
   for (const rep of Object.values(bgState?.fixedToolReplacements || {})) pushProf(rep);
+  if (activeToolExpertise.length) {
+    const eligToolSet = new Set(creatorDraftExpertiseEligibleTools(draft).map(_crNorm));
+    for (const tl of activeToolExpertise) {
+      if (eligToolSet.has(_crNorm(tl))) pushProf(tl + " (Expertise)");
+    }
+  }
 
   // Half-human heritage persistence (parent key, inherited trait, distinct language, size) & fixed bg language replacements
   const customLanguages = [];
@@ -6759,7 +6823,7 @@ function _creatorStepIssueDedupKeys(step, detail, draft) {
     else if (/^(?:Choose|Remove) \d+ Fighting Master/i.test(d)) keys.push("5|combatOption|fightingmasteries");
     else if (/^(?:Choose|Remove) \d+ Lightsaber Form/i.test(d)) keys.push("5|combatOption|lightsaberforms");
     else if (/^(?:Choose|Remove) \d+ Maneuver/i.test(d)) keys.push("5|combatOption|maneuvers");
-    else if (/^(?:Choose|Remove) \d+ (?:more )?Expertise skill/i.test(d)) keys.push("5|skillExpertise|");
+    else if (/^(?:Choose|Remove) \d+ (?:more )?Expertise (?:skill|tool)/i.test(d)) keys.push("5|skillExpertise|");
     else if (/^Select Force Affinity/i.test(d)) keys.push("5|forceAffinity|");
     else if (/^Select Channel the Force/i.test(d)) keys.push("5|channelForceChoice|");
     else if ((m = d.match(/^(?:Choose|Remove) \d+ (.+)$/i))) keys.push("5|classOptions|" + norm(m[1]));
@@ -8921,6 +8985,7 @@ function _renderStep2ClassL1(body) {
             pSt.maneuvers = [];
             pSt.classOptions = [];
             pSt.skillExpertise = [];
+            pSt.toolExpertise = [];
             pSt.lastNotice = "";
             const gSt = _ensureGearDraft(_creatorDraft);
             gSt.packChoices = {};
@@ -12455,6 +12520,8 @@ function _renderStep5PowersAndOptions(body) {
 
   if (spec.skillExpertiseCap > 0) {
     const profSkills = [...creatorDraftProficientSkills(_creatorDraft)].sort((a, b) => a.localeCompare(b));
+    const eligTools = creatorDraftExpertiseEligibleTools(_creatorDraft);
+    const totalExpSel = pState.skillExpertise.length + pState.toolExpertise.length;
     const expSec = document.createElement("section");
     expSec.id = "creatorExpertiseSection";
     expSec.className = "creatorSection";
@@ -12462,10 +12529,10 @@ function _renderStep5PowersAndOptions(body) {
     head.className = "creatorSectionHead";
     const h3 = document.createElement("h3");
     h3.className = "creatorSectionTitle";
-    h3.textContent = creatorIsMultiLevel(_creatorDraft) ? "Class Skill Expertise" : "Level 1 Skill Expertise";
+    h3.textContent = creatorIsMultiLevel(_creatorDraft) ? "Class Expertise" : "Level 1 Expertise";
     const counter = document.createElement("span");
-    counter.className = "creatorSkillCounter" + (pState.skillExpertise.length === spec.skillExpertiseCap ? " is-done" : "");
-    counter.textContent = pState.skillExpertise.length + " / " + spec.skillExpertiseCap + " selected";
+    counter.className = "creatorSkillCounter" + (totalExpSel === spec.skillExpertiseCap ? " is-done" : "");
+    counter.textContent = totalExpSel + " / " + spec.skillExpertiseCap + " selected";
     head.append(h3, counter);
     expSec.append(head);
 
@@ -12473,7 +12540,7 @@ function _renderStep5PowersAndOptions(body) {
     chips.className = "directChips has-summaries";
     for (const sk of profSkills) {
       const isSel = pState.skillExpertise.includes(sk);
-      const disabled = !isSel && pState.skillExpertise.length >= spec.skillExpertiseCap;
+      const disabled = !isSel && totalExpSel >= spec.skillExpertiseCap;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pickerChip" + (isSel ? " is-selected" : "");
@@ -12493,6 +12560,28 @@ function _renderStep5PowersAndOptions(body) {
       }
       btn.addEventListener("click", () => {
         if (toggleCreatorSkillExpertise(_creatorDraft, sk)) rerenderStep5();
+      });
+      chips.append(btn);
+    }
+    for (const tl of eligTools) {
+      const isSel = pState.toolExpertise.includes(tl);
+      const disabled = !isSel && totalExpSel >= spec.skillExpertiseCap;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pickerChip" + (isSel ? " is-selected" : "");
+      btn.dataset.expertiseTool = tl;
+      btn.setAttribute("aria-pressed", String(isSel));
+      btn.disabled = disabled;
+      const lbl = document.createElement("span");
+      lbl.className = "pickerChipLabel";
+      lbl.textContent = tl;
+      btn.append(lbl);
+      const sub = document.createElement("span");
+      sub.className = "pickerRowSub";
+      sub.textContent = "Tool proficiency";
+      btn.append(sub);
+      btn.addEventListener("click", () => {
+        if (toggleCreatorToolExpertise(_creatorDraft, tl)) rerenderStep5();
       });
       chips.append(btn);
     }
@@ -13256,7 +13345,8 @@ function _renderStep6GearAndReview(body) {
     if (pSt.lightsaberForms.length) optParts.push("Forms: " + pSt.lightsaberForms.join(", "));
     if (pSt.maneuvers.length) optParts.push("Maneuvers: " + pSt.maneuvers.join(", "));
     if (pSt.classOptions.length) optParts.push("Customizations: " + pSt.classOptions.join(", "));
-    if (pSt.skillExpertise.length) optParts.push("Expertise: " + pSt.skillExpertise.join(", "));
+    const expSummary = [...pSt.skillExpertise, ...pSt.toolExpertise];
+    if (expSummary.length) optParts.push("Expertise: " + expSummary.join(", "));
 
     const effTrain = effectiveTraining(profile, session);
     const profSkills = Object.entries(effTrain || {}).filter(([, v]) => v > 0).map(([k, v]) => v >= 2 ? (k + " (E)") : v === 0.5 ? (k + " (½)") : k);

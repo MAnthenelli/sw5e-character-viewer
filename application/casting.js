@@ -1115,22 +1115,6 @@ function resolveExtendedPowerDuration(power, maxHours = 24) {
  const durationSpec = { anchor, value, unit };
  return { extended: true, duration, durationSpec, minutes: doubledMins };
 }
-function formatFecOptionCostLabel(opt, castLevel) {
- const lvl = Number.isFinite(Number(castLevel)) ? Number(castLevel) : 0;
- const c = typeof opt?.spec?.cost === "function" ? opt.spec.cost(lvl) : (Number(opt?.fpCost) || 1);
- return "+" + c + " " + (c === 1 ? "point" : "points");
-}
-function _resolveExtendedDurationFecSpec(profile, session, fecNames) {
- if (!Array.isArray(fecNames) || !fecNames.length) return null;
- const wanted = new Set(fecNames.map(normalizeName).filter(Boolean));
- const mods = (resolveCastingEffects(profile, session).castingModifiers || [])
- .filter(m => m.kind === "forceEmpoweredCasting" && m.doublesDuration);
- for (const m of mods) {
- const nm = normalizeName(m.label || m.sourceName || "");
- if (nm && wanted.has(nm)) return m;
- }
- return null;
-}
 function buildPowerEffectEntry(power, castLevel, choice = "", choices = null, fromConcentration = false, profile = null, session = null, extraOpts = null) {
  const extInfo = extraOpts?.extendedDuration ? resolveExtendedPowerDuration(power, extraOpts?.extendedMaxHours || 24) : null;
  const effectiveDuration = extInfo?.extended ? extInfo.duration : power.duration;
@@ -1215,15 +1199,6 @@ function _fecAppliesToPower(appliesTo, p) {
  default: return false;
  }
 }
-function splashFecCapStats(profile, session) {
- if (!profile) return { active: false, max: 0, spent: 0, remaining: 0 };
- const pool = (resolveResourceEffects(profile, session).pools || []).find(p => p.id === "splash_consular_fec");
- if (!pool) return { active: false, max: 0, spent: 0, remaining: 0 };
- const scores = effectiveScores(profile, session);
- const max = evaluateResourceMax(pool.max, profile, scores, {});
- const spent = Math.max(0, Number(session?.spent?.splash_consular_fec) || 0);
- return { active: max > 0, max, spent, remaining: Math.max(0, max - spent) };
-}
 function applicableForceEmpoweredOptions(profile, session, power) {
  if (!power || power.type !== "Force") return [];
  const mods = (resolveCastingEffects(profile, session).castingModifiers || [])
@@ -1256,193 +1231,7 @@ function applicableForceEmpoweredOptions(profile, session, power) {
  }
  return out;
 }
-function resolveOnCastModifierFpCost(mod, castLevel) {
- if (!mod || typeof mod !== "object") return 0;
- const cm = mod.castModifier && typeof mod.castModifier === "object" ? mod.castModifier : {};
- const lvl = Math.max(0, Number(castLevel) || 0);
- if (cm.fpCostFormula === "halfPowerLevelMin1") return Math.max(1, Math.floor(lvl / 2));
- if (cm.fpCostFormula === "powerLevelMin1") return Math.max(1, lvl);
- const pool = String(mod.pointPool || mod.cost?.pool || "").toLowerCase();
- if (pool === "force" || pool === "tech") return Math.max(0, Number(mod.cost?.amount) || 0);
- return 0;
-}
-function resolveOnCastModifierBonusDamage(mod, profile, session) {
- if (!mod || typeof mod !== "object") return 0;
- const cm = mod.castModifier && typeof mod.castModifier === "object" ? mod.castModifier : null;
- if (!cm || cm.kind !== "bonusDamage") return 0;
- if (cm.bonusFormula === "halfEngineerLevel") {
- const engLvl = (profile) ? classLevelOf(profile, "Engineer") : 0;
- const baseLvl = engLvl > 0 ? engLvl : Math.max(1, Number(profile?.level || profile?.totalLevel) || 1);
- return Math.max(1, Math.floor(baseLvl / 2));
- }
- if (Number.isFinite(Number(cm.bonusAmount))) return Math.max(0, Number(cm.bonusAmount));
- return 0;
-}
-function resolveOnCastEffectiveLevel(baseLevel, selectedMods, power, casting) {
- let eff = Math.max(0, Number(baseLevel) || 0);
- if (!Array.isArray(selectedMods) || !selectedMods.length) return eff;
- const pType = String(power?.type || "").toLowerCase();
- const maxTech = Number(casting?.maxTechLevel ?? casting?.tech?.maxLevel) || 0;
- const maxForce = Number(casting?.maxForceLevel ?? casting?.force?.maxLevel) || 0;
- const maxLvl = pType === "tech" ? maxTech : (pType === "force" ? maxForce : Math.max(maxForce, maxTech));
- for (const mod of selectedMods) {
- if (mod?.castModifier?.kind === "maxPowerLevel" && maxLvl > eff) eff = maxLvl;
- }
- for (const mod of selectedMods) {
- if (mod?.castModifier?.kind === "levelBonus") {
- const bonus = Math.max(1, Number(mod.castModifier.levelBonus) || 1);
- eff = Math.min(9, eff + bonus);
- }
- }
- return eff;
-}
-function applicableOnCastModifiers(profile, session, power, stats = null, castLevel = null) {
- if (!profile || !power) return [];
- const grants = resolveGrantedActions(profile, session) || [];
- const effLvl = Number.isFinite(Number(castLevel)) ? Number(castLevel) : (power.level || 0);
- let rolls = Array.isArray(stats?.rolls) ? stats.rolls : null;
- if (!rolls) {
- const computed = resolvePowerCombatStats(power, effLvl, castingStats(profile, session), profile, session);
- rolls = Array.isArray(computed?.rolls) ? computed.rolls : [];
- }
- const out = [];
- const seen = new Set();
- for (const ga of grants) {
- if (!ga || !ga.routedToCastDialog || !ga.castModifier) continue;
- const key = normalizeName(ga.name);
- if (!key || seen.has(key)) continue;
- if (!matchesCastingScope(ga.castingScope, power, rolls, effLvl)) continue;
- seen.add(key);
- const rawShort = String(ga.castModifier.shortEffect || ga.summary || "").trim();
- const shortEffect = rawShort
- ? interpolateRuleTokens(rawShort, profile, session, { power, alignment: power.alignment || "" })
- : rawShort;
- const resourceId = ga.cost?.resourceId || "";
- const pointPool = ga.cost?.pool || "";
- const remaining = ga.remaining;
- const max = ga.max;
- const exhausted = Boolean(!ga.available && !ga.bypassResources && resourceId && typeof remaining === "number" && remaining <= 0);
- const disabledReason = exhausted ? (ga.disabledReason || "No uses remaining") : "";
- out.push({
- id: ga.id,
- name: ga.name,
- source: ga.source || null,
- resourceId,
- pointPool,
- cost: ga.cost || null,
- remaining,
- max,
- available: Boolean(ga.available),
- bypassResources: Boolean(ga.bypassResources),
- exhausted,
- disabledReason,
- castingScope: ga.castingScope || null,
- castModifier: ga.castModifier,
- shortEffect,
- summary: ga.summary || ""
- });
- }
- return out;
-}
-function resolveCastActorAdapter(rawAdapter) {
- const src = rawAdapter && typeof rawAdapter === "object" ? rawAdapter : null;
- if (!src) {
- return {
- isCustom: false,
- raw: null,
- trackReaction: false,
- getActor: () => app.character,
- update: (label, mutator) => update(label, mutator),
- undo: () => undo(),
- onCast: null,
- onAfterCast: null,
- onAfterEquipmentChange: null,
- onEndConcentration: null,
- onAfterUndo: null
- };
- }
- const hasUpdate = typeof src.update === "function";
- const hasLegacyOnCast = !hasUpdate && typeof src.onCast === "function";
- return {
- isCustom: true,
- raw: src,
- combatantId: src.combatantId || "",
- encounterId: src.encounterId || null,
- trackReaction: Boolean(src.trackReaction),
- getActor: typeof src.getActor === "function" ? () => src.getActor() : () => null,
- getTurnEconomy: typeof src.getTurnEconomy === "function" ? () => src.getTurnEconomy() : null,
- getCompanionTurnEconomyById: typeof src.getCompanionTurnEconomyById === "function" ? () => src.getCompanionTurnEconomyById() : null,
- canUseActionZone: typeof src.canUseActionZone === "function" ? (zone, extraOpts) => src.canUseActionZone(zone, extraOpts) : null,
- update: hasUpdate ? (label, mutator, meta) => src.update(label, mutator, meta) : null,
- resolveCastWithTargets: typeof src.resolveCastWithTargets === "function"
- ? (label, mutator, targetIds, actionSpec) => src.resolveCastWithTargets(label, mutator, targetIds, actionSpec)
- : null,
- undo: typeof src.undo === "function" ? () => src.undo() : (hasLegacyOnCast ? () => undo() : null),
- onCast: hasLegacyOnCast ? (...args) => src.onCast(...args) : null,
- onAfterCast: typeof src.onAfterCast === "function" ? meta => src.onAfterCast(meta) : null,
- onAfterEquipmentChange: typeof src.onAfterEquipmentChange === "function" ? meta => src.onAfterEquipmentChange(meta) : null,
- onEndConcentration: typeof src.onEndConcentration === "function" ? targetName => src.onEndConcentration(targetName) : null,
- onAfterUndo: typeof src.onAfterUndo === "function" ? () => src.onAfterUndo() : null
- };
-}
 const CAST_ALLY_TARGET_SCOPES = new Set(["allies", "selfOrAllies", "selfAndAllies", "any"]);
-function resolveCastCompanionTargetSpec(power) {
- if (!power || typeof power !== "object") {
- return {
- eligible: false,
- targetScope: "",
- cleanseConditions: [],
- creatureTypeFilter: "",
- hasRolledHeal: false,
- hasFlatHeal: false,
- hasTempHp: false,
- hasMaxHp: false
- };
- }
- const targetScope = String(power.targetScope || "").trim();
- const eligible = CAST_ALLY_TARGET_SCOPES.has(targetScope);
- const cleanseSet = new Set();
- for (const ae of (Array.isArray(power.activeEffects) ? power.activeEffects : [])) {
- if (!ae || ae.type !== "conditionRule" || ae.mode !== "endTrigger") continue;
- const conds = Array.isArray(ae.condition) ? ae.condition : (ae.condition ? [ae.condition] : []);
- for (const c of conds) {
- const clean = String(c || "").trim();
- if (clean) cleanseSet.add(clean);
- }
- }
- const creatureTypeFilter = String(power.creatureTypeFilter || "").trim()
- || (Array.isArray(power.targetCreatureTypes) && power.targetCreatureTypes.length ? power.targetCreatureTypes : "");
- const combatRolls = Array.isArray(power.combat?.rolls) ? power.combat.rolls : [];
- const healRolls = combatRolls.filter(r => r && r.kind === "healing");
- const hasRolledHeal = healRolls.some(r => Number(r.diceCount) > 0 && Number(r.dieSize) > 0);
- const hasFlatHeal = !hasRolledHeal && healRolls.some(r => Number(r.flat) > 0);
- const hasTempHp = Boolean(power.effects?.tempHPPerLevel || power.effects?.tempHPBase);
- const hasMaxHp = Boolean(power.effects?.maxHPBase);
- return {
- eligible,
- targetScope,
- cleanseConditions: [...cleanseSet],
- creatureTypeFilter,
- hasRolledHeal,
- hasFlatHeal,
- hasTempHp,
- hasMaxHp
- };
-}
-function _resolvePowerFlatHealAtLevel(power, castLevel) {
- if (!power || !Array.isArray(power.combat?.rolls)) return 0;
- const hr = power.combat.rolls.find(r => r && r.kind === "healing" && Number(r.flat) > 0 && !(Number(r.diceCount) > 0));
- if (!hr) return 0;
- let total = Number(hr.flat) || 0;
- const sc = hr.scaling;
- if (sc && sc.mode === "upcast_flat" && Number(sc.perStepFlat) > 0) {
- const base = Number(sc.baseLevel) || Number(power.level) || 1;
- const step = Math.max(1, Number(sc.stepLevels) || 1);
- const steps = Math.max(0, Math.floor(((Number(castLevel) || base) - base) / step));
- total += steps * Number(sc.perStepFlat);
- }
- return Math.max(0, Math.floor(total));
-}
 function castPower(powerName, castLevel, trackEffect = false, choice = "", choices = null, extra = {}) {
   if (typeof castPowerImpl === "function") {
     return castPowerImpl(powerName, castLevel, trackEffect, choice, choices, extra);
@@ -1599,65 +1388,6 @@ function normalizeLongerCastingTimeLabel(power) {
  if (cp === "Hour") return "1 hour";
  return "Special";
 }
-function describePowerCastingTiming(power, selectedModeId = "") {
- if (!power || typeof power !== "object") {
- return { kind: "standard", label: "", notice: "", requiresCastingConcentration: false, effectiveCastingPeriod: "", modes: [], activeMode: null };
- }
- const cleanText = txt => (typeof stripOrFormatInlineMarkdown === "function"
- ? stripOrFormatInlineMarkdown(String(txt || ""), { singleLine: true })
- : String(txt || "").trim());
- if (isLongerCastingPeriod(power)) {
- const label = cleanText(normalizeLongerCastingTimeLabel(power));
- return {
- kind: "longer",
- label,
- notice: "Longer casting time (" + label + "): spend your action each turn and maintain Concentration while casting (if broken, the power fails without spending points).",
- requiresCastingConcentration: true,
- effectiveCastingPeriod: power.castingPeriod,
- modes: [],
- activeMode: null
- };
- }
- if (isAttackActionRiderPower(power)) {
- const label = cleanText(power.castingPeriodText || "Special (with Attack action)");
- return {
- kind: "attackActionRider",
- label,
- notice: "Attack-action rider: cast simultaneously the first time you take the Attack action on your turn (does not use a longer casting time).",
- requiresCastingConcentration: false,
- effectiveCastingPeriod: "Action",
- modes: [],
- activeMode: null
- };
- }
- const modes = powerCastingModes(power);
- if (modes.length) {
- const activeMode = modes.find(m => m.id === selectedModeId) || modes[0];
- const modeIsLonger = isLongerCastingPeriod(activeMode);
- const label = cleanText(activeMode.castingPeriodText || activeMode.castingPeriod);
- const notice = modeIsLonger
- ? ("Longer casting time (" + label + "): spend your action each turn and maintain Concentration while casting (if broken, the power fails without spending points).")
- : (activeMode.label + (activeMode.summary ? ": " + cleanText(activeMode.summary) : ""));
- return {
- kind: "multiMode",
- label,
- notice,
- requiresCastingConcentration: modeIsLonger,
- effectiveCastingPeriod: activeMode.castingPeriod,
- modes,
- activeMode
- };
- }
- return {
- kind: "standard",
- label: cleanText(power.castingPeriodText || power.castingPeriod || ""),
- notice: "",
- requiresCastingConcentration: false,
- effectiveCastingPeriod: String(power.castingPeriod || ""),
- modes: [],
- activeMode: null
- };
-}
 function _castingTimeSortRank(label) {
  const s = String(label || "").toLowerCase().trim();
  const parts = s.split(" ").filter(Boolean);
@@ -1711,7 +1441,12 @@ function filteredCastPowers(profile, kind, session = null, powerType = "") {
  return all.filter(p => powerMatchesCastingPeriod(p, kind));
 }
 const SW5E_MIN_ROLL_THRESHOLD = { 4: 2, 6: 2, 8: 3, 10: 4, 12: 5, 20: 8 };
-const ABILITY_SHORT_MAP = { strength: "STR", dexterity: "DEX", constitution: "CON", intelligence: "INT", wisdom: "WIS", charisma: "CHA" };
+const ABILITY_FULL_NAME_MAP = { str: "Strength", strength: "Strength", dex: "Dexterity", dexterity: "Dexterity", con: "Constitution", constitution: "Constitution", int: "Intelligence", intelligence: "Intelligence", wis: "Wisdom", wisdom: "Wisdom", cha: "Charisma", charisma: "Charisma" };
+function canonicalAbilityName(raw) {
+ const s = String(raw || "").trim();
+ if (!s) return "";
+ return ABILITY_FULL_NAME_MAP[s.toLowerCase()] || s;
+}
 function matchesCastingScope(scope, power, rolls, castLevel) {
  if (!scope || typeof scope !== "object") return true;
  if (scope.hideInCastDialog) return false;
@@ -1854,7 +1589,8 @@ function _scalePowerRoll(rawRoll, power, castLevel, charLvl, scores, pNums, prof
  const ab = pNums?.ability || (power?.type === "Tech" ? "Intelligence" : "Wisdom");
  const mult = Number.isFinite(rawRoll.castingModMultiplier) && rawRoll.castingModMultiplier > 0 ? rawRoll.castingModMultiplier : 1;
  modAdd = modifier(scores?.[ab] || 10) * mult;
- modLabel = signed(modAdd) + (mult !== 1 ? (" (" + mult + "×" + ab.slice(0, 3).toUpperCase() + ")") : (" " + ab.slice(0, 3).toUpperCase()));
+ const abFull = canonicalAbilityName(ab);
+ modLabel = signed(modAdd) + (mult !== 1 ? (" (" + mult + "×" + abFull + ")") : (" " + abFull));
  }
  const rollDiceStr = (diceCount > 0 && dieSize > 0) ? (diceCount + "d" + dieSize) : "";
  const rollFormulaStr = rollDiceStr
@@ -1893,90 +1629,64 @@ function _scalePowerRoll(rawRoll, power, castLevel, charLvl, scores, pNums, prof
  ...(rawRoll.doublesOnCrit !== undefined ? { doublesOnCrit: Boolean(rawRoll.doublesOnCrit) } : {})
  };
 }
-function dedupeCastCombatSubParts(parts) {
- const seen = new Set();
- const out = [];
- for (const raw of (parts || [])) {
- const s = String(raw || "").trim();
- if (!s) continue;
- const key = s.replace(/\s+/g, " ").toLowerCase();
- if (seen.has(key)) continue;
- seen.add(key);
- out.push(s);
- }
- return out;
+function _spaceModLabel(s) {
+ return String(s || "").trim().replace(/^([+\u2212-])\s*(\S)/, (_, op, ch) => (op === "-" ? "\u2212" : op) + " " + ch);
+}
+function _fmtGroupedModRoll(comps, mods, bonus, dt) {
+ const dExpr = formatGroupedDamageNotation(comps, { includeType: false });
+ if (!dExpr && !bonus) return "";
+ const mPart = mods.length ? (" " + mods.join(" ")) : "";
+ const bPart = bonus > 0 ? (" + " + bonus) : (bonus < 0 ? (" \u2212 " + Math.abs(bonus)) : "");
+ const out = dExpr ? (dExpr + mPart + bPart) : (bonus < 0 ? ("\u2212" + Math.abs(bonus)) : String(bonus));
+ return (out + (dt ? " " + dt : "")).trim();
 }
 function formatPowerRollText(r, extraFlat = 0) {
  const totalFlat = (r.flat || 0) + (r.extraBonus || 0) + (extraFlat || 0);
  if (r && !(r.diceCount > 0) && r.dieSize > 0 && (totalFlat + (r.modAdd || 0)) === 0) return "";
  const typeLabel = r.kind === "healing" ? "healing" : (r.kind === "tempHP" ? "temp HP" : (r.kind === "reduction" ? "damage reduction" : (r.kind === "hpPool" ? "HP pool" : (r.kind === "maxHP" ? (r.damageType || "max & current HP") : ((r.kind === "penalty" || r.kind === "bonus") ? (r.damageType || "") : (r.damageType === "weapon" ? "weapon damage" : (r.damageType === "chosen" ? "chosen damage" : r.damageType)))))));
- if (!r.modLabel && r.kind !== "penalty" && r.kind !== "bonus") {
  const hasDice = r.diceCount > 0 && r.dieSize > 0;
+ if (r.kind !== "penalty" && r.kind !== "bonus") {
  const flatVal = hasDice ? totalFlat : (totalFlat + (r.modAdd || 0));
- if (hasDice || flatVal !== 0) {
- return formatGroupedDamageNotation([{
- count: hasDice ? r.diceCount : 0,
- die: hasDice ? r.dieSize : 0,
- bonus: flatVal,
- damageType: typeLabel,
- minRollPerDie: hasDice && r.minPerDie > 0 ? r.minPerDie : 0
- }]);
+ if (!hasDice && !flatVal) return r.label || "";
+ const comp = { count: hasDice ? r.diceCount : 0, die: hasDice ? r.dieSize : 0, bonus: 0, damageType: typeLabel, minRollPerDie: hasDice && r.minPerDie > 0 ? r.minPerDie : 0 };
+ return _fmtGroupedModRoll([comp], (hasDice && r.modLabel) ? [_spaceModLabel(r.modLabel)] : [], flatVal, typeLabel);
  }
- if (r.label) return r.label;
- }
- const parts = [];
- if (r.diceCount > 0 && r.dieSize > 0) {
- const diceStr = (r.minPerDie > 0)
- ? formatDiceWithMin(r.diceCount, r.dieSize, r.minPerDie)
- : ((r.kind === "penalty" ? "\u2212" : (r.kind === "bonus" ? "+" : "")) + r.diceCount + "d" + r.dieSize);
- parts.push(diceStr);
- }
- if (parts.length) {
- if (r.modLabel) parts.push(String(r.modLabel).replace(/^([+\u2212-])(\S)/, "$1 $2"));
- if (totalFlat > 0) parts.push("+ " + totalFlat);
- else if (totalFlat < 0) parts.push("\u2212 " + Math.abs(totalFlat));
- } else {
- const combined = totalFlat + (r.modAdd || 0);
- if (combined !== 0) parts.push(String(combined));
- else if (r.label) return r.label;
- }
- return (parts.join(" ") + (typeLabel ? " " + typeLabel : "")).trim();
+ const flat0 = totalFlat + (r.modAdd || 0);
+ if (!hasDice) return flat0 ? ((flat0 < 0 ? "\u2212" + Math.abs(flat0) : String(flat0)) + (typeLabel ? " " + typeLabel : "")) : (r.label || "");
+ const diceStr = r.minPerDie > 0 ? formatDiceWithMin(r.diceCount, r.dieSize, r.minPerDie) : ((r.kind === "penalty" ? "\u2212" : "+") + r.diceCount + "d" + r.dieSize);
+ const modPart = r.modLabel ? (" " + _spaceModLabel(r.modLabel)) : "";
+ const flatPart = totalFlat > 0 ? (" + " + totalFlat) : (totalFlat < 0 ? (" \u2212 " + Math.abs(totalFlat)) : "");
+ return (diceStr + modPart + flatPart + (typeLabel ? " " + typeLabel : "")).trim();
 }
 function formatPowerRollsNotation(rolls, surgeBonus = 0, healBonus = 0) {
  const list = Array.isArray(rolls) ? rolls : [];
  if (!list.length) return "";
  if (list.length === 1) {
  const r0 = list[0];
- const extra = r0 && r0.kind === "damage" ? surgeBonus : (r0 && r0.kind === "healing" ? healBonus : 0);
- return formatPowerRollText(r0, extra);
+ return formatPowerRollText(r0, r0?.kind === "damage" ? surgeBonus : (r0?.kind === "healing" ? healBonus : 0));
  }
  const canGroupAll = typeof formatGroupedDamageNotation === "function" && list.every(r =>
- r && r.kind === "damage" && !r.modLabel && ((r.diceCount > 0 && r.dieSize > 0) || ((r.flat || 0) + (r.extraBonus || 0) + (r.modAdd || 0)) !== 0)
+ r && r.kind === "damage" && ((r.diceCount > 0 && r.dieSize > 0) || ((r.flat || 0) + (r.extraBonus || 0) + (r.modAdd || 0)) !== 0)
  );
- if (canGroupAll) {
- const normLabels = new Set(list.map(r => String(r.label || "").trim().toLowerCase()));
- if (normLabels.size <= 1) {
- return formatGroupedDamageNotation(list.map((r, idx) => {
+ if (canGroupAll && new Set(list.map(r => String(r.label || "").trim().toLowerCase())).size <= 1) {
+ const groups = new Map();
+ list.forEach((r, idx) => {
  const hasDice = r.diceCount > 0 && r.dieSize > 0;
- const extra = idx === 0 ? (surgeBonus || 0) : 0;
- const totalFlat = (r.flat || 0) + (r.extraBonus || 0) + extra + (hasDice ? 0 : (r.modAdd || 0));
  const dt = r.damageType === "weapon" ? "weapon damage" : (r.damageType === "chosen" ? "chosen damage" : (r.damageType || ""));
- return {
- count: hasDice ? r.diceCount : 0,
- die: hasDice ? r.dieSize : 0,
- bonus: totalFlat,
- damageType: dt,
- minRollPerDie: hasDice && r.minPerDie > 0 ? r.minPerDie : 0
- };
- }));
+ const key = dt.trim().toLowerCase();
+ if (!groups.has(key)) groups.set(key, { dt, comps: [], mods: [], bonus: 0 });
+ const g = groups.get(key);
+ g.comps.push({ count: hasDice ? r.diceCount : 0, die: hasDice ? r.dieSize : 0, bonus: 0, damageType: dt, minRollPerDie: hasDice && r.minPerDie > 0 ? r.minPerDie : 0 });
+ if (hasDice && r.modLabel) g.mods.push(_spaceModLabel(r.modLabel));
+ g.bonus += (r.flat || 0) + (r.extraBonus || 0) + (idx === 0 ? (surgeBonus || 0) : 0) + (hasDice ? 0 : (r.modAdd || 0));
+ });
+ return Array.from(groups.values()).map(g => _fmtGroupedModRoll(g.comps, g.mods, g.bonus, g.dt)).filter(Boolean).join(" + ");
  }
- }
- let appliedDmg = false;
- let appliedHeal = false;
+ let appliedDmg = false, appliedHeal = false;
  return list.map(r => {
  let extra = 0;
- if (r && r.kind === "damage" && !appliedDmg && surgeBonus) { extra = surgeBonus; appliedDmg = true; }
- else if (r && r.kind === "healing" && !appliedHeal && healBonus) { extra = healBonus; appliedHeal = true; }
+ if (r?.kind === "damage" && !appliedDmg && surgeBonus) { extra = surgeBonus; appliedDmg = true; }
+ else if (r?.kind === "healing" && !appliedHeal && healBonus) { extra = healBonus; appliedHeal = true; }
  return formatPowerRollText(r, extra);
  }).filter(Boolean).join(" + ");
 }
@@ -2051,10 +1761,11 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  let deliverySub = "";
  let deliveryLabel = "";
  if (combat.delivery === "save" && combat.saveAbility) {
- const abShort = combat.saveAbility.split(/\s+or\s+/i)
- .map(a => ABILITY_SHORT_MAP[a.trim().toLowerCase()] || a.trim().slice(0, 3).toUpperCase())
+ const abFull = combat.saveAbility.split(/\s+or\s+/i)
+ .map(canonicalAbilityName)
+ .filter(Boolean)
  .join(" or ");
- delivery = abShort + " Save DC " + pNums.dc;
+ delivery = abFull + " Save DC " + pNums.dc;
  deliveryLabel = "Saving throw";
  const saveParts = [];
  if (Number.isFinite(combat.hpThreshold) && combat.hpThreshold > 0) saveParts.push("≤" + combat.hpThreshold + " HP threshold");
@@ -2098,7 +1809,7 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  : "Prone: disadvantage within 30 ft")
  : "";
  const riderSaveNote = combat.saveAbility
- ? ((ABILITY_SHORT_MAP[combat.saveAbility.toLowerCase()] || combat.saveAbility.slice(0, 3).toUpperCase()) + " Save DC " + pNums.dc + (combat.saveEffect === "half" ? " (half on success)" : ""))
+ ? (combat.saveAbility.split(/\s+or\s+/i).map(canonicalAbilityName).filter(Boolean).join(" or ") + " Save DC " + pNums.dc + (combat.saveEffect === "half" ? " (half on success)" : ""))
  : "";
  deliverySub = [
  pNums.ability + " (" + (power.type === "Force" ? (power.alignment || "Universal") : "Tech") + ")",
@@ -2111,7 +1822,7 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  delivery = mode + " Weapon Attack";
  deliveryLabel = "Attack";
  deliverySub = combat.saveAbility
- ? ("Weapon attack + " + (ABILITY_SHORT_MAP[combat.saveAbility.toLowerCase()] || combat.saveAbility.slice(0, 3).toUpperCase()) + " Save DC " + pNums.dc)
+ ? ("Weapon attack + " + combat.saveAbility.split(/\s+or\s+/i).map(canonicalAbilityName).filter(Boolean).join(" or ") + " Save DC " + pNums.dc)
  : "Uses equipped weapon attack bonus";
  } else if (combat.delivery === "auto") {
  delivery = "Automatic Hit";
@@ -2304,7 +2015,7 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
  attackBreakdown = [{ label: "Manual Override", value: toHit }];
  } else {
  const abName = pNums.ability || "Wisdom", abMod = modifier(scores?.[abName] ?? 10), profVal = Number(profile?.proficiency) || 0;
- attackBreakdown = [{ label: String(abName).slice(0, 3).toUpperCase(), value: abMod }, ...(profVal ? [{ label: "Proficiency", value: profVal }] : [])];
+ attackBreakdown = [{ label: canonicalAbilityName(abName), value: abMod }, ...(profVal ? [{ label: "Proficiency", value: profVal }] : [])];
  const rem = toHit - abMod - profVal;
  if (rem) attackBreakdown.push({ label: (powOv && Number(powOv.toHitBonus) === rem) ? "Manual" : "Bonus", value: rem });
  }
@@ -2419,20 +2130,6 @@ function relevantCastingNotes(profile, session, power, stats, castLevel = null) 
  }
  return out;
 }
-function resolveStep4CastingNotes(profile, session, power, stats, castLevel = null, opts = {}) {
- const o = opts && typeof opts === "object" ? opts : {};
- const ex = new Set();
- if (o.excludeNames) for (const k of o.excludeNames) { const n = normalizeName(k || ""); if (n) ex.add(n); }
- const noDmg = o.damageDealt === false;
- const noMove = o.outcome === "success" || o.outcome === "miss";
- const hasHeal = Boolean(power?.combat?.hasHealing || (power?.roles || []).includes("Healing") || (stats?.rolls || []).some(r => r.kind === "healing"));
- return relevantCastingNotes(profile, session, power, stats, castLevel).filter(n => {
-  const sc = n?.castingScope || {};
-  if (noDmg && (sc.hasDamage || (Array.isArray(sc.damageTypes) && sc.damageTypes.length) || (sc.hasDamageOrHealing && !hasHeal))) return false;
-  if (noMove && (sc.hasForcedMove || (Array.isArray(sc.forcedMoveDirections) && sc.forcedMoveDirections.length))) return false;
-  return !ex.has(normalizeName(n?.title || ""));
- });
-}
 function isCounterCastPower(power) {
  return Boolean(power && typeof power === "object" && power.reactionModifierKind === "counterCast");
 }
@@ -2444,231 +2141,6 @@ function classifyPowerForCastingRider(power, stats = null) {
  const rolls = (stats?.rolls?.length ? stats.rolls : c.rolls) || [];
  const hasDieRoll = rolls.some(r => (Number(r?.diceCount) || 0) > 0 && (Number(r?.dieSize) || 0) > 0);
  return { hasAttack, hasSave, hasCheck, hasDieRoll, isAttackOrSave: hasAttack || hasSave, isNoCheckAttackOrSaveDie: !hasCheck && !hasAttack && !hasSave && hasDieRoll };
-}
-function hasEligibleGatedCastingRider(profile, session, power, stats = null) {
- if (!profile || !power || typeof power !== "object") return false;
- const wantType = String(power.type || "").trim().toLowerCase();
- const cls = classifyPowerForCastingRider(power, stats);
- const mods = resolveCastingEffects(profile, session)?.castingModifiers || [];
- return mods.some(m => {
-  const g = m?.riderGate;
-  if (!g || typeof g !== "object") return false;
-  const mt = String(m.powerType || "").trim().toLowerCase();
-  if (wantType && mt && mt !== "all" && mt !== wantType) return false;
-  return (cls.isAttackOrSave && Array.isArray(g.attackOrSaveModes) && g.attackOrSaveModes.length > 0)
-   || Boolean(cls.isNoCheckAttackOrSaveDie && g.dieOverride && typeof g.dieOverride === "object");
- });
-}
-function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
- const optsIn = flowOpts && typeof flowOpts === "object" ? flowOpts : {};
- const stageRaw = String(optsIn.stage || (power ? "options" : "list"));
- const hasRole = Boolean(optsIn.role);
- const autoSkipped = Boolean(optsIn.autoSkipped);
- const hasGmTargetCtrl = Boolean(optsIn.hasGmTargetCtrl);
- const hasPendingCounterCast = Boolean(optsIn.hasPendingCounterCast);
- const gmSlotBlocked = Boolean(optsIn.gmSlotBlocked);
- const hasSaveDelivery = Boolean(
-  power && !hasGmTargetCtrl && !optsIn.isGmCast
-  && power.combat?.delivery !== "weapon_attack"
-  && (power.combat?.delivery === "save" || Boolean(power.combat?.hasSave && power.combat?.saveAbility))
- );
- const isSavePower = optsIn.isSavePower !== undefined ? Boolean(optsIn.isSavePower) : hasSaveDelivery;
- const saveOutcome = String(optsIn.saveOutcome || "").trim().toLowerCase();
- const isResolved = Boolean(optsIn.resolved || stageRaw === "resolved" || stageRaw === "outcome" || stageRaw === "saveOutcome" || stageRaw === "result" || stageRaw === "saveResult");
- let activeStep = stageRaw === "options" ? "configure" : (stageRaw === "roles" ? "list" : stageRaw);
- if (isSavePower && isResolved) {
-  if (stageRaw === "result" || stageRaw === "saveResult" || (stageRaw === "resolved" && saveOutcome)) activeStep = "result";
-  else activeStep = "outcome";
- } else if (isResolved) {
-  activeStep = "resolved";
- }
- const preCastChoices = [];
- let hasAttackRoll = false;
- if (power && typeof power === "object") {
- const cStats = optsIn.casting || (profile ? castingStats(profile, session) : null);
- const castOpts = Array.isArray(optsIn.opts)
- ? optsIn.opts
- : (profile ? powerCastOptions(profile, session, power) : []);
- const castModes = powerCastingModes(power);
- const fecOptions = Array.isArray(optsIn.fecOptions)
- ? optsIn.fecOptions
- : (profile ? applicableForceEmpoweredOptions(profile, session, power) : []);
- const baseStats = optsIn.baseStats
- || (profile && cStats
- ? resolvePowerCombatStats(power, power.level || 0, cStats, profile, session)
- : null);
- const onCastMods = Array.isArray(optsIn.onCastMods)
- ? optsIn.onCastMods
- : (profile ? applicableOnCastModifiers(profile, session, power, baseStats, power.level || 0) : []);
- const hasAttachedCompanions = Boolean(Array.isArray(session?.companions) && session.companions.some(c => c && typeof c === "object"));
- const castTargetSpec = resolveCastCompanionTargetSpec(power);
- const focusBlocked = optsIn.focusBlocked !== undefined
- ? Boolean(optsIn.focusBlocked)
- : Boolean(castingFocusStatus(profile, session, power, {
- isInnateOnly: areCastOptionsInnateOnly(castOpts)
- }).blocked);
- const timingInfo = describePowerCastingTiming(power, optsIn.selectedCastingModeId || "");
- const activeConcs = session ? activeConcentrations(session) : [];
- if (castOpts.length > 1) {
- preCastChoices.push("castLevel");
- } else if (castOpts.length === 1) {
- const onlyOpt = castOpts[0];
- if ((Number(onlyOpt?.cost) || 0) > 0 || Boolean(onlyOpt?.freeCastId)) preCastChoices.push("resourceCost");
- if (Boolean(onlyOpt?.disabled) || gmSlotBlocked) preCastChoices.push("blocked");
- } else {
- preCastChoices.push("blocked");
- }
- if (castModes.length > 1) preCastChoices.push("castingMode");
- if (fecOptions.length > 0) preCastChoices.push("fec");
- const companionBoosts = Array.isArray(optsIn.companionBoosts)
-  ? optsIn.companionBoosts
-  : (profile && hasAttachedCompanions && typeof collectCompanionOnPowerCastBoosts === "function"
-   ? collectCompanionOnPowerCastBoosts(profile, session, power, { castLevel: power.level || 0, stats: baseStats })
-   : []);
- if (onCastMods.length > 0 || companionBoosts.length > 0) preCastChoices.push("onCastModifier");
- if (Boolean(baseStats?.powerSurge)) preCastChoices.push("powerSurge");
- if (Boolean(power.ongoing)) preCastChoices.push("ongoing");
- if (Boolean(power.concentration) || Boolean(timingInfo?.requiresCastingConcentration && activeConcs.length > 0)) {
- preCastChoices.push("concentration");
- }
- if (Boolean(power.effects?.choiceKind)) preCastChoices.push("choice");
- if (Boolean(power.weaponSelectSpec)) preCastChoices.push("weaponSelect");
- if (
- (!hasGmTargetCtrl && !optsIn.isGmCast && castTargetSpec.eligible && hasAttachedCompanions)
- || (!hasGmTargetCtrl && !optsIn.isGmCast && power.targetScope === "selfOrAllies")
- || Boolean(baseStats?.hasAshla)
- ) {
- preCastChoices.push("allyTarget");
- }
- hasAttackRoll = Boolean(baseStats && baseStats.delivery !== "Automatic Hit" && ((baseStats.toHit !== null && baseStats.toHit !== undefined) || baseStats.deliveryKind === "attack" || baseStats.isWeaponAttackPower));
- if (hasAttackRoll && canSpendInspiration(profile, session)) preCastChoices.push("inspiration");
- const attackCrbs = hasAttackRoll ? (resolveConsumableRollBonuses(profile, session, { domain: "attack" })?.eligible || []) : [];
- if (attackCrbs.length > 0) preCastChoices.push("consumableRollBonus");
- if (focusBlocked) preCastChoices.push("focusRequired");
- if (hasGmTargetCtrl) preCastChoices.push("gmTarget");
- if (hasPendingCounterCast) preCastChoices.push("gmCounterCast");
- if (!hasGmTargetCtrl && !optsIn.isGmCast && power.reactionModifierKind === "counterCast") preCastChoices.push("counterCast");
- if (!hasGmTargetCtrl && !optsIn.isGmCast && typeof hasEligibleGatedCastingRider === "function" && hasEligibleGatedCastingRider(profile, session, power, baseStats)) preCastChoices.push("castingRider");
- if (power.combat?.delivery === "weapon_attack") preCastChoices.push("weaponAttack");
- }
- const hasPreCastChoices = preCastChoices.length > 0;
- const canAutoSkipConfigure = Boolean(power && !hasPreCastChoices && !optsIn.disableAutoSkip);
- const defaultConfigureSummary = power
- ? (power.level > 0 ? ("Level " + power.level + "+") : "At-Will")
- : "";
- const configureSummary = isResolved
- ? (autoSkipped ? "Auto-skipped" : String(optsIn.configureSummary || defaultConfigureSummary))
- : String(optsIn.configureSummary || defaultConfigureSummary);
- const resolvedSummary = isResolved ? String(optsIn.resolvedSummary || "") : "";
- const outcomeSummary = activeStep === "result"
-  ? (saveOutcome === "success" ? "Saved" : (saveOutcome === "fail" ? "Failed Save" : ""))
-  : "";
- const powerLabel = String(optsIn.powerName || power?.name || "");
- let breadcrumbs = [];
- if (isSavePower) {
-  let idx = 1;
-  if (hasRole) {
-   breadcrumbs.push({
-    id: "list",
-    index: idx++,
-    label: "Power",
-    summary: activeStep === "list" ? "" : powerLabel,
-    status: activeStep === "list" ? "active" : "completed",
-    clickable: activeStep !== "list"
-   });
-  }
-  if (hasRole || activeStep !== "list") {
-   breadcrumbs.push({
-    id: "configure",
-    index: idx++,
-    label: hasRole ? "Configure" : "Configure Cast",
-    summary: activeStep === "list" ? "" : configureSummary,
-    status: activeStep === "configure" ? "active" : ((activeStep === "outcome" || activeStep === "result") ? "completed" : "upcoming"),
-    clickable: activeStep === "outcome" || activeStep === "result"
-   });
-   breadcrumbs.push({
-    id: "outcome",
-    index: idx++,
-    label: "Save Outcome",
-    summary: outcomeSummary,
-    status: activeStep === "outcome" ? "active" : (activeStep === "result" ? "completed" : "upcoming"),
-    clickable: activeStep === "result"
-   });
-   breadcrumbs.push({
-    id: "result",
-    index: idx++,
-    label: "Resolve Result",
-    summary: "",
-    status: activeStep === "result" ? "active" : "upcoming",
-    clickable: false
-   });
-  }
- } else if (hasRole) {
- breadcrumbs = [
- {
- id: "list",
- index: 1,
- label: "Power",
- summary: activeStep === "list" ? "" : powerLabel,
- status: activeStep === "list" ? "active" : "completed",
- clickable: activeStep !== "list"
- },
- {
- id: "configure",
- index: 2,
- label: "Configure",
- summary: activeStep === "list" ? "" : configureSummary,
- status: activeStep === "configure" ? "active" : (activeStep === "resolved" ? "completed" : "upcoming"),
- clickable: activeStep === "resolved"
- },
- {
- id: "resolved",
- index: 3,
- label: "Resolved",
- summary: resolvedSummary,
- status: activeStep === "resolved" ? "active" : "upcoming",
- clickable: false
- }
- ];
- } else if (activeStep !== "list") {
- breadcrumbs = [
- {
- id: "configure",
- index: 1,
- label: "Configure Cast",
- summary: configureSummary,
- status: isResolved ? "completed" : "active",
- clickable: isResolved
- },
- {
- id: "resolved",
- index: 2,
- label: "Cast Resolved",
- summary: resolvedSummary,
- status: isResolved ? "active" : "upcoming",
- clickable: false
- }
- ];
- }
- const showBack = activeStep === "resolved" || activeStep === "outcome" || activeStep === "result" || (activeStep === "configure" && hasRole);
- const backTarget = activeStep === "result"
- ? "outcome"
- : ((activeStep === "outcome" || activeStep === "resolved")
- ? "configure"
- : (activeStep === "configure" && hasRole ? "list" : ""));
- return {
- activeStep,
- hasRole,
- isSavePower,
- hasAttackRoll,
- preCastChoices,
- hasPreCastChoices,
- canAutoSkipConfigure,
- autoSkipped,
- showBack,
- backTarget,
- breadcrumbs
- };
 }
 function renderCastChooser() {
  if (typeof renderCastChooserImpl === "function") {
@@ -2694,105 +2166,17 @@ function renderCastChooser() {
  return null;
 }
 function renderTypedPowerList(profile, session, powerType, listId, metaId, searchId) {
- const root = getElementById(listId);
- const meta = getElementById(metaId);
- if (!root) return;
- root.replaceChildren();
- const casting = castingStats(profile, session);
- const records = knownPowerRecords(profile, powerType, session);
- const query = (getElementById(searchId)?.value || "").trim().toLowerCase();
- const filtered = records.filter(p => !query || (p.name + " " + p.castingPeriodText + " " + p.duration + " " + (p.description || "")).toLowerCase().includes(query));
- if (meta) {
- if (powerType === "Force") {
- const byCls = Array.isArray(casting.forceKnownByClass) && casting.forceKnownByClass.length > 1
- ? (" (" + casting.forceKnownByClass.map(c => c.className + " " + c.levels + ": " + c.knownCap).join(", ") + ")")
- : "";
- const knownLabel = casting.forceKnownCap > 0
- ? (casting.forceKnownUsed + " / " + casting.forceKnownCap + " known" + (casting.forceBonusKnown > 0 ? " (+" + casting.forceBonusKnown + " bonus)" : "") + byCls)
- : (records.length + " known" + (casting.forceBonusKnown > 0 ? " (" + casting.forceBonusKnown + " bonus)" : ""));
- const dcLabel = (casting.forceUsesTechPoints && !casting.forceMax)
- ? "DC " + casting.techDC + " (" + signed(casting.techAttack) + " · " + casting.techAbility + ")"
- : (casting.lightDC !== casting.darkDC
- ? "Light DC " + casting.lightDC + " (" + signed(casting.lightAttack) + " " + casting.lightAbility + ") · Dark DC " + casting.darkDC + " (" + signed(casting.darkAttack) + " " + casting.darkAbility + ")"
- : "DC " + casting.forceDC + " (" + signed(casting.forceAttack) + " · " + casting.forceAbility + ")");
- meta.textContent = knownLabel + " · " + dcLabel +
- (casting.forceMax ? " · " + casting.forceRemaining + "/" + casting.forceMax + (casting.tempForce ? " (+" + casting.tempForce + " temporary)" : "") + " points" : (casting.forceUsesTechPoints ? " · Uses Tech Points" : ""));
- } else {
- const byCls = Array.isArray(casting.techKnownByClass) && casting.techKnownByClass.length > 1
- ? (" (" + casting.techKnownByClass.map(c => c.className + " " + c.levels + ": " + c.knownCap).join(", ") + ")")
- : "";
- const knownLabel = casting.techKnownCap > 0
- ? (casting.techKnownUsed + " / " + casting.techKnownCap + " known" + (casting.techBonusKnown > 0 ? " (+" + casting.techBonusKnown + " bonus)" : "") + byCls)
- : (records.length + " known" + (casting.techBonusKnown > 0 ? " (" + casting.techBonusKnown + " bonus)" : ""));
- const techDcLabel = (casting.techUsesForcePoints && !casting.techMax)
- ? "DC " + casting.forceDC + " (" + signed(casting.forceAttack) + " · " + casting.forceAbility + ")"
- : "DC " + casting.techDC + " (" + signed(casting.techAttack) + " · " + casting.techAbility + ")";
- meta.textContent = knownLabel + " · " + techDcLabel +
- (casting.techMax ? " · " + casting.techRemaining + "/" + casting.techMax + " points" : (casting.techUsesForcePoints ? " · Uses Force Points" : ""));
+ if (typeof renderTypedPowerListImpl === "function") {
+  return renderTypedPowerListImpl(profile, session, powerType, listId, metaId, searchId);
  }
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => {
+   if (typeof renderTypedPowerListImpl !== "function") return;
+   if (typeof app !== "undefined" && app?.character && (app.character.profile !== profile || app.character.session !== session)) return;
+   renderTypedPowerListImpl(profile, session, powerType, listId, metaId, searchId);
+  }).catch(() => {});
  }
- const wt = String(powerType || "").toLowerCase();
- const cNotes = resolveContextualNotes(profile, session, "casting").filter(cn => {
- const st = String(cn.castingScope?.powerType || "").trim().toLowerCase();
- return !st || !wt || st === wt;
- });
- if (cNotes.length) {
- const row = document.createElement("div");
- row.className = "binderCastingRuleRow";
- row.setAttribute("role", "region");
- row.setAttribute("aria-label", powerType + " casting rules");
- appendText(row, "span", "Casting rules:").className = "binderCastingRuleLabel muted";
- const seen = new Set();
- for (const cn of cNotes) {
- const lbl = String(cn.title || cn.source || "Casting rule").trim();
- const key = normalizeName(cn.sourceObj?.name || cn.source || lbl) + "|" + normalizeName(lbl);
- if (!lbl || seen.has(key)) continue;
- seen.add(key);
- const ln = typeof createRuleLink === "function" ? createRuleLink(lbl, cn.sourceObj || cn.source || lbl, { profile, session, className: "binderCastingRuleChip" }) : null;
- if (ln?.nodeType === 1) { row.append(ln); continue; }
- const b = appendText(row, "button", lbl);
- b.type = "button"; b.className = "ruleLink binderCastingRuleChip";
- b.addEventListener("click", ev => typeof showInfo === "function" && showInfo(lbl, cn.source ? [["Source", cn.source]] : [], cn.text || "", { trigger: ev.currentTarget }));
- row.append(b);
- }
- if (row.children.length > 1) root.append(row);
- }
- if (!filtered.length) {
- appendText(root, "p", records.length ? "No matching " + powerType.toLowerCase() + " powers." : "No " + powerType.toLowerCase() + " powers known yet.").className = "muted";
- return;
- }
- const blocked = isIncapacitated(session);
- let currentLevel = -1;
- for (const p of filtered) {
- if (p.level !== currentLevel) {
- currentLevel = p.level;
- appendText(root, "h3", currentLevel ? "Level " + currentLevel + " (" + powerPointCost(currentLevel) + " points)" : "At-will");
- }
- const isBonusNonCounting = Boolean(casting.nonCountingPowerSet?.has(normalizeName(p.name)));
- const summary = [
- isBonusNonCounting ? "Bonus (doesn't count)" : "",
- p.castingPeriodText,
- p.range,
- (p.concentration ? "Concentration, " : "") + p.duration,
- summarizePowerEffects(p.effects)
- ].filter(Boolean).join(" · ");
- const pSchoolKey = typeof resolvePowerSchoolIconKey === "function" ? resolvePowerSchoolIconKey(p) : "";
- const controls = collectionRow(root, p.name, summary, () => showPowerInfo(p), pSchoolKey ? { leadingIcon: pSchoolKey } : null);
- const castBtn = ownedControl(controls, "Cast", p.name, event => openCastChooser("all", event.currentTarget, p.name));
- const isReactionPower = normalizeName(p.castingPeriod) === "reaction" || normalizeName(p.castingPeriodText).startsWith("1 reaction");
- const reactionBlocked = isReactionPower && typeof canReact === "function" && !canReact(session);
- const bypassCastState = _powerHasRestrictionBypass(session, p, "state");
- castBtn.disabled = !bypassCastState && (blocked || reactionBlocked);
- const castDisabledReason = castBtn.disabled
- ? (blocked ? "Unavailable while Incapacitated" : (reactionBlocked ? (conditionState(session, profile).shocked ? "Unavailable while Shocked" : "Unavailable while reactions are blocked") : ""))
- : "";
- if (castDisabledReason) {
- appendDisabledReasonPill(controls, castDisabledReason, { before: castBtn });
- }
- if (!isActorBuildLocked()) {
- ownedControl(controls, "Remove", p.name, () => removeKnownPower(p.name));
- }
- }
+ return undefined;
 }
 function renderPowerManager(profile, session) {
  const buildLocked = isActorBuildLocked();
@@ -2876,15 +2260,6 @@ function areCastOptionsInnateOnly(castOpts) {
  const opts = Array.isArray(castOpts) ? castOpts : [];
  return opts.length > 0 && opts.every(o => Boolean(o?.isInnateAtWill || (o?.freeCastId && !(Number(o?.cost) > 0))));
 }
-function isPowerCastUpcastable(profile, session, power, castOpts = null) {
- if (!power || typeof power !== "object") return false;
- const baseLevel = Number(power.level) || 0;
- if (baseLevel <= 0) return false;
- const opts = Array.isArray(castOpts)
-  ? castOpts
-  : (profile ? powerCastOptions(profile, session, power) : []);
- return opts.some(o => Number(o?.level) > baseLevel);
-}
 const _POWER_UPCAST_PARA_RE = /^(?:\*{1,3}|_{1,3})?\s*(?:Overcharge\s+(?:Tech|Force)|Force\s+Potency|At\s+Higher\s+Levels)\b/i;
 function stripPowerUpcastProse(text, power = null) {
  const raw = String(text || "");
@@ -2893,14 +2268,6 @@ function stripPowerUpcastProse(text, power = null) {
  const paras = raw.split(/\n\s*\n/);
  const kept = paras.filter(p => !_POWER_UPCAST_PARA_RE.test(p.trim()));
  return kept.join("\n\n").trim();
-}
-function formatPowerDescriptionForCast(power, canUpcast = true) {
- if (!power || typeof power !== "object") return "";
- const baseDesc = String(power.description || "");
- if (canUpcast) {
-  return baseDesc + (power.higherLevel ? "\n\nAt Higher Levels: " + power.higherLevel : "");
- }
- return stripPowerUpcastProse(baseDesc, power);
 }
 function actorCreatureTypes(profile, session = null) {
  const types = new Set();

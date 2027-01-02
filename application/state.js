@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2834";
+const SW5E_APP_VERSION = "v2932";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -1906,14 +1906,9 @@ c.tempHpSource = c.temp > 0 ? _normalizeStateTempHpSource(c.tempHpSource) : null
 if ("_lastTempHpEndedNotice" in c) delete c._lastTempHpEndedNotice;
 if (typeof c.concentration !== "string") c.concentration = "";
 if (typeof c.reactionUsed !== "boolean") c.reactionUsed = false;
-if (!_isFiniteNum(c.forceUsed)) c.forceUsed = 0;
-else c.forceUsed = Math.max(0, Math.trunc(c.forceUsed));
-if (!_isFiniteNum(c.techUsed)) c.techUsed = 0;
-else c.techUsed = Math.max(0, Math.trunc(c.techUsed));
-if (!_isFiniteNum(c.tempForce)) c.tempForce = 0;
-else c.tempForce = Math.max(0, Math.trunc(c.tempForce));
-if (!_isFiniteNum(c.tempTech)) c.tempTech = 0;
-else c.tempTech = Math.max(0, Math.trunc(c.tempTech));
+for (const k of ["forceUsed", "techUsed", "tempForce", "tempTech", "hitDiceSpent"]) {
+c[k] = _isFiniteNum(c[k]) ? Math.max(0, Math.trunc(c[k])) : 0;
+}
 if (typeof c.notes !== "string") c.notes = "";
 c.universalForceAbility = normalizeUniversalForceAbility(c.universalForceAbility);
 c.highLevelCasting = defaultHighLevelCasting(c.highLevelCasting);
@@ -2158,18 +2153,32 @@ effectiveAttackBonus: effectivePb + tMod,
 powers: []
 });
 }
-const mergedTraits = core?.effSynSb?.traits
-? [...core.effSynSb.traits]
-: [...(Array.isArray(sb.traits) ? sb.traits : [])];
-const scaledCombat = (core && Array.isArray(core.scaledActions) && Array.isArray(core.scaledBonusActions))
-? { actions: core.scaledActions.map(a => structuredClone(a)), bonusActions: core.scaledBonusActions.map(b => structuredClone(b)) }
-: (typeof buildCompanionScaledActions === "function" ? buildCompanionScaledActions(companion, core) : { actions: Array.isArray(sb.actions) ? sb.actions.map(a => structuredClone(a)) : [], bonusActions: Array.isArray(sb.bonusActions) ? sb.bonusActions.map(b => structuredClone(b)) : [] });
+const _sc = x => structuredClone(x), _bt = core?.effSynSb?.traits || sb.traits || [];
+const _lg = typeof applyLiveCompanionGrantTraits === "function" ? applyLiveCompanionGrantTraits(companion, ownerProfile, ownerSession, _bt, sb.senses) : null;
+const scaledCombat = core?.scaledActions && core?.scaledBonusActions
+? { actions: core.scaledActions.map(_sc), bonusActions: core.scaledBonusActions.map(_sc) }
+: typeof buildCompanionScaledActions === "function" ? buildCompanionScaledActions(companion, core) : { actions: (sb.actions || []).map(_sc), bonusActions: (sb.bonusActions || []).map(_sc) };
+const basePb = core ? core.basePb : Math.max(2, Math.trunc(Number(sb.proficiencyBonus) || 2));
+let scaledSkills = sb.skills;
+if (_isPlainSessionObj(sb.skills)) {
+const skillMap = (typeof skills === "object" && skills) ? skills : {};
+scaledSkills = {};
+for (const [sk, rawVal] of Object.entries(sb.skills)) {
+const n = Number(rawVal);
+if (!Number.isFinite(n)) continue;
+const govAb = skillMap[sk] || "";
+const baseAbMod = govAb ? abMod(sb.scores?.[govAb] ?? 10) : 0;
+const pbMult = n >= baseAbMod + 2 * basePb ? 2 : (n >= baseAbMod + basePb ? 1 : 0);
+scaledSkills[sk] = n + pbMult * pbDelta + (govAb ? (abModDelta[govAb] || 0) : 0);
+}
+}
 const effectiveStatblock = {
 ...sb,
 name: String(companion.name || sb.name || "Companion").trim() || "Companion",
 size: effectiveSize,
 proficiencyBonus: effectivePb,
 scores: { ...effectiveScoresMap },
+...(scaledSkills !== undefined ? { skills: scaledSkills } : {}),
 ac: {
 ...(_isPlainSessionObj(sb.ac) ? sb.ac : {}),
 value: effectiveAc,
@@ -2186,7 +2195,8 @@ walk: effectiveWalk
 },
 actions: scaledCombat.actions,
 bonusActions: scaledCombat.bonusActions,
-traits: mergedTraits,
+traits: _lg ? _lg.traits : [..._bt],
+...(_lg?.senses && { senses: _lg.senses }),
 casting: scaledCasting
 };
 const actorProfile = {

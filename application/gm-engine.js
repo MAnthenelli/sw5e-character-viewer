@@ -1874,14 +1874,14 @@ function _gmNormName(raw) {
  if (typeof normalizeName === "function") return normalizeName(raw);
  return String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
-function _gmInterpolateText(text, combatant) {
+function _gmInterpolateText(text, combatant, opts = null) {
  const raw = String(text || "").trim();
  if (!raw) return "";
  if (combatant) {
   const resolved = _gmResolveEmitterProfileSession(combatant);
   if (resolved && resolved.profile) {
    try {
-    return interpolateRuleTokens(raw, resolved.profile, resolved.session || null);
+    return interpolateRuleTokens(raw, resolved.profile, resolved.session || null, opts);
    } catch {}
   }
  }
@@ -8780,7 +8780,6 @@ function _gmApplyShortRestToCombatantInDraft(draft, target, opts = {}) {
     compObj.statblockState.rechargeSpent = {};
    }
    compObj.rechargeSpent = {};
-   compObj.techUsed = 0;
   }
   if ("tempHp" in compObj) delete compObj.tempHp;
   if (compObj.statblockState && typeof compObj.statblockState === "object") {
@@ -22184,7 +22183,7 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
         powerName: String(p.name),
         powerType: pType,
         powerLevel: pLevel,
-        summary: _gmInterpolateText(String(p.effects?.notes?.[0] || p.description || ""), c),
+        summary: _gmInterpolateText(String(p.effects?.notes?.[0] || p.description || ""), c, { power: p }),
         source: { kind: "power", name: String(p.name), detail: pType === "tech" ? "Tech Power" : "Force Power" },
         isReaction: true,
         requiresNotSurprised: true,

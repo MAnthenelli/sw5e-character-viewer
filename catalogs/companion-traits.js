@@ -237,7 +237,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one 2nd-level force power (cast once per Long Rest without force points; Wisdom or Charisma).",
-    "text": "Learns one 2nd-level force power and can cast it at 2nd level once per long rest without expending force points (Wisdom or Charisma based on alignment).",
+    "text": "Learns one 2nd-level force power and can cast it at 2nd level once per Long Rest without expending force points (Wisdom or Charisma based on alignment).",
     "effects": [
       {
         "type": "resourcePool",
@@ -329,7 +329,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one at-will (delayed scaling) and one 1st-level force power (once per Long Rest; Wisdom or Charisma).",
-    "text": "Learns one at-will force power (scales at 11th and 17th level) and one 1st-level force power castable once per long rest without force points (Wisdom or Charisma by alignment).",
+    "text": "Learns one at-will force power (scales at 11th and 17th level) and one 1st-level force power castable once per Long Rest without force points (Wisdom or Charisma by alignment).",
     "effects": [
       {
         "type": "resourcePool",
@@ -776,11 +776,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Small"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "sizeStep": {
@@ -802,11 +797,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Medium"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "prerequisite": {
@@ -832,11 +822,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Large"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "prerequisite": {
@@ -862,11 +847,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Huge"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "prerequisite": {
@@ -1092,7 +1072,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Offense",
     "source": "Expanded Content",
     "summary": "Dual arm cannons (2 charges per Long Rest, +1 per repeat up to 4): cast Overload at 1 charge/level.",
-    "text": "Installs dual arm cannons with 2 charges (regains all after a long rest). As an action, spend 1 charge per level to cast the Overload tech power using the companion's tech save DC. Repeatable up to 4 charges.",
+    "text": "Installs dual arm cannons with 2 charges (regains all after a Long Rest). As an action, spend 1 charge per level to cast the Overload tech power using the companion's tech save DC. Repeatable up to 4 charges.",
     "effects": [
       {
         "type": "resourcePool",
@@ -1144,8 +1124,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "droid",
     "category": "Defense",
     "source": "Expanded Content",
-    "summary": "Once per long rest, dropping to 0 HP reduces HP to 1 instead.",
-    "text": "Emergency reboot prevents shutdown: once per long rest, when reduced to 0 hit points, drops to 1 hit point instead.",
+    "summary": "Once per Long Rest, dropping to 0 HP reduces HP to 1 instead.",
+    "text": "Emergency reboot prevents shutdown: once per Long Rest, when reduced to 0 hit points, drops to 1 hit point instead.",
     "effects": [
       {
         "type": "resourcePool",
@@ -1298,7 +1278,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Defense",
     "source": "Expanded Content",
     "summary": "1 charge per Long Rest (+1 per repeat up to 3): action to cast Energy Shield tech power.",
-    "text": "Installs an energy shield with 1 charge (regains all after a long rest; repeatable up to 3 charges). As an action, spend 1 charge to cast the Energy Shield tech power.",
+    "text": "Installs an energy shield with 1 charge (regains all after a Long Rest; repeatable up to 3 charges). As an action, spend 1 charge to cast the Energy Shield tech power.",
     "effects": [
       {
         "type": "resourcePool",
@@ -1560,7 +1540,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Offense",
     "source": "Expanded Content",
     "summary": "Class IV (9th level): learns 2 Fighter maneuvers and gains 2d4 superiority dice (Short or Long Rest).",
-    "text": "Learns two maneuvers available to Fighters (DC 8 + Proficiency Bonus + Strength or Dexterity modifier) and gains 2d4 superiority dice recharging on a short or long rest.",
+    "text": "Learns two maneuvers available to Fighters (DC 8 + Proficiency Bonus + Strength or Dexterity modifier) and gains 2d4 superiority dice recharging on a Short or Long Rest.",
     "effects": [
       {
         "type": "resourcePool",
@@ -1675,7 +1655,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Utility",
     "source": "Expanded Content",
     "summary": "Class III (9th level): advantage on Performance; bonus action ally +Charisma mod (Charisma mod per Long Rest).",
-    "text": "Grants advantage on Charisma (Performance) checks and a bonus action (Charisma modifier uses per long rest) to grant an ally within 30 feet +Charisma modifier (min +1) to their next attack, check, or save.",
+    "text": "Grants advantage on Charisma (Performance) checks and a bonus action (Charisma modifier uses per Long Rest) to grant an ally within 30 feet +Charisma modifier (min +1) to their next attack, check, or save.",
     "effects": [
       {
         "type": "conditionalCheckMod",
@@ -1763,9 +1743,9 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Increases hit point maximum by level + 1 and steps Hit Die up one size (d6 to d8, d8 to d10, or d10 to d12). Can be chosen multiple times.",
     "effects": [
       {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
+        "type": "contextualNote",
+        "surface": "defenses",
+        "text": "Hit Die steps up one size (d6 to d8, d8 to d10, or d10 to d12); repeatable up to 3 times."
       }
     ],
     "repeatable": true,
@@ -2008,7 +1988,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Offense",
     "source": "Expanded Content",
     "summary": "1 charge per Long Rest (+1 per repeat up to 3): action to cast Hold Droid or Paralyze Humanoid.",
-    "text": "Installs a stun ray with 1 charge (regains all after a long rest; repeatable up to 3 charges). As an action, spend 1 charge to cast Hold Droid or Paralyze Humanoid using companion tech save DC.",
+    "text": "Installs a stun ray with 1 charge (regains all after a Long Rest; repeatable up to 3 charges). As an action, spend 1 charge to cast Hold Droid or Paralyze Humanoid using companion tech save DC.",
     "effects": [
       {
         "type": "resourcePool",
@@ -2068,7 +2048,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one at-will (delayed scaling) and one 1st-level tech power (once per Long Rest; Intelligence).",
-    "text": "Learns one at-will tech power (scales at 11th and 17th level) and one 1st-level tech power castable once per long rest without tech points (Intelligence).",
+    "text": "Learns one at-will tech power (scales at 11th and 17th level) and one 1st-level tech power castable once per Long Rest without tech points (Intelligence).",
     "effects": [
       {
         "type": "resourcePool",
@@ -2135,7 +2115,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one 2nd-level tech power (cast once per Long Rest without tech points; Intelligence).",
-    "text": "Learns one 2nd-level tech power castable at 2nd level once per long rest without tech points (Intelligence).",
+    "text": "Learns one 2nd-level tech power castable at 2nd level once per Long Rest without tech points (Intelligence).",
     "effects": [
       {
         "type": "resourcePool",
@@ -2388,7 +2368,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Defense",
     "source": "Expanded Content",
     "summary": "Once per Short Rest: spend 1 minute devouring a beast or humanoid corpse to gain Constitution mod temp HP.",
-    "text": "Once per short or long rest, spending 1 minute devouring a beast or humanoid corpse grants temporary hit points equal to its Constitution modifier.",
+    "text": "Once per Short or Long Rest, spending 1 minute devouring a beast or humanoid corpse grants temporary hit points equal to its Constitution modifier.",
     "effects": [
       {
         "type": "resourcePool",
@@ -2521,7 +2501,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Utility",
     "source": "Expanded Content",
     "summary": "Once per Short Rest (no action): add 1d4 to its own or a visible ally's check, attack, or save.",
-    "text": "Once per short or long rest (no action required), roll 1d4 and add it to an ability check, attack roll, or saving throw made by the companion or a creature that can see and understand it.",
+    "text": "Once per Short or Long Rest (no action required), roll 1d4 and add it to an ability check, attack roll, or saving throw made by the companion or a creature that can see and understand it.",
     "effects": [
       {
         "type": "resourcePool",
@@ -2619,7 +2599,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Utility",
     "source": "Expanded Content",
     "summary": "Reroll 1s on Persuasion; once per Short Rest treat d20 ≤ 9 on Charisma check as 10 (no effect on droids/constructs).",
-    "text": "Rerolls natural 1s on Charisma (Persuasion) checks and once per short or long rest can treat a d20 roll of 9 or lower on a Charisma check as 10 (no effect on droids or constructs).",
+    "text": "Rerolls natural 1s on Charisma (Persuasion) checks and once per Short or Long Rest can treat a d20 roll of 9 or lower on a Charisma check as 10 (no effect on droids or constructs).",
     "effects": [
       {
         "type": "rerollRule",
@@ -2710,7 +2690,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one 2nd-level force power (cast once per Long Rest without force points; Wisdom or Charisma).",
-    "text": "Learns one 2nd-level force power castable at 2nd level once per long rest without force points (Wisdom or Charisma by alignment).",
+    "text": "Learns one 2nd-level force power castable at 2nd level once per Long Rest without force points (Wisdom or Charisma by alignment).",
     "effects": [
       {
         "type": "resourcePool",
@@ -2802,7 +2782,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one at-will (delayed scaling) and one 1st-level force power (once per Long Rest; Wisdom or Charisma).",
-    "text": "Learns one at-will force power (scales at 11th and 17th level) and one 1st-level force power castable once per long rest without force points (Wisdom or Charisma by alignment).",
+    "text": "Learns one at-will force power (scales at 11th and 17th level) and one 1st-level force power castable once per Long Rest without force points (Wisdom or Charisma by alignment).",
     "effects": [
       {
         "type": "resourcePool",
@@ -2892,7 +2872,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Utility",
     "source": "Expanded Content",
     "summary": "5th level (once per Short Rest): action to grant allies advantage on attacks vs enemies within 10 ft. until next turn.",
-    "text": "Once per short or long rest, as an action distract nearby foes so allies have advantage on attack rolls against enemies within 10 feet that can see the companion until the end of its next turn.",
+    "text": "Once per Short or Long Rest, as an action distract nearby foes so allies have advantage on attack rolls against enemies within 10 feet that can see the companion until the end of its next turn.",
     "effects": [
       {
         "type": "resourcePool",
@@ -2988,7 +2968,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Mobility",
     "source": "Expanded Content",
     "summary": "Once per Short Rest: bonus action to turn invisible until start of next turn (ends on attack/damage/save).",
-    "text": "Once per short or long rest, as a bonus action turn invisible until the start of its next turn or until it attacks, rolls damage, or forces a saving throw.",
+    "text": "Once per Short or Long Rest, as a bonus action turn invisible until the start of its next turn or until it attacks, rolls damage, or forces a saving throw.",
     "effects": [
       {
         "type": "resourcePool",
@@ -3514,7 +3494,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Defense",
     "source": "Expanded Content",
     "summary": "5th level (once per Long Rest): dropping to 0 HP (not killed outright) drops to 1 HP instead.",
-    "text": "Once per long rest, when reduced to 0 hit points without being killed outright, drops to 1 hit point instead.",
+    "text": "Once per Long Rest, when reduced to 0 hit points without being killed outright, drops to 1 hit point instead.",
     "effects": [
       {
         "type": "resourcePool",
@@ -3561,7 +3541,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one 2nd-level tech power (cast once per Long Rest without tech points; Intelligence; wristpad).",
-    "text": "Learns one 2nd-level tech power castable at 2nd level once per long rest without tech points (Intelligence; requires wristpad).",
+    "text": "Learns one 2nd-level tech power castable at 2nd level once per Long Rest without tech points (Intelligence; requires wristpad).",
     "effects": [
       {
         "type": "resourcePool",
@@ -3632,7 +3612,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns one at-will (delayed scaling) and one 1st-level tech power (once per Long Rest; Intelligence; wristpad).",
-    "text": "Learns one at-will tech power (scales at 11th and 17th level) and one 1st-level tech power castable once per long rest without tech points (Intelligence; requires wristpad).",
+    "text": "Learns one at-will tech power (scales at 11th and 17th level) and one 1st-level tech power castable once per Long Rest without tech points (Intelligence; requires wristpad).",
     "effects": [
       {
         "type": "resourcePool",
@@ -3803,20 +3783,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "nature": "humanoid",
     "category": "Utility",
     "source": "Expanded Content",
-    "summary": "Long rest requires 3 hours of sleep instead of 6; interrupted rests resume instead of restarting.",
-    "text": "Requires only 3 hours of sleep during a long rest (instead of 6), and interrupted long rests only need to be completed rather than restarted.",
+    "summary": "Long Rest requires 3 hours of sleep instead of 6; interrupted rests resume instead of restarting.",
+    "text": "Requires only 3 hours of sleep during a Long Rest (instead of 6), and interrupted Long Rests only need to be completed rather than restarted.",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "restMod",
-        "note": "3-hour sleep for long rest; interrupted long rests do not restart."
+        "note": "3-hour sleep for Long Rest; interrupted Long Rests do not restart."
       },
       {
         "type": "contextualNote",
         "surface": "rests",
         "restKind": "long",
         "title": "Trance",
-        "text": "Requires only 3 hours of sleep during a long rest (instead of 6); interrupted long rests resume rather than restarting."
+        "text": "Requires only 3 hours of sleep during a Long Rest (instead of 6); interrupted Long Rests resume rather than restarting."
       }
     ]
   },
@@ -4416,6 +4396,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "powerType": "Tech"
         },
         "title": "Ranged Interface Protocol",
+        "rangeTiers": [[1, 50], [5, 100], [9, 150], [13, 200], [17, 250], [20, 300]],
+        "rangePrefix": "+",
+        "rangeUnit": "ft.",
+        "rangeLabel": "interface range",
+        "resolvedSummary": "{rangeTier} interface range.",
         "text": "+50 ft. interface range (+100 at 5th, +150 at 9th, +200 at 13th, +250 at 17th, +300 at 20th level)."
       }
     ]
@@ -4482,7 +4467,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Casting",
     "source": "Expanded Content",
     "summary": "Learns the Alarm tech power (cast once per Long Rest without tech points; Intelligence).",
-    "text": "Learns the Alarm tech power and can cast it once per long rest without spending tech points (Intelligence).",
+    "text": "Learns the Alarm tech power and can cast it once per Long Rest without spending tech points (Intelligence).",
     "effects": [
       {
         "type": "resourcePool",
@@ -4511,7 +4496,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         },
         "cadence": "oncePerLongRest",
         "durationSpec": {
-          "anchor": "untilShortOrLongRest"
+          "anchor": "instant"
         },
         "modifiesActions": [
           "Cast a Power"
@@ -4539,11 +4524,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Small"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "sizeStep": {
@@ -4621,6 +4601,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "powerType": "Tech"
         },
         "label": "Techcasting Range Protocol",
+        "rangeTiers": [[1, 5], [5, 10], [9, 20], [13, 30], [17, 60], [20, 120]],
+        "rangeUnit": "ft.",
+        "rangeLabel": "of target",
+        "resolvedSummary": "Cast ranged (5+ ft.) tech powers through your interfaced companion within {rangeTier} of target.",
         "text": "Cast ranged (5+ ft.) tech powers through your interfaced companion when it is within 5 feet of the target (10 ft. at 5th, 20 ft. at 9th, 30 ft. at 13th, 60 ft. at 17th, 120 ft. at 20th level)."
       },
       {
@@ -4630,6 +4614,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "powerType": "Tech"
         },
         "title": "Techcasting Range Protocol",
+        "rangeTiers": [[1, 5], [5, 10], [9, 20], [13, 30], [17, 60], [20, 120]],
+        "rangeUnit": "ft.",
+        "rangeLabel": "of target",
+        "resolvedSummary": "Cast ranged (5+ ft.) tech powers through your interfaced companion within {rangeTier} of target.",
         "text": "Cast ranged (5+ ft.) tech powers through your interfaced companion near the target (5 ft., scaling to 120 ft. at 20th level)."
       }
     ]
@@ -4688,7 +4676,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Barrier",
     "source": "Expanded Content",
     "summary": "5th level (once per Short Rest): action 1-min barrier (5/10/15 ft. radius); tech powers fired out gain +½ Intelligence mod damage.",
-    "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot radius barrier for 1 minute (bonus action to end). Tech powers cast from inside against targets outside gain +½ creator Intelligence modifier (rounded up) to damage.",
+    "text": "Once per Short or Long Rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot radius barrier for 1 minute (bonus action to end). Tech powers cast from inside against targets outside gain +½ creator Intelligence modifier (rounded up) to damage.",
     "effects": [
       {
         "type": "resourcePool",
@@ -4851,7 +4839,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Barrier",
     "source": "Expanded Content",
     "summary": "5th level (once per Short Rest): action 1-min lightly obscured barrier (5/10/15 ft.); −10 Perception from outside.",
-    "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot lightly obscured barrier for 1 minute (bonus action to end). Outside Wisdom (Perception) checks to detect anything inside take a −10 penalty.",
+    "text": "Once per Short or Long Rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot lightly obscured barrier for 1 minute (bonus action to end). Outside Wisdom (Perception) checks to detect anything inside take a −10 penalty.",
     "effects": [
       {
         "type": "resourcePool",
@@ -5186,7 +5174,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Barrier",
     "source": "Expanded Content",
     "summary": "5th level (once per Short Rest): action 1-min barrier (5/10/15 ft.); incoming ranged weapon attacks have disadvantage.",
-    "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot barrier for 1 minute (bonus action to end). Ranged weapon attacks passing from outside through the barrier have disadvantage.",
+    "text": "Once per Short or Long Rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot barrier for 1 minute (bonus action to end). Ranged weapon attacks passing from outside through the barrier have disadvantage.",
     "effects": [
       {
         "type": "resourcePool",
@@ -5282,7 +5270,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "category": "Barrier",
     "source": "Expanded Content",
     "summary": "5th level (once per Short Rest): action 1-min barrier (5/10/15 ft.); allies heal + gain temp HP equal to Intelligence mod (up to half max HP).",
-    "text": "Once per short or long rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot barrier for 1 minute (bonus action to end). Friendly creatures entering or starting their turn inside regain HP (up to half max HP) and gain temp HP equal to your Intelligence modifier.",
+    "text": "Once per Short or Long Rest, as an action reduce turret speed (10/5/0 ft. by size) to project a 5/10/15-foot barrier for 1 minute (bonus action to end). Friendly creatures entering or starting their turn inside regain HP (up to half max HP) and gain temp HP equal to your Intelligence modifier.",
     "effects": [
       {
         "type": "resourcePool",
@@ -5393,11 +5381,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Medium"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "sizeStep": {
@@ -5420,11 +5403,6 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "sizeMod",
         "sizeOverride": "Large"
-      },
-      {
-        "type": "hpMod",
-        "perLevel": 1,
-        "flat": 1
       }
     ],
     "prerequisite": {

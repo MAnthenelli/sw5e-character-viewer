@@ -2474,7 +2474,8 @@ function resolveTurnTriggerText(trig, profile = null, session = null, opts = nul
  } else if (raw.includes("{animatedWeapon")) {
  raw = formatCastScaledText(raw, trig.castScaling || null, castLevel, fallback, extraTokens, profile);
  }
- return _interp(raw, profile, session, opts);
+ const trigOpts = trig.castScaling && !opts?.castScaling ? (opts ? { ...opts, castScaling: trig.castScaling } : { castScaling: trig.castScaling }) : opts;
+ return _interp(raw, profile, session, trigOpts);
 }
 function resolvePowerActiveEffectReadout(power, entry = null, profile = null, session = null) {
  if (!power || typeof power !== "object") return [];

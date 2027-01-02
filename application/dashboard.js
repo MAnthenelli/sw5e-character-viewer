@@ -23,16 +23,11 @@ function _openBinderModal(implName, ...args) {
  return null;
 }
 function parseArchFeatureMeta(rawText, archName) {
- const firstLine = String(rawText || "").replaceAll("\r", "").trim().split("\n")[0] || "";
- const cleanFirst = firstLine.replace(/[*_]/g, "").trim();
- const nums = [];
- if (archName && cleanFirst.toLowerCase().startsWith(archName.toLowerCase() + ":")) {
- const rest = cleanFirst.slice(archName.length + 1);
- for (const m of rest.matchAll(/(\d+)(?:st|nd|rd|th)/gi)) nums.push(Number(m[1]));
- }
- const unlockLevel = nums.length ? nums[0] : 0;
- const badge = nums.length > 1 ? ("Levels " + nums.join(", ")) : nums.length === 1 ? ("Level " + nums[0]) : "";
- return {unlockLevel, badge, body: stripRedundantArchetypeHeader(rawText, archName)};
+ const first = (String(rawText || "").replaceAll("\r", "").trim().split("\n")[0] || "").replace(/[*_]/g, "").trim();
+ const pref = _archHeaderPrefix(first, archName);
+ const nums = pref ? [...first.slice(pref.length + 1).matchAll(/(\d+)(?:st|nd|rd|th)/gi)].map(m => Number(m[1])) : [];
+ const unlockLevel = nums[0] || 0;
+ return {unlockLevel, badge: nums.length > 1 ? "Levels " + nums.join(", ") : unlockLevel ? "Level " + unlockLevel : "", body: stripRedundantArchetypeHeader(rawText, archName)};
 }
 
 function appendOpenFeatureCard(parent, title, badgeText, rulesText, opts = {}) {
@@ -700,6 +695,14 @@ function renderHealthBarOnly(profile, session, opts = {}) {
  return maximum;
 }
 
+function formatCharacterIdentityHeading(profile, session) {
+ if (!profile) return "";
+ const lead = [profile.level ? "Level " + profile.level : "", profile.species || ""].filter(Boolean).join(" ");
+ return characterClasses(profile, session).length > 1
+  ? [lead, formatClassSummary(profile, session)].filter(Boolean).join(" · ")
+  : [lead, profile.className || ""].filter(Boolean).join(" ");
+}
+
 function renderHealth(profile, session, effectCount) {
  const _activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
  const _liveActor = () => {
@@ -759,9 +762,7 @@ function renderHealth(profile, session, effectCount) {
   }
  }
  } else {
- getElementById("formTitle").textContent = _mcEntries.length > 1
-  ? (formatClassSummary(profile, session))
-  : (session.approach || profile.className);
+ getElementById("formTitle").textContent = formatCharacterIdentityHeading(profile, session);
  if (formHead) formHead.classList.remove("is-statblock");
  const artSlot = _activeSurf ? formHead?.querySelector("[data-surface-slot='sbSheetArtwork']") : getElementById("sbSheetArtwork");
  if (artSlot) {
@@ -834,8 +835,12 @@ function renderHealth(profile, session, effectCount) {
  const typeBits = [sb.size, sb.creatureType + (sb.subtype ? " (" + sb.subtype + ")" : ""), sb.alignment].filter(Boolean).join(" · ");
  if (typeBits) appendText(roleRoot, "span", typeBits);
  if (sb.languages && sb.languages.length) appendText(roleRoot, "span", "Languages: " + sb.languages.join(", "));
- } else if (profile.background) {
- appendText(roleRoot, "span", profile.background);
+ } else {
+ const arch = _mcEntries.length > 1
+  ? ([...new Set(_mcEntries.map(c => c.archetype).filter(Boolean))].join(" / ") || session.approach)
+  : (session.approach !== profile.className ? session.approach : "");
+ const meta = [arch, profile.background].filter(Boolean).join(" · ");
+ if (meta) appendText(roleRoot, "span", meta);
  }
  const profBtn = appendText(roleRoot, "button", "Proficiency +" + (profile.proficiency || 2));
  profBtn.type = "button";

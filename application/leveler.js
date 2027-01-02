@@ -349,7 +349,17 @@ function _lvlPruneStaleSelections(draft, profile, session) {
   if (draft.newFightingMasteries.length > plan.masteriesBudget) draft.newFightingMasteries.length = plan.masteriesBudget;
   if (draft.newLightsaberForms.length > plan.formsBudget) draft.newLightsaberForms.length = plan.formsBudget;
   if (draft.newClassOptions.length > plan.customizationsBudget) draft.newClassOptions.length = plan.customizationsBudget;
-  if (draft.newExpertiseSkills.length > plan.expertiseBudget) draft.newExpertiseSkills.length = plan.expertiseBudget;
+  if (!Array.isArray(draft.newExpertiseTools)) draft.newExpertiseTools = [];
+  const eligExpSkills = new Set(plan.eligibleExpertiseSkills || []);
+  const eligExpTools = new Set(plan.eligibleExpertiseTools || []);
+  draft.newExpertiseSkills = draft.newExpertiseSkills.filter(sk => eligExpSkills.has(sk));
+  draft.newExpertiseTools = draft.newExpertiseTools.filter(tl => eligExpTools.has(tl));
+  if (draft.newExpertiseSkills.length > plan.expertiseBudget) {
+    draft.newExpertiseSkills.length = plan.expertiseBudget;
+    draft.newExpertiseTools.length = 0;
+  } else if (draft.newExpertiseSkills.length + draft.newExpertiseTools.length > plan.expertiseBudget) {
+    draft.newExpertiseTools.length = plan.expertiseBudget - draft.newExpertiseSkills.length;
+  }
   const validClassChoiceKinds = new Set((plan.classChoices || []).map(c => c.kind));
   for (const k of Object.keys(draft.classChoices || {})) {
     if (!validClassChoiceKinds.has(k)) delete draft.classChoices[k];
@@ -470,6 +480,7 @@ function createLevelerDraft(profile = null, session = null) {
     classChoices: {},
     archetypeChoices: {},
     newExpertiseSkills: [],
+    newExpertiseTools: [],
     mcSkills: [],
     mcTools: [],
     ui: {
@@ -522,6 +533,7 @@ function selectLevelerTargetClass(draft, className, isNewMulticlass = false) {
     draft.classChoices = {};
     draft.archetypeChoices = {};
     draft.newExpertiseSkills = [];
+    draft.newExpertiseTools = [];
     draft.mcSkills = [];
     draft.mcTools = [];
     draft.ui.autoUnlockNotice = "";
@@ -906,6 +918,17 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
       if (sk) nextSession.skillOverrides[sk] = 2;
     }
   }
+  if (Array.isArray(d.newExpertiseTools) && d.newExpertiseTools.length) {
+    if (!Array.isArray(nextProfile.customProficiencies)) nextProfile.customProficiencies = [];
+    for (const tl of d.newExpertiseTools) {
+      const clean = String(tl || "").trim();
+      if (!clean) continue;
+      const expName = /\(Expertise\)$/i.test(clean) ? clean : (clean + " (Expertise)");
+      if (!nextProfile.customProficiencies.some(x => _lvlNorm(x) === _lvlNorm(expName))) {
+        nextProfile.customProficiencies.push(expName);
+      }
+    }
+  }
 
   // 6. Multi-Die Hit Dice (session.hitDiceByDie) & Post-1st-Level HP Calculation
   const beforeHdState = hitDiceState(profile, session);
@@ -1129,7 +1152,8 @@ function computeLevelUpPlan(profile, session, draft = null) {
     newLightsaberForms: [],
     classChoices: {},
     archetypeChoices: {},
-    newExpertiseSkills: []
+    newExpertiseSkills: [],
+    newExpertiseTools: []
   };
   const baseSim = buildLevelUpPreviewCharacter(profile, session, baselineDraft);
   const preAsiSim = hasAsi
@@ -1289,8 +1313,18 @@ function computeLevelUpPlan(profile, session, draft = null) {
   const eligibleExpertiseSkills = Object.keys(trBase)
     .filter(sk => Number(trBase[sk]) >= 1 && Number(trBase[sk]) < 2)
     .sort((a, b) => a.localeCompare(b));
-  const expertiseBudget = Math.min(expGain, eligibleExpertiseSkills.length);
-  const expertiseRemaining = Math.max(0, expertiseBudget - (d.newExpertiseSkills || []).length);
+  const baseTools = typeof characterProficiencies === "function"
+    ? (characterProficiencies(baseSim.profile, baseSim.session).tools || [])
+    : [];
+  const eligibleExpertiseTools = [...new Set(
+    baseTools
+      .filter(t => t && t.name && !/\(Expertise\)$/i.test(t.name))
+      .map(t => String(t.name).trim())
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+  const expertiseBudget = Math.min(expGain, eligibleExpertiseSkills.length + eligibleExpertiseTools.length);
+  const expertiseSelectedCount = (d.newExpertiseSkills || []).length + (d.newExpertiseTools || []).length;
+  const expertiseRemaining = Math.max(0, expertiseBudget - expertiseSelectedCount);
 
   const hdBefore = hitDiceState(profile, session);
   const hdAfter = hitDiceState(fullSim.profile, fullSim.session);
@@ -1454,7 +1488,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
       const ok = validArr.length >= (ac.count || 1);
       if (!ok) return false;
     }
-    if (expertiseRemaining > 0 && eligibleExpertiseSkills.length > 0) return false;
+    if (expertiseRemaining > 0 && (eligibleExpertiseSkills.length > 0 || eligibleExpertiseTools.length > 0)) return false;
     return true;
   })();
 
@@ -1567,6 +1601,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
     expertiseBudget,
     expertiseRemaining,
     eligibleExpertiseSkills,
+    eligibleExpertiseTools,
     visibleSteps,
     allComplete: hpComplete && archetypeComplete && asiComplete && powersComplete && combatComplete && customizationsComplete && choicesComplete,
     baseSim,
@@ -3747,13 +3782,15 @@ function _renderLevelerChoicesStep(body, plan, draft) {
   }
 
   if (plan.expertiseBudget > 0) {
+    if (!Array.isArray(draft.newExpertiseTools)) draft.newExpertiseTools = [];
+    const totalExpSel = draft.newExpertiseSkills.length + draft.newExpertiseTools.length;
     const card = _lvlEl("section", "creatorCard");
     const head = _lvlEl("div", "levelerBannerHead");
     head.append(
-      _lvlEl("h3", "", "Skill Expertise"),
-      _lvlEl("span", "levelerPill" + (plan.expertiseRemaining === 0 ? " is-complete" : ""), draft.newExpertiseSkills.length + " / " + plan.expertiseBudget + " selected")
+      _lvlEl("h3", "", "Expertise"),
+      _lvlEl("span", "levelerPill" + (plan.expertiseRemaining === 0 ? " is-complete" : ""), totalExpSel + " / " + plan.expertiseBudget + " selected")
     );
-    card.append(head, _lvlEl("p", "muted", "Double your proficiency bonus for chosen proficient skills."));
+    card.append(head, _lvlEl("p", "muted", "Double your proficiency bonus for chosen proficient skills or tools."));
     const chips = _lvlEl("div", "directChips has-summaries levelerChipRow");
     for (const sk of plan.eligibleExpertiseSkills) {
       const isSel = draft.newExpertiseSkills.includes(sk);
@@ -3769,6 +3806,23 @@ function _renderLevelerChoicesStep(body, plan, draft) {
         const idx = draft.newExpertiseSkills.indexOf(sk);
         if (idx >= 0) draft.newExpertiseSkills.splice(idx, 1);
         else if (plan.expertiseRemaining > 0) draft.newExpertiseSkills.push(sk);
+        renderLevelerModal();
+      });
+      chips.append(b);
+    }
+    for (const tl of (plan.eligibleExpertiseTools || [])) {
+      const isSel = draft.newExpertiseTools.includes(tl);
+      const b = _lvlEl("button", "creatorChoiceBtn" + (isSel ? " is-selected" : ""), "");
+      b.type = "button";
+      b.dataset.expertiseTool = tl;
+      b.append(_lvlEl("span", "pickerChipLabel", tl));
+      b.append(_lvlEl("span", "pickerRowSub", "Tool proficiency"));
+      b.disabled = !isSel && plan.expertiseRemaining <= 0;
+      b.setAttribute("aria-pressed", String(isSel));
+      b.addEventListener("click", () => {
+        const idx = draft.newExpertiseTools.indexOf(tl);
+        if (idx >= 0) draft.newExpertiseTools.splice(idx, 1);
+        else if (plan.expertiseRemaining > 0) draft.newExpertiseTools.push(tl);
         renderLevelerModal();
       });
       chips.append(b);
@@ -3834,6 +3888,246 @@ function _resolveLevelerAuditStep(item, visibleSteps) {
   if (/custom|invocation|modification|discover|option/.test(text)) return pick("customizations");
   if (/hp|hit/.test(text)) return pick("hp");
   return null;
+}
+
+function _lvlFormatRestCadence(recharge) {
+  const r = String(recharge || "").trim().toLowerCase();
+  if (r === "long" || r === "longrest") return "Long Rest";
+  if (r === "short" || r === "shortrest") return "Short Rest";
+  if (r === "shortorlong" || r === "short_or_long" || r === "both") return "Short or Long Rest";
+  return "";
+}
+
+function _lvlHumanizeCatalogToken(raw) {
+  const trimmed = String(raw || "").trim();
+  const catMatch = trimmed.match(/^(Simple|Martial)(Lightweapon|Vibroweapon|Blaster)$/i);
+  if (catMatch) {
+    const tier = catMatch[1].charAt(0).toUpperCase() + catMatch[1].slice(1).toLowerCase();
+    return tier + " " + catMatch[2].toLowerCase() + "s";
+  }
+  return trimmed.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function _lvlFormatGrantPowerEffect(eff) {
+  if (!eff || eff.type !== "grantPower") return "";
+  const pName = String(eff.power || "").trim();
+  if (!pName || pName === "$choice") return "";
+  const rawType = String(eff.powerType || "").trim();
+  const typeLabel = rawType ? (rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase() + " power") : "power";
+  const meta = [typeLabel];
+  if (eff.atWill) {
+    meta.push("at will");
+  } else if (Number(eff.freeCasts) > 0) {
+    const n = Number(eff.freeCasts);
+    const casts = n === 1 ? "once" : (n + " times");
+    const cadence = _lvlFormatRestCadence(eff.recharge);
+    meta.push(cadence ? ("free cast " + casts + " per " + cadence) : ("free cast " + casts));
+  }
+  if (eff.castingAbility) {
+    meta.push(String(eff.castingAbility).trim());
+  }
+  const cleanNote = String(eff.note || "").trim().replace(/\.$/, "");
+  if (cleanNote) {
+    meta.push(cleanNote.charAt(0).toLowerCase() + cleanNote.slice(1));
+  } else if (eff.noFocusRequired) {
+    meta.push("no focus required");
+  }
+  return pName + " (" + meta.join(", ") + ")";
+}
+
+function _lvlFormatProficiencyEffect(eff, preProfSets, chosenValue) {
+  if (!eff || eff.type !== "proficiency") return "";
+  if (eff.when?.hasChoice && !chosenValue) return "";
+  const rawTarget = String(eff.target || "").trim();
+  const target = rawTarget === "$choice" ? String(chosenValue || "").trim() : _lvlHumanizeCatalogToken(rawTarget);
+  if (!target) return "";
+  const kind = String(eff.kind || "").trim().toLowerCase();
+  const rank = eff.rank !== undefined ? Number(eff.rank) : 1;
+
+  if (target.toLowerCase() === "all" && rank === 0.5) {
+    const ab = eff.when?.ability ? (String(eff.when.ability).trim() + " ") : "";
+    return "Half-proficiency in " + ab + (kind === "skill" ? "skills" : kind + "s");
+  }
+  if (rank === 0.5) {
+    return "Half-proficiency in " + target;
+  }
+
+  const tKey = _lvlNorm(target);
+  const { preTraining, preSaveRanks, preToolRanks, hasArmorTier } = preProfSets || {};
+  if (kind === "skill") {
+    let preRank = Number(preTraining?.[target]) || 0;
+    if (!preRank && preTraining) {
+      for (const [sk, rk] of Object.entries(preTraining)) {
+        if (_lvlNorm(sk) === tKey) { preRank = Number(rk) || 0; break; }
+      }
+    }
+    if (eff.upgradeToExpertise && preRank >= 2) return target + " (already Expertise)";
+    if (eff.upgradeToExpertise && preRank >= 1) return target + " (Expertise)";
+    return target + " proficiency";
+  }
+  if (kind === "save") {
+    const preRank = preSaveRanks?.get(tKey) || 0;
+    if (eff.upgradeToExpertise && preRank >= 2) return target + " saving throw (already Expertise)";
+    if (eff.upgradeToExpertise && preRank >= 1) return target + " saving throw (Expertise)";
+    return target + " saving throw proficiency";
+  }
+  if (kind === "tool") {
+    const preRank = preToolRanks?.get(tKey) || 0;
+    if (eff.upgradeToExpertise && preRank >= 2) return target + " (already Expertise)";
+    if (eff.upgradeToExpertise && preRank >= 1) return target + " (Expertise)";
+    return target + " proficiency";
+  }
+  if (kind === "armor" && eff.upgradeTarget && Array.isArray(eff.upgradeIfAlreadyHave) && eff.upgradeIfAlreadyHave.length) {
+    const alreadyHas = typeof hasArmorTier === "function" && eff.upgradeIfAlreadyHave.every(req => hasArmorTier(req));
+    return (alreadyHas ? _lvlHumanizeCatalogToken(eff.upgradeTarget) : target) + " armor proficiency";
+  }
+  if (kind === "armor") return target + " armor proficiency";
+  if (kind === "weapon") return target + " proficiency";
+  if (kind === "language") return target + " language";
+  return target + " proficiency";
+}
+
+function _lvlCollectPreProfSets(plan) {
+  const preProf = (plan?.preAsiSim || plan?.baseSim)?.profile || {};
+  const preSess = (plan?.preAsiSim || plan?.baseSim)?.session || {};
+  const hasActor = Boolean(preProf && Object.keys(preProf).length);
+  const preTraining = hasActor ? effectiveTraining(preProf, preSess) : {};
+  const traits = hasActor ? characterTraits(preProf, preSess) : null;
+  const profs = hasActor ? characterProficiencies(preProf, preSess) : null;
+
+  const preSaveRanks = new Map();
+  if (traits?.savingThrowRanks instanceof Map) {
+    for (const [ab, rk] of traits.savingThrowRanks.entries()) {
+      const k = _lvlNorm(ab);
+      if (k && Number(rk) > 0) preSaveRanks.set(k, Math.max(preSaveRanks.get(k) || 0, Number(rk)));
+    }
+  }
+  if (traits?.savingThrows instanceof Set) {
+    for (const ab of traits.savingThrows) {
+      const k = _lvlNorm(ab);
+      if (k) preSaveRanks.set(k, Math.max(preSaveRanks.get(k) || 0, 1));
+    }
+  }
+
+  const preToolRanks = new Map();
+  for (const t of (Array.isArray(profs?.tools) ? profs.tools : [])) {
+    const raw = String(t?.name || t || "").trim();
+    if (!raw) continue;
+    const isExp = /\s*\(expertise\)\s*$/i.test(raw);
+    const baseKey = _lvlNorm(raw.replace(/\s*\(expertise\)\s*$/i, ""));
+    if (baseKey) preToolRanks.set(baseKey, Math.max(preToolRanks.get(baseKey) || 0, isExp ? 2 : 1));
+  }
+
+  const armorEntries = [
+    ...(Array.isArray(profs?.armor) ? profs.armor.map(a => String(a?.name || a || "")) : []),
+    ...(traits?.armorProficiencies instanceof Set ? [...traits.armorProficiencies].map(String) : [])
+  ].map(s => s.toLowerCase()).filter(Boolean);
+  const hasArmorTier = tier => {
+    const lowTier = String(tier || "").trim().toLowerCase();
+    return Boolean(lowTier) && armorEntries.some(a => a.includes("all") || a.includes(lowTier));
+  };
+
+  return { preTraining, preSaveRanks, preToolRanks, hasArmorTier };
+}
+
+function _lvlBuildFeatSubBenefitsText(plan, draft) {
+  if (!draft || draft.asiMode !== "feat" || !draft.featName) return "";
+  const rule = _lvlFeatRec(draft.featName);
+  if (!rule) return "";
+  const parts = [];
+  const abOpts = _lvlFeatAbilityOptions(rule);
+  if (abOpts.length === 1) {
+    parts.push("+1 " + abOpts[0]);
+  } else if (abOpts.length > 1 && draft.featAbilityChoice) {
+    parts.push("+1 " + draft.featAbilityChoice);
+  }
+  const preProfSets = _lvlCollectPreProfSets(plan);
+  let choiceConsumed = false;
+  let multiChoiceConsumed = false;
+  for (const eff of (Array.isArray(rule.effects) ? rule.effects : [])) {
+    if (eff?.type === "abilityBonus") {
+      if (eff.when?.hasChoice && !draft.featChoice) continue;
+      const ab = eff.ability === "$choice" ? String(draft.featChoice || "").trim() : String(eff.ability || "").trim();
+      const val = Number(eff.value) || 0;
+      if (ab && val) {
+        if (eff.ability === "$choice") choiceConsumed = true;
+        const lbl = _lvlSigned(val) + " " + ab;
+        if (!parts.includes(lbl)) parts.push(lbl);
+      }
+    } else if (eff?.type === "proficiency") {
+      if (eff.target === "$choice") {
+        if (draft.featChoice) {
+          choiceConsumed = true;
+          const txt = _lvlFormatProficiencyEffect(eff, preProfSets, draft.featChoice);
+          if (txt) parts.push(txt);
+        } else if (Array.isArray(draft.featMultiChoice) && draft.featMultiChoice.length) {
+          multiChoiceConsumed = true;
+          for (const pick of draft.featMultiChoice) {
+            const txt = _lvlFormatProficiencyEffect(eff, preProfSets, pick);
+            if (txt) parts.push(txt);
+          }
+        }
+      } else {
+        const txt = _lvlFormatProficiencyEffect(eff, preProfSets, draft.featChoice);
+        if (txt) parts.push(txt);
+      }
+    } else if (eff?.type === "grantPower") {
+      const txt = _lvlFormatGrantPowerEffect(eff);
+      if (txt) parts.push(txt);
+    }
+  }
+  if (draft.featChoice && !choiceConsumed) {
+    const ck = featChoiceKind(rule);
+    if (ck !== "forcePowers" && ck !== "techPowers") {
+      parts.push("Choice: " + draft.featChoice);
+    }
+  }
+  if (Array.isArray(draft.featMultiChoice) && draft.featMultiChoice.length && !multiChoiceConsumed) {
+    const esKind = rule.extraChoiceSpec?.kind || "";
+    if (!["anyAtWillPower", "anyAtWillAttackPower", "anyAtWillSavePower"].includes(esKind)) {
+      parts.push("Choices: " + draft.featMultiChoice.join(", "));
+    }
+  }
+  return parts.join(" · ");
+}
+
+function _lvlBuildClassOptionSubBenefitsText(plan, draft) {
+  const picked = Array.isArray(draft?.newClassOptions) ? draft.newClassOptions : [];
+  if (!picked.length) return "";
+  const preProfSets = _lvlCollectPreProfSets(plan);
+  const optRows = [];
+  for (const nm of picked) {
+    const rec = classOptionRule(nm);
+    if (!rec) continue;
+    const grants = [];
+    for (const eff of (Array.isArray(rec.effects) ? rec.effects : [])) {
+      if (eff?.type === "proficiency") {
+        const txt = _lvlFormatProficiencyEffect(eff, preProfSets, "");
+        if (txt) grants.push(txt);
+      } else if (eff?.type === "grantPower") {
+        if (eff.when?.hasChoice || eff.when?.choice) continue;
+        const txt = _lvlFormatGrantPowerEffect(eff);
+        if (txt) grants.push(txt);
+      }
+    }
+    if (grants.length) optRows.push(rec.name + ": " + grants.join(", "));
+  }
+  return optRows.join(" · ");
+}
+
+function _lvlFormatChoiceMapSummary(defs, mapObj, keyProp, labelProp) {
+  if (!Array.isArray(defs) || !defs.length || !mapObj || typeof mapObj !== "object") return "";
+  const parts = [];
+  for (const def of defs) {
+    const k = def?.[keyProp];
+    const val = k ? mapObj[k] : undefined;
+    if (val === undefined || val === null || val === "") continue;
+    const txt = Array.isArray(val) ? val.filter(Boolean).join(", ") : String(val).trim();
+    if (!txt) continue;
+    const lbl = String(def?.[labelProp] || def?.title || def?.label || k).trim();
+    parts.push(lbl + ": " + txt);
+  }
+  return parts.join(" · ");
 }
 
 function _renderLevelerReviewStep(body, plan, draft) {
@@ -3911,6 +4205,8 @@ function _renderLevelerReviewStep(body, plan, draft) {
       addFact("Ability Score Improvement", lbl);
     } else {
       addFact("Feat", draft.featName || "Not selected");
+      const featSubText = _lvlBuildFeatSubBenefitsText(plan, draft);
+      if (featSubText) addFact("Feat Benefits", featSubText, true);
     }
   }
   const allNewPowers = [...(draft.newForcePowers || []), ...(draft.newTechPowers || []), ...(draft.featPowersChoice || [])];
@@ -3921,6 +4217,12 @@ function _renderLevelerReviewStep(body, plan, draft) {
   ];
   if (swappedPowerLabels.length) addFact("Swapped Powers", swappedPowerLabels.join("; "), true);
   if (draft.newClassOptions.length) addFact(plan.customizationPoolName, draft.newClassOptions.join(", "), true);
+  const optSubText = _lvlBuildClassOptionSubBenefitsText(plan, draft);
+  if (optSubText) addFact(plan.customizationPoolName + " Benefits", optSubText, true);
+  const classChoicesText = _lvlFormatChoiceMapSummary(plan.classChoices, draft.classChoices, "kind", "title");
+  if (classChoicesText) addFact("Class Choices", classChoicesText, true);
+  const archChoicesText = _lvlFormatChoiceMapSummary(plan.archetypeChoices, draft.archetypeChoices, "key", "label");
+  if (archChoicesText) addFact("Archetype Choices", archChoicesText, true);
   if (draft.swapClassOption?.from && draft.swapClassOption?.to) {
     addFact("Swapped " + plan.customizationPoolName, draft.swapClassOption.from + " → " + draft.swapClassOption.to, true);
   }
@@ -3932,7 +4234,8 @@ function _renderLevelerReviewStep(body, plan, draft) {
   if (draft.newFightingStyles.length) addFact("Fighting Style", draft.newFightingStyles.join(", "));
   if (draft.newFightingMasteries.length) addFact("Fighting Mastery", draft.newFightingMasteries.join(", "));
   if (draft.newLightsaberForms.length) addFact("Lightsaber Form", draft.newLightsaberForms.join(", "));
-  if (draft.newExpertiseSkills.length) addFact("Skill Expertise", draft.newExpertiseSkills.join(", "));
+  const expSummary = [...(draft.newExpertiseSkills || []), ...(draft.newExpertiseTools || [])];
+  if (expSummary.length) addFact("Expertise", expSummary.join(", "));
   card.append(facts);
   body.append(card);
 

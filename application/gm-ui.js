@@ -2772,6 +2772,11 @@ function mountGmWorkspace(hostEl) {
   const activeEnc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
   if (activeEnc) _gmHydrateActiveEncounterCatalogs(activeEnc);
   renderGmWorkspace();
+  if (typeof applyLiveCompanionGrantTraits !== "function" && typeof loadLazyScript === "function") {
+    loadLazyScript("application/companions.js").then(() => {
+      if (_gmHostEl && !_gmHostEl.hidden) scheduleGmWorkspaceRender();
+    }).catch(() => {});
+  }
 }
 
 
